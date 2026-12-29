@@ -2,7 +2,7 @@
 //! name, over https, through the system's own curl.
 
 mod languages;
-mod markup;
+pub(crate) mod markup;
 mod rates;
 pub mod releases;
 mod translate;

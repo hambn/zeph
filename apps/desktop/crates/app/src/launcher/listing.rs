@@ -65,8 +65,7 @@ impl App {
         self.tab = (mode == Mode::Graph) as usize;
         self.field.set("");
         self.menu.over = Over::None;
-        self.tools.files.found.clear();
-        self.tools.files.found_for.clear();
+        self.tools.files.clear();
         self.filters.clear();
         self.waits = None;
         self.tools.library.naming = None;
@@ -130,15 +129,17 @@ impl App {
         };
         tools::ALL.iter().for_each(|f| f.selected(self, &r.what));
         if let (What::File(i), false) = (&r.what, self.is_home()) {
-            if self.facts.as_ref().is_none_or(|f| f.0 != i.path) {
+            let at = self.place_in(&r);
+            if self.facts.as_ref().is_none_or(|f| f.0 != i.path) || self.facts_at != at {
                 self.facts = Some((i.path.clone(), None));
+                self.facts_at = at;
                 self.browser = None;
                 self.go_in = false;
                 let p = i.path.clone();
                 self.kit.work.run(Lane::Look, move || {
-                    let f = files::facts(&p);
+                    let f = files::facts(&p, at);
                     Some(Box::new(move |a: &mut App| {
-                        if a.facts.as_ref().is_some_and(|x| x.0 == p) {
+                        if a.facts_at == at && a.facts.as_ref().is_some_and(|x| x.0 == p) {
                             if let Some(f) = f.as_ref().filter(|f| f.mime == "inode/directory") {
                                 a.browser = Some(Browser { dir: p.clone(), root: p.clone(), items: f.inside.clone(), ..Browser::default() });
                             }

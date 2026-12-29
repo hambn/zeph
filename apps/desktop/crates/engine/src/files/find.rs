@@ -1,15 +1,22 @@
-//! Searching the index.
+//! Searching the lists.
+//!
+//! The first list is looked through name by name, with room for slips of the
+//! finger. The second one is twenty times as long, so it is searched for the
+//! words as they are, which takes no longer.
 
-use super::index::{self, Part, parts};
-use super::news::{self, Skips};
-use super::{Item, within};
+use super::index::{self, OWN, REST};
+use super::list::{self, Line, List, Part, Quick, Sort, Told, parts};
+use super::{Item, helping, within};
 use crate::kinds::Kind;
 use crate::{dirs, os, search};
 use std::collections::HashMap;
 use std::ffi::OsStr;
+use std::hash::BuildHasherDefault;
 use std::path::Path;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering::Relaxed};
-use std::time::SystemTime;
+use std::time::{Duration, Instant, SystemTime};
+use sys::seek::Word;
 
 /// What a file has to be like besides its name.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -29,12 +36,13 @@ impl Want {
         *self != Want::default()
     }
 
-    fn name(&self, dir: bool, low: &str) -> bool {
+    pub(super) fn name(&self, dir: bool, low: &str) -> bool {
         if self.kind.is_none() && self.ends.is_empty() {
             return true;
         }
         if dir {
-            return self.kind == Some(Kind::Folders) && self.ends.is_empty();
+            // ".ssh " was taken for a type, but can be a folder.
+            return if self.ends.is_empty() { self.kind == Some(Kind::Folders) } else { self.kind.is_none() && self.ends.iter().any(|e| low.strip_prefix('.') == Some(e)) };
         }
         let end = low.rsplit_once('.').map_or("", |e| e.1);
         self.kind.is_none_or(|k| Kind::of(end) == Some(k)) && (self.ends.is_empty() || self.ends.iter().any(|e| e == end))
@@ -44,12 +52,27 @@ impl Want {
         self.days.is_some() || self.over.is_some() || self.below.is_some()
     }
 
-    fn facts(&self, m: &std::fs::Metadata, now: SystemTime) -> bool {
+    pub(super) fn facts(&self, m: &std::fs::Metadata, now: SystemTime) -> bool {
         let age = || m.modified().ok().and_then(|t| now.duration_since(t).ok()).unwrap_or_default().as_secs();
         self.days.is_none_or(|d| age() < d as u64 * 86400)
             && self.over.is_none_or(|n| m.is_file() && m.len() >= n)
             && self.below.is_none_or(|n| m.is_file() && m.len() < n)
     }
+}
+
+/// What is asked for.
+pub struct Ask<'a> {
+    pub text: &'a str,
+    pub want: &'a Want,
+    pub limit: usize,
+    /// Only a few files are wanted among other things: hardly any from the
+    /// second list, and no guesses there.
+    pub brief: bool,
+    /// What the user opened, and how much that counts, up to 1.
+    pub used: &'a [(String, f32)],
+    /// The search gives up when this moves past `mine`.
+    pub turn: &'a AtomicU64,
+    pub mine: u64,
 }
 
 /// How many files may be looked at for one search, which reads the disk.
@@ -60,12 +83,15 @@ const FITS: f32 = 51.0;
 /// From here on a word begins with it. Programs have so many files that the
 /// middle of a word, as "kite" in "networkitem", says nothing there.
 const BEGINS: f32 = 65.0;
-/// How far what belongs to programs stays behind the user's own files, and
+/// How far hidden files and those of programs stay behind the user's own, and
 /// guesses behind both.
 const BEHIND: f32 = 50.0;
-/// Folders that one thread takes at a time, and how many threads there are.
-const AT_ONCE: usize = 256;
+/// The very name that was typed is likely meant, wherever it is.
+const EXACT_BEHIND: f32 = 25.0;
+/// How many threads search.
 const THREADS: usize = 4;
+/// What was found so far is shown when the rest takes longer than this.
+const EARLY: Duration = Duration::from_millis(30);
 
 /// Which characters are in a text, as bits. A text that lacks one of a word's
 /// bits cannot hold that word, which is quicker to see than to search it.
@@ -91,16 +117,59 @@ fn bits(s: &[u8]) -> u64 {
 struct Query<'a> {
     text: String,
     bits: u64,
+    /// When there are several: each, to find in names and folders.
+    words: Vec<(String, Word)>,
+    /// The folder's path has to hold this.
+    in_dir: Option<(String, Word)>,
     want: &'a Want,
     /// Nothing to look for, so what changed last comes first.
     newest: bool,
+    /// Hidden files are asked for: by their name, or by the folder.
+    hidden: bool,
+    home: String,
+    /// Folders with files that the user opened.
+    warm: HashMap<&'a str, f32, BuildHasherDefault<Quick>>,
     now: SystemTime,
     looks: AtomicUsize,
     turn: &'a AtomicU64,
     mine: u64,
 }
 
-impl Query<'_> {
+impl<'a> Query<'a> {
+    fn new(a: &Ask<'a>) -> Query<'a> {
+        let q = search::fold(&dirs::ours(a.text.trim()));
+        // A slash asks for the folder as well: "music/live".
+        let (in_dir, text) = match q.rsplit_once('/') {
+            Some((d, n)) => (Some(d.trim_start_matches('~').to_string()).filter(|d| !d.is_empty()), n.trim().to_string()),
+            None => (None, q),
+        };
+        let mut words: Vec<(String, Word)> = text.split(' ').filter(|w| !w.is_empty()).take(16).map(|w| (w.into(), Word::new(w.as_bytes()))).collect();
+        // The longest is the rarest.
+        words.sort_by_key(|w| std::cmp::Reverse(w.0.len()));
+        let mut warm: HashMap<&str, f32, _> = HashMap::default();
+        for (p, much) in a.used {
+            if let Some((dir, _)) = p.rsplit_once('/') {
+                let w = warm.entry(dir).or_default();
+                *w = w.max(*much);
+            }
+        }
+        Query {
+            bits: bits(text.replace(' ', "").as_bytes()),
+            newest: text.is_empty() && in_dir.is_none(),
+            hidden: text.starts_with('.') || a.want.under.as_deref().is_some_and(index::is_rest),
+            in_dir: in_dir.map(|d| (d.clone(), Word::new(d.as_bytes()))),
+            home: dirs::text(&dirs::home()),
+            now: SystemTime::now(),
+            looks: AtomicUsize::new(0),
+            want: a.want,
+            turn: a.turn,
+            mine: a.mine,
+            words,
+            warm,
+            text,
+        }
+    }
+
     fn over(&self) -> bool {
         self.turn.load(Relaxed) != self.mine
     }
@@ -119,7 +188,7 @@ impl Query<'_> {
 
     fn score(&self, name: &str, bits: u64) -> Option<f32> {
         if self.text.is_empty() {
-            return Some(50.0);
+            return Some(FITS);
         }
         if !self.may(name, bits) {
             return None;
@@ -127,11 +196,69 @@ impl Query<'_> {
         Some(search::score(&self.text, name)).filter(|s| *s >= 45.0 || (*s > 30.0 && self.text.len() > 4))
     }
 
+    /// Whether a folder can hold it at all.
+    fn enters(&self, dir: &str) -> bool {
+        self.want.under.as_ref().is_none_or(|u| within(dir, u)) && self.in_dir.as_ref().is_none_or(|(d, w)| if dir.is_ascii() { w.is_in(dir.as_bytes()) } else { search::fold(dir).contains(d.as_str()) })
+    }
+
+    /// Which of several words begin one in the folder's path, as bits.
+    fn placed(&self, dir: &str) -> u32 {
+        if self.words.len() < 2 {
+            return 0;
+        }
+        let dir = dir.strip_prefix(&self.home).unwrap_or(dir);
+        let folded = if dir.is_ascii() { None } else { Some(search::fold(dir)) };
+        let dir = folded.as_deref().unwrap_or(dir).as_bytes();
+        self.words.iter().enumerate().filter(|(_, w)| begins(dir, &w.1).is_some_and(|b| b)).fold(0, |m, (i, _)| m | 1 << i)
+    }
+
+    /// "zeph readme" is a readme in a folder of that name.
+    fn score_placed(&self, name: &str, placed: u32) -> Option<f32> {
+        let (mut named, mut first) = (0, true);
+        for (i, (_, w)) in self.words.iter().enumerate() {
+            match begins(name.as_bytes(), w) {
+                Some(b) => {
+                    named += 1;
+                    first &= b;
+                }
+                None if placed >> i & 1 == 1 => {}
+                None => return None,
+            }
+        }
+        // Of two alike, the one with less besides.
+        let short = 1.0 - name.len().min(200) as f32 / 200.0;
+        (named > 0).then(|| if first { BEGINS + 1.0 } else { FITS } + 6.0 * named as f32 / self.words.len() as f32 + short)
+    }
+
+    /// Where a score puts something, or whether it does not count there.
+    fn rank(&self, s: f32, behind: bool) -> Option<f32> {
+        match s {
+            _ if self.text.is_empty() => Some(s),
+            _ if !behind || self.hidden => Some(if s < FITS { s - BEHIND } else { s }),
+            _ if s < FITS => None,
+            _ if s >= 100.0 => Some(s - EXACT_BEHIND),
+            _ => Some(s - if s < BEGINS { BEHIND * 2.0 } else { BEHIND }),
+        }
+    }
+
     /// What changed lately is more likely meant. With how many days ago that was.
     fn fresh(&self, m: &std::fs::Metadata) -> (f32, f32) {
         let days = m.modified().ok().and_then(|t| self.now.duration_since(t).ok()).map_or(0.0, |d| d.as_secs_f32() / 86400.0);
         (6.0 / (1.0 + days / 7.0), days)
     }
+}
+
+/// Whether a text holds a word, and if so whether one there begins with it.
+fn begins(text: &[u8], w: &Word) -> Option<bool> {
+    let (mut at, mut found) = (0, None);
+    while let Some(i) = w.find(text, at) {
+        if i == 0 || !text[i - 1].is_ascii_alphanumeric() {
+            return Some(true);
+        }
+        found = Some(false);
+        at = i + 1;
+    }
+    found
 }
 
 /// The best ones found so far.
@@ -157,167 +284,366 @@ impl Best {
     }
 }
 
-/// The best matches in the index. Gives up when `turn` moves past `mine`.
+/// The best matches in the lists. `early` is handed what the first one gave
+/// when the second takes long; it stays where it was in what comes then.
 /// Without a name to look for, what changed last comes first.
-pub fn find(q: &str, want: &Want, limit: usize, turn: &AtomicU64, mine: u64) -> Vec<Item> {
-    find_in(&dirs::cache(), q, want, limit, turn, mine)
+pub fn find(a: &Ask, early: impl FnOnce(Vec<Item>)) -> Vec<Item> {
+    find_in(&dirs::cache(), a, early)
 }
 
-pub fn find_in(base: &Path, q: &str, want: &Want, limit: usize, turn: &AtomicU64, mine: u64) -> Vec<Item> {
-    let q = search::fold(&dirs::ours(q.trim()));
-    if q.is_empty() && !want.any() {
+pub fn find_in(base: &Path, a: &Ask, early: impl FnOnce(Vec<Item>)) -> Vec<Item> {
+    let q = Query::new(a);
+    if q.text.is_empty() && q.in_dir.is_none() && !a.want.any() {
         return Vec::new();
     }
-    // The small one first: when both are being made one, nothing is missed.
-    let small = std::fs::read(news::path(base)).unwrap_or_default();
-    let Ok(main) = sys::Map::file(&index::path(base)) else { return Vec::new() };
-    // A slash asks for the folder as well: "music/live".
-    let (in_dir, q) = match q.rsplit_once('/') {
-        Some((d, n)) => (Some(d.trim_start_matches('~').to_string()), n.to_string()),
-        None => (None, q),
-    };
-    let newest = q.is_empty() && in_dir.is_none();
-    let q = Query { bits: bits(q.replace(' ', "").as_bytes()), text: q, want, newest, now: SystemTime::now(), looks: AtomicUsize::new(0), turn, mine };
-    let mut skips = Skips::new(&small);
-    let there = |p: &Part| in_dir.as_ref().is_none_or(|d| search::fold(p.dir).contains(d.as_str())) && want.under.as_ref().is_none_or(|u| within(p.dir, u));
-    let folders: Vec<Part> = parts(&small).filter(|p| !p.gone).chain(parts(&main).filter(|p| !skips.has(p.dir))).filter(there).collect();
+    let begun = Instant::now();
+    let used = opened(&q, a.used);
+    let floor = |v: &[(f32, Item)]| if v.len() >= a.limit * 2 { v[a.limit * 2 - 1].0 } else { f32::MIN };
+    let mut own = pass(&q, &open(base, OWN), Look::Names, a.limit, f32::MIN, &mut || {});
+    own.sort_by(|a, b| b.0.total_cmp(&a.0));
 
-    let at = AtomicUsize::new(0);
-    let work = || {
-        let mut best = Best { all: Vec::new(), keep: limit * 2, floor: f32::MIN };
-        let mut low = Vec::with_capacity(1024);
-        while let Some(some) = folders.get(at.fetch_add(AT_ONCE, Relaxed)..).filter(|f| !f.is_empty() && !q.over()) {
-            some.iter().take(AT_ONCE).for_each(|p| search_part(&q, p, &mut low, &mut best));
+    let mut shown: Vec<Item> = Vec::new();
+    let mut rest = Vec::new();
+    // Those that programs change all the time are not what changed last.
+    if !q.text.is_empty() || q.hidden || q.in_dir.is_some() {
+        let lists = open(base, REST);
+        let mut early = Some(early);
+        let mut soon = || {
+            if begun.elapsed() > EARLY && !q.over() && let Some(tell) = early.take() {
+                let sure = used.iter().chain(own.iter().filter(|o| q.newest || o.0 > FITS - 20.0)).cloned().collect();
+                shown = settle(&q, sure, a.limit);
+                tell(shown.clone());
+            }
+        };
+        rest = pass(&q, &lists, Look::Words, a.limit, floor(&own), &mut soon);
+        if used.len() + own.len() + rest.len() < 5 && !a.brief && q.text.len() > 4 {
+            rest = pass(&q, &lists, Look::Guesses, a.limit, f32::MIN, &mut soon);
         }
-        best.all
-    };
-    let mut best = Best { all: Vec::new(), keep: usize::MAX / 2, floor: f32::MIN };
-    let threads = if folders.len() < AT_ONCE * 4 { 1 } else { std::thread::available_parallelism().map_or(1, |n| n.get()).min(THREADS) };
-    std::thread::scope(|s| {
-        let others: Vec<_> = (1..threads).filter_map(|_| std::thread::Builder::new().stack_size(256 * 1024).spawn_scoped(s, work).ok()).collect();
-        best.all = work();
-        others.into_iter().for_each(|t| best.all.extend(t.join().unwrap_or_default()));
-    });
+    }
     if q.over() {
         return Vec::new();
     }
-    best.sort();
-    // Some may be gone since. A few more than asked for, as fresh ones move up.
-    let mut found: Vec<(f32, Item)> = best.all.into_iter().filter_map(|(s, i)| std::fs::metadata(&i.path).ok().map(|m| (if newest { s } else { s + q.fresh(&m).0 }, i))).take(limit * 2).collect();
-    found.sort_by(|a, b| b.0.total_cmp(&a.0));
-    found.truncate(limit);
-    found.into_iter().map(|b| b.1).collect()
+    if a.brief {
+        rest.retain(|r| r.0 > 0.0);
+        rest.sort_by(|a, b| b.0.total_cmp(&a.0));
+        rest.truncate(3);
+    }
+    let all = settle(&q, used.into_iter().chain(own).chain(rest).collect(), a.limit + shown.len());
+    let new: Vec<Item> = all.into_iter().filter(|i| !shown.contains(i)).collect();
+    shown.extend(new);
+    shown.truncate(a.limit);
+    shown
 }
 
-/// Look through one folder. `low` is room to work in.
-fn search_part(q: &Query, p: &Part, low: &mut Vec<u8>, best: &mut Best) {
-    let behind = os::files::programs(p.dir) && !q.want.under.as_ref().is_some_and(|u| os::files::programs(u));
-    if behind && q.text.is_empty() {
-        return;
+/// The best of these that are still there.
+fn settle(q: &Query, mut v: Vec<(f32, Item)>, limit: usize) -> Vec<Item> {
+    v.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut had = std::collections::HashSet::new();
+    let there = |(s, i): (f32, Item)| {
+        if os::files::asleep(&i.path) {
+            return Some((s, i));
+        }
+        let m = std::fs::symlink_metadata(&i.path).ok()?;
+        Some((if q.newest { s } else { s + q.fresh(&m).0 }, i))
+    };
+    // A few more than asked for, as fresh ones move up.
+    let mut v: Vec<(f32, Item)> = v.into_iter().filter(|i| had.insert(i.1.path.clone())).filter_map(there).take(limit * 2).collect();
+    v.sort_by(|a, b| b.0.total_cmp(&a.0));
+    v.into_iter().take(limit).map(|b| b.1).collect()
+}
+
+/// What the user opened before, which needs no list.
+fn opened(q: &Query, used: &[(String, f32)]) -> Vec<(f32, Item)> {
+    if q.text.is_empty() {
+        return Vec::new();
     }
-    // Close to home and folders come before deep files.
-    let deep = p.dir.trim_end_matches('/').matches('/').count() as f32 * 0.8 + if behind { BEHIND } else { 0.0 };
-    let item = |name: &str, dir: bool| Item { path: format!("{}/{name}", p.dir.trim_end_matches('/')), name: name.into(), dir };
-    // Those whose age or size counts too.
-    let mut look: Vec<(f32, &str, bool)> = Vec::new();
-    let mut rest = p.names;
-    while rest.len() > 2 {
-        let is_dir = rest[0] == b'd';
-        low.clear();
-        let (mut has, mut all) = (0, 0);
-        for c in rest[2..].iter().take_while(|c| **c != b'\n') {
-            let c = c.to_ascii_lowercase();
-            low.push(c);
-            has |= BITS[c as usize];
-            all |= c;
+    let one = |(path, much): &(String, f32)| {
+        let (dir, name) = path.trim_end_matches('/').rsplit_once('/')?;
+        let low = search::fold(name);
+        let s = q.score(&low, bits(low.as_bytes())).filter(|s| *s >= FITS).or_else(|| q.score_placed(&low, q.placed(dir)).filter(|_| q.words.len() > 1))?;
+        if !q.enters(dir) || os::files::asleep(path) {
+            return None;
         }
-        let name = &rest[2..2 + low.len()];
-        rest = rest.get(name.len() + 3..).unwrap_or(&[]);
-        // Most names end here.
-        if all < 128 && (q.bits & !has).count_ones() > 1 {
-            continue;
+        let m = std::fs::metadata(path).ok()?;
+        let fits = q.want.name(m.is_dir(), &low) && (!q.want.looks() || q.want.facts(&m, q.now));
+        fits.then(|| (s + 25.0 * much, Item::new(path.clone(), m.is_dir())))
+    };
+    used.iter().filter_map(one).collect()
+}
+
+/// A list and its news.
+pub struct Open {
+    pub list: List,
+    pub news: Vec<u8>,
+    rest: bool,
+}
+
+/// Those for one of the two that are there. Others may have files here as well.
+pub fn open(base: &Path, list: &str) -> Vec<Open> {
+    let more = os::files::more_lists(base, list);
+    let one = |name: &str| {
+        // The news first: when both are being made one, nothing is missed.
+        let news = std::fs::read(list::news_path(base, name)).unwrap_or_default();
+        Some(Open { list: List::open(&list::path(base, name)).ok()?, news, rest: list == REST })
+    };
+    std::iter::once(list.to_string()).chain(more).filter_map(|n| one(&n)).collect()
+}
+
+/// How a list is looked through.
+#[derive(Clone, Copy, PartialEq)]
+enum Look {
+    /// Name by name.
+    Names,
+    /// Only for names with the words in them.
+    Words,
+    /// Name by name, for what is not quite what was typed.
+    Guesses,
+}
+
+/// Go through lists on several threads. What does not reach `floor` is left
+/// out. This thread calls `soon` now and then.
+fn pass(q: &Query, lists: &[Open], look: Look, limit: usize, floor: f32, soon: &mut dyn FnMut()) -> Vec<(f32, Item)> {
+    let told: Vec<Told> = lists.iter().map(|l| Told::by(&l.news)).collect();
+    // The last one of each list is its news.
+    let jobs: Vec<(usize, usize)> = lists.iter().enumerate().flat_map(|(i, l)| (0..=l.list.blocks()).map(move |b| (i, b))).collect();
+    let (at, all) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
+    let work = |soon: &mut dyn FnMut()| {
+        let mut s = Scan { q, look, rest: false, low: Vec::with_capacity(1024), best: Best { all: Vec::new(), keep: limit * 2, floor } };
+        let mut block = Vec::new();
+        while let Some((l, b)) = jobs.get(at.fetch_add(1, Relaxed)).filter(|_| !q.over()) {
+            let (open, told) = (&lists[*l], &told[*l]);
+            s.rest = open.rest;
+            if *b == open.list.blocks() {
+                parts(&open.news).filter(|p| p.sort != Sort::Gone).for_each(|p| s.part(&p));
+            } else if open.list.read(*b, &mut block).is_ok() {
+                parts(&block).filter(|p| !told.has(p.dir)).for_each(|p| s.part(&p));
+            }
+            soon();
         }
-        let Ok(name) = std::str::from_utf8(name) else { continue };
-        if all >= 128 {
-            *low = search::fold(name).into_bytes();
-            has = bits(low);
+        all.lock().unwrap().append(&mut s.best.all);
+    };
+    let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(THREADS).min(jobs.len() / 2);
+    std::thread::scope(|s| {
+        for _ in 1..threads {
+            let _ = std::thread::Builder::new().stack_size(256 * 1024).spawn_scoped(s, || helping(|| work(&mut || {})));
         }
-        let Ok(low) = std::str::from_utf8(low) else { continue };
-        if !q.want.name(is_dir, low) {
-            continue;
+        work(soon);
+    });
+    all.into_inner().unwrap()
+}
+
+/// One thread's way through a list.
+struct Scan<'a> {
+    q: &'a Query<'a>,
+    look: Look,
+    rest: bool,
+    /// Room to work in.
+    low: Vec<u8>,
+    best: Best,
+}
+
+impl Scan<'_> {
+    fn part(&mut self, p: &Part) {
+        let q = self.q;
+        if !q.enters(p.dir) {
+            return;
         }
-        let Some(mut s) = q.score(low, has).filter(|s| !behind || *s >= FITS) else { continue };
-        s += if is_dir { 2.0 } else { 0.0 } - if s < if behind { BEGINS } else { FITS } && !q.text.is_empty() { BEHIND } else { 0.0 } - deep;
-        if s <= best.floor && !q.newest {
-            continue;
+        // Close to home and folders come before deep files.
+        let deep = p.dir.trim_end_matches('/').matches('/').count() as f32 * 0.8 - q.warm.get(p.dir).map_or(0.0, |w| w * 5.0);
+        let placed = q.placed(p.dir);
+        // Those whose age or size counts too.
+        let mut looks: Vec<(f32, &str, bool)> = Vec::new();
+        if self.look == Look::Words && !q.text.is_empty() {
+            self.words(p, deep, placed, &mut looks);
+        } else {
+            self.names(p, deep, placed, &mut looks);
+        }
+        self.looks(p, looks);
+    }
+
+    fn names<'p>(&mut self, p: &Part<'p>, deep: f32, placed: u32, looks: &mut Vec<(f32, &'p str, bool)>) {
+        let q = self.q;
+        let mut rest = p.names;
+        while rest.len() > 2 {
+            let start = rest;
+            self.low.clear();
+            let (mut has, mut all) = (0, 0);
+            for c in rest[2..].iter().take_while(|c| **c != b'\n') {
+                let c = c.to_ascii_lowercase();
+                self.low.push(c);
+                has |= BITS[c as usize];
+                all |= c;
+            }
+            let line = &start[..2 + self.low.len()];
+            rest = rest.get(line.len() + 1..).unwrap_or(&[]);
+            // Most names end here.
+            if all < 128 && placed == 0 && (q.bits & !has).count_ones() > 1 {
+                continue;
+            }
+            let Some(l) = Line::of(line) else { continue };
+            if let Some(plain) = l.plain {
+                self.low.clear();
+                self.low.extend(plain);
+                has = bits(plain);
+            }
+            self.line(p, &l, has, deep, placed, looks);
+        }
+    }
+
+    fn words<'p>(&mut self, p: &Part<'p>, deep: f32, placed: u32, looks: &mut Vec<(f32, &'p str, bool)>) {
+        let q = self.q;
+        // One that is not in the path has to be in the name.
+        let missing = (0..q.words.len()).find(|i| placed >> i & 1 == 0);
+        let tries = missing.map_or(0..q.words.len(), |i| i..i + 1);
+        // Only the very name can still get in when there are enough others.
+        let full = self.best.floor >= 100.0 - BEHIND - deep && !q.hidden && q.words.len() == 1;
+        for i in tries {
+            let mut at = 0;
+            while let Some(hit) = q.words[i].1.find(p.names, at) {
+                let start = p.names[..hit].iter().rposition(|c| *c == b'\n').map_or(0, |i| i + 1);
+                if hit < start + 2 {
+                    at = start + 2;
+                    continue;
+                }
+                let end = p.names[hit..].iter().position(|c| *c == b'\n').map_or(p.names.len(), |i| hit + i);
+                at = end;
+                if full && end - start - 2 != q.text.len() && p.names[start..end].is_ascii() {
+                    continue;
+                }
+                let Some(l) = Line::of(&p.names[start..end]) else { continue };
+                self.low.clear();
+                self.low.extend(l.plain.unwrap_or(l.name).iter().map(u8::to_ascii_lowercase));
+                let has = bits(&self.low);
+                self.line(p, &l, has, deep, placed, looks);
+            }
+        }
+    }
+
+    /// One name, whose plain form is in `low`.
+    fn line<'p>(&mut self, p: &Part<'p>, l: &Line<'p>, has: u64, deep: f32, placed: u32, looks: &mut Vec<(f32, &'p str, bool)>) {
+        let q = self.q;
+        let (Ok(name), Ok(low)) = (std::str::from_utf8(l.name), std::str::from_utf8(&self.low)) else { return };
+        if !q.want.name(l.dir, low) || (q.text.is_empty() && l.hidden && !q.hidden) {
+            return;
+        }
+        let behind = self.rest || l.hidden;
+        let mut s = q.score(low, has);
+        if q.words.len() > 1 && s.is_none_or(|s| s < BEGINS) {
+            s = q.score_placed(low, placed).filter(|p| s.is_none_or(|s| *p > s)).or(s);
+        }
+        let s = match s {
+            Some(s) if self.look == Look::Guesses => Some(s - BEHIND * 2.5),
+            Some(s) => q.rank(s, behind),
+            None => None,
+        };
+        let Some(s) = s.map(|s| s + if l.dir { 2.0 } else { 0.0 } - deep) else { return };
+        if s <= self.best.floor && !q.newest {
+            return;
         }
         if q.newest || q.want.looks() {
-            look.push((s, name, is_dir));
+            looks.push((s, name, l.dir));
         } else {
-            best.add(s, item(name, is_dir));
+            self.best.add(s, item(p.dir, name, l.dir));
         }
     }
-    if look.is_empty() || q.over() || q.looks.fetch_add(look.len(), Relaxed) > LOOKS {
-        return;
-    }
-    // Windows is slow to ask about one file, but tells all of a folder at once.
-    let all: HashMap<_, _> = if cfg!(windows) && look.len() > 2 { std::fs::read_dir(p.dir).into_iter().flatten().flatten().filter_map(|e| Some((e.file_name(), e.metadata().ok()?))).collect() } else { HashMap::new() };
-    for (s, name, is_dir) in look {
-        let i = item(name, is_dir);
-        let m = all.get(OsStr::new(name)).cloned().or_else(|| std::fs::symlink_metadata(&i.path).ok());
-        let Some(m) = m.filter(|m| q.want.facts(m, q.now)) else { continue };
-        let s = if q.newest { 100_000.0 - q.fresh(&m).1 } else { s };
-        if s > best.floor {
-            best.add(s, i);
+
+    fn looks(&mut self, p: &Part, looks: Vec<(f32, &str, bool)>) {
+        let q = self.q;
+        if looks.is_empty() || q.over() || os::files::asleep(p.dir) || q.looks.fetch_add(looks.len(), Relaxed) > LOOKS {
+            return;
+        }
+        // Windows is slow to ask about one file, but tells all of a folder at once.
+        let all: HashMap<_, _> = if cfg!(windows) && looks.len() > 2 { std::fs::read_dir(p.dir).into_iter().flatten().flatten().filter_map(|e| Some((e.file_name(), e.metadata().ok()?))).collect() } else { HashMap::new() };
+        for (s, name, is_dir) in looks {
+            let i = item(p.dir, name, is_dir);
+            let m = all.get(OsStr::new(name)).cloned().or_else(|| std::fs::symlink_metadata(&i.path).ok());
+            let Some(m) = m.filter(|m| q.want.facts(m, q.now)) else { continue };
+            let s = if q.newest { 100_000.0 - q.fresh(&m).1 } else { s };
+            if s > self.best.floor {
+                self.best.add(s, i);
+            }
         }
     }
 }
+
+fn item(dir: &str, name: &str, is_dir: bool) -> Item {
+    Item { path: format!("{}/{name}", dir.trim_end_matches('/')), name: name.into(), dir: is_dir }
+}
+
 
 #[cfg(test)]
 mod tests {
+    use super::super::index::Tells;
+    use super::super::scene::Scene;
     use super::*;
-    use std::fs;
 
-    /// Lists some files below a folder of its own and hands both over.
-    fn with(name: &str, files: &[&str], check: impl Fn(&str, &dyn Fn(&str, Want) -> Vec<String>)) {
-        let top = std::env::temp_dir().join(format!("zeph-find-{name}-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&top);
-        let home = dirs::text(&top.join("home"));
-        fs::create_dir_all(top.join("lists")).unwrap();
-        for f in files {
-            let p = format!("{home}/{f}");
-            fs::create_dir_all(dirs::above(&p)).unwrap();
-            fs::write(p, "12345").unwrap();
-        }
-        index::write(&top.join("lists"), vec![home.clone()]).unwrap();
-        check(&home, &|q, want| find_in(&top.join("lists"), q, &want, 60, &AtomicU64::new(1), 1).into_iter().map(|i| i.path[home.len() + 1..].to_string()).collect());
-        fs::remove_dir_all(top).unwrap();
+    fn scene(name: &str, files: &[&str]) -> Scene {
+        let s = Scene::new(name, Tells::Time);
+        files.iter().for_each(|f| s.file(f));
+        s.list();
+        s
     }
 
     #[test]
     fn names_are_found() {
         let long = format!("{0}/{0}/{0}/a far away treasure.txt", "a folder with quite a long name so that the path gets longer than Windows likes".repeat(2));
-        let all = ["Work/Kite Report 2024.pdf", "Work/kite.txt", "Fun/my kites/x.png", "Fun/Čajovna Résumé.docx", "Fun/письмо другу.txt", "Fun/報告書.pdf", &long];
-        with("names", &all, |home, find| {
-            assert_eq!(find("kite", Want::default()), ["Work/kite.txt", "Work/Kite Report 2024.pdf", "Fun/my kites"]);
-            assert_eq!(find("2024 report", Want::default()), ["Work/Kite Report 2024.pdf"]);
-            assert_eq!(find("reprot 2024", Want::default()), Vec::<String>::new());
-            assert_eq!(find("resume", Want::default()), ["Fun/Čajovna Résumé.docx"]);
-            assert_eq!(find("ДРУГУ", Want::default()), ["Fun/письмо другу.txt"]);
-            assert_eq!(find("報告", Want::default()), ["Fun/報告書.pdf"]);
-            assert_eq!(find("treasure", Want::default()), [long.as_str()]);
-            assert_eq!(find("work/kite", Want::default()).len(), 2);
-            assert_eq!(find("zebra", Want::default()).len(), 0);
-            // Narrowed down.
-            let under = |p: String| Want { under: Some(p), ..Default::default() };
-            assert_eq!(find("kite", under(format!("{home}/Fun"))), ["Fun/my kites"]);
-            assert_eq!(find("kite", under(format!("{home}/Wor"))).len(), 0);
-            assert_eq!(find("kite", under(String::new())).len(), 3, "everywhere");
-            assert_eq!(find("kite", Want { ends: vec!["pdf".into()], days: Some(1), below: Some(6), ..Default::default() }), ["Work/Kite Report 2024.pdf"]);
-            assert_eq!(find("kite", Want { over: Some(6), ..Default::default() }).len(), 0);
-            #[cfg(windows)]
-            assert_eq!(find("kite", under(format!("{home}/fun").to_uppercase())), ["Fun/my kites"]);
-        });
+        let s = scene("names", &["Work/Kite Report 2024.pdf", "Work/kite.txt", "Fun/my kites/x.png", "Fun/Čajovna Résumé.docx", "Fun/письмо другу.txt", "Fun/報告書.pdf", &long]);
+        assert_eq!(s.find("kite"), ["Work/kite.txt", "Work/Kite Report 2024.pdf", "Fun/my kites"]);
+        assert_eq!(s.find("2024 report"), ["Work/Kite Report 2024.pdf"]);
+        assert_eq!(s.find("reprot 2024"), Vec::<String>::new());
+        assert_eq!(s.find("resume"), ["Fun/Čajovna Résumé.docx"]);
+        assert_eq!(s.find("ДРУГУ"), ["Fun/письмо другу.txt"]);
+        assert_eq!(s.find("報告"), ["Fun/報告書.pdf"]);
+        assert_eq!(s.find("treasure"), [long.as_str()]);
+        assert_eq!(s.find("work/kite").len(), 2);
+        assert_eq!(s.find("zebra").len(), 0);
+        // A word may be that of a folder.
+        assert_eq!(s.find("work kite"), ["Work/kite.txt", "Work/Kite Report 2024.pdf"]);
+        assert_eq!(s.find("kites png").len(), 1);
+        assert_eq!(s.find("fun zebra").len(), 0);
+        // Narrowed down.
+        let under = |p: String| Want { under: Some(p), ..Default::default() };
+        assert_eq!(s.find_with("kite", under(s.at("Fun")), &[]), ["Fun/my kites"]);
+        assert_eq!(s.find_with("kite", under(s.at("Wor")), &[]).len(), 0);
+        assert_eq!(s.find_with("kite", under(String::new()), &[]).len(), 3, "everywhere");
+        assert_eq!(s.find_with("kite", Want { ends: vec!["pdf".into()], days: Some(1), below: Some(6), ..Default::default() }, &[]), ["Work/Kite Report 2024.pdf"]);
+        assert_eq!(s.find_with("kite", Want { over: Some(6), ..Default::default() }, &[]).len(), 0);
+        #[cfg(windows)]
+        assert_eq!(s.find_with("kite", under(s.at("fun").to_uppercase()), &[]), ["Fun/my kites"]);
+    }
+
+    /// Hidden files and those of programs are found after the user's own, and
+    /// guesses after both.
+    #[test]
+    fn everything_is_found_in_order() {
+        let s = scene("order", &["Work/my gadget.txt", "Work/gadgte.txt", ".config/gadget.conf", ".gadgetrc", "app/node_modules/gadget/index.js", "app/node_modules/x/widgadgets.js", "app/.git/objects/gadget"]);
+        assert_eq!(s.find("gadget"), ["Work/my gadget.txt", "app/node_modules/gadget", ".config/gadget.conf", ".gadgetrc", "Work/gadgte.txt", "app/node_modules/x/widgadgets.js"]);
+        // With its dot, it is asked for.
+        assert_eq!(s.find(".gadget")[0], ".gadgetrc");
+        assert_eq!(s.find(".config"), [".config"]);
+        let under = |p: &str| Want { under: Some(s.at(p)), ..Default::default() };
+        assert_eq!(s.find_with("gadget", under(".config"), &[]), [".config/gadget.conf"]);
+        assert_eq!(s.find_with("", Want { ends: vec!["conf".into()], ..Default::default() }, &[]).len(), 0, "programs change all the time");
+        assert_eq!(s.find_with("", Want { ends: vec!["conf".into()], ..under(".config") }, &[]), [".config/gadget.conf"]);
+        // Two words, one of them a hidden folder's.
+        assert_eq!(s.find("config gadget"), [".config/gadget.conf"]);
+        // A slip of the finger, when there is hardly anything else.
+        assert!(s.find("gadgetcr").is_empty() && s.find("gadgetrx").is_empty());
+        assert_eq!(s.find("widgagdets"), ["app/node_modules/x/widgadgets.js"]);
+        // What is opened often comes first, wherever it is.
+        let used = [(s.at(".config/gadget.conf"), 1.0), (s.at("gone gadget"), 1.0)];
+        assert_eq!(s.find_with("gadget", Want::default(), &used)[..2], [".config/gadget.conf", "Work/my gadget.txt"]);
+    }
+
+    /// What is shown early stays where it is.
+    #[test]
+    fn early_ones_stay() {
+        let s = scene("early", &["a kite.txt", ".kite", ".x/kite"]);
+        let q = Ask { text: "kite", want: &Want::default(), limit: 2, brief: false, used: &[], turn: &AtomicU64::new(1), mine: 1 };
+        let all = find_in(&s.base, &q, |_| {});
+        assert_eq!(all.len(), 2);
+        assert_eq!(all[0].name, "a kite.txt");
+        assert!(find_in(&s.base, &Ask { mine: 2, ..q }, |_| panic!("over")).is_empty());
     }
 
     /// Skipping a name early must not lose one that would have been found.
@@ -328,7 +654,7 @@ mod tests {
         let (want, turn) = (Want::default(), AtomicU64::new(1));
         let mut hits = 0;
         for q in queries {
-            let query = Query { text: q.into(), bits: bits(q.replace(' ', "").as_bytes()), want: &want, newest: false, now: SystemTime::now(), looks: AtomicUsize::new(0), turn: &turn, mine: 1 };
+            let query = Query::new(&Ask { text: q, want: &want, limit: 1, brief: false, used: &[], turn: &turn, mine: 1 });
             for n in names.map(search::fold) {
                 let s = Some(search::score(q, &n)).filter(|s| *s >= 45.0 || (*s > 30.0 && q.len() > 4));
                 assert_eq!(query.score(&n, bits(n.as_bytes())), s, "{q} in {n}");
@@ -338,26 +664,30 @@ mod tests {
         assert!(hits > 15);
     }
 
-    /// The user's own files, then what programs have, then guesses.
-    #[cfg(windows)]
+    /// How long it takes with the files of this computer: `ZEPH_LISTS` names
+    /// a folder for the lists.
     #[test]
-    fn own_files_come_first() {
-        let windows = dirs::ours(&std::env::var("SystemRoot").unwrap());
-        let top = std::env::temp_dir().join(format!("zeph-own-{}", std::process::id()));
-        fs::create_dir_all(top.join("home")).unwrap();
-        let home = dirs::text(&top.join("home")).replace("/AppData/", "/appdata/");
-        for n in ["my notepad.txt", "notepda.txt"] {
-            fs::write(format!("{home}/{n}"), "").unwrap();
+    #[ignore]
+    fn measure() {
+        let base = std::path::PathBuf::from(std::env::var("ZEPH_LISTS").unwrap());
+        std::fs::create_dir_all(&base).unwrap();
+        let begun = Instant::now();
+        if !list::path(&base, REST).is_file() {
+            index::write(&base, os::files::roots(), || eprintln!("own list {:?}", begun.elapsed())).unwrap();
+            eprintln!("both lists {:?}", begun.elapsed());
         }
-        let mut list = Vec::new();
-        index::put(&mut list, &windows, false, b"f notepad.exe\nd System32\n").unwrap();
-        index::put(&mut list, &home, false, b"f notepda.txt\nf my notepad.txt\n").unwrap();
-        fs::write(index::path(&top), list).unwrap();
-        let find = |q: &str, want: Want| find_in(&top, q, &want, 60, &AtomicU64::new(1), 1).into_iter().map(|i| i.name).collect::<Vec<_>>();
-        assert_eq!(find("notepad", Want::default()), ["my notepad.txt", "notepad.exe", "notepda.txt"]);
-        assert_eq!(find("epad", Want::default()), ["my notepad.txt", "notepad.exe"]);
-        assert_eq!(find("", Want { days: Some(1), ..Default::default() }).len(), 2, "programs change all the time");
-        assert_eq!(find("", Want { ends: vec!["exe".into()], under: Some(windows.to_uppercase()), ..Default::default() }), ["notepad.exe"]);
-        fs::remove_dir_all(top).unwrap();
+        for q in std::env::var("ZEPH_FIND").unwrap_or("kite,readme,.zshrc,config.toml,a report,xq,project notes,libstdc".into()).split(',') {
+            let mut took = Vec::new();
+            let mut all = Vec::new();
+            for _ in 0..15 {
+                let t = Instant::now();
+                let ask = Ask { text: q, want: &Want::default(), limit: 60, brief: false, used: &[], turn: &AtomicU64::new(1), mine: 1 };
+                all = find_in(&base, &ask, |v| eprintln!("  early {} after {:?}", v.len(), t.elapsed()));
+                took.push(t.elapsed());
+            }
+            took.sort();
+            eprintln!("{q}: {} in {:?} ({:?})", all.len(), took[7], took[0]);
+            all.iter().take(6).for_each(|i| eprintln!("    {}", i.path));
+        }
     }
 }

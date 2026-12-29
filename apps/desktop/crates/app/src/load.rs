@@ -100,6 +100,7 @@ heap! {
     engine::apps::App: id name generic comment keywords icon exec dir mimes actions wm_class;
     engine::apps::Action: name exec;
     engine::files::Item: path name;
+    engine::files::Hit: item line;
     host::system::Panel: id name about icon group line;
     engine::clips::Clip: text;
     engine::library::Kept: word text;
@@ -123,7 +124,8 @@ pub fn report(a: &App) -> String {
     let mut s = format!("pid\t{}\n", std::process::id());
     let b = bytes(a);
     for i in 0..SLOTS {
-        s += &format!("slot\t{i}\t{}\t{}\t{}\n", TOOK[i].load(Relaxed), OPENED[i].load(Relaxed), b[i]);
+        let helped = if i == slot(Mode::Files) { engine::files::helped() } else { 0 };
+        s += &format!("slot\t{i}\t{}\t{}\t{}\n", TOOK[i].load(Relaxed) + helped, OPENED[i].load(Relaxed), b[i]);
     }
     s + &format!("letters\t{}\npictures\t{}\n", a.kit.fonts.bytes(), a.kit.pics.bytes())
 }

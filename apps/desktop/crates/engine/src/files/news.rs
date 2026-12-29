@@ -1,23 +1,27 @@
 //! What changed since every file was listed.
 //!
-//! Some systems write down for each drive in which folders names came and went.
-//! Reading that takes a moment, so nothing has to watch: when somebody looks,
-//! only those folders are read again. They go into a second, small list, which
-//! counts more than the first one.
+//! NTFS writes down in which folders names came and went. Elsewhere a folder
+//! has another time then, and asking for that is much quicker than reading it.
+//! So nothing has to watch: when somebody looks, only the folders that changed
+//! are read again. They go into a small list beside each of the two, which
+//! counts more than what is in the large one.
 
-use super::index::{self, Walk, parts, put};
-use super::{same, within};
+use super::index::{OWN, REST, Roots, Seen, Tells, Walk};
+use super::list::{self, List, Out, Part, Paths, Sort, Told, parts, put};
+use super::same;
 use crate::{dirs, os};
-use std::collections::{BTreeMap, HashSet};
-use std::io::{self, ErrorKind, Write};
-use std::path::{Path, PathBuf};
+use std::collections::{BTreeMap, BTreeSet, HashSet};
+use std::io::{self, ErrorKind};
+use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
-/// A small list that has grown larger than this becomes part of the first one.
-const SMALL: usize = 512 * 1024;
-/// Even a list that is kept up to date is made anew after so long.
+/// News that have grown larger than this become part of the list.
+const SMALL: usize = 2 << 20;
+/// Even lists that are kept up to date are made anew after so long.
 const WEEK: u64 = 7 * 86400;
+/// How often the notes of the drives are read for the second list.
+const MINUTE: Duration = Duration::from_secs(60);
 
 /// Folders in which something came or went, and folders that are new where
 /// they are now.
@@ -30,398 +34,442 @@ pub struct Changed {
 /// How far a drive's own notes were read: which notes, and up to where.
 pub type Mark = (u64, i64);
 
-/// When every file was listed, and each drive's mark, if it keeps notes.
+/// How fresh a list is: when it was made, when places that don't tell what
+/// changed were looked through, and how far the notes of the others were read.
 #[derive(Clone, Debug, PartialEq)]
 pub struct State {
-    listed: u64,
-    drives: Vec<(String, Option<Mark>)>,
+    made: u64,
+    looked: u64,
+    drives: Vec<(String, Mark)>,
 }
 
-/// Held by whoever changes the lists.
-pub static STATE: Mutex<Option<State>> = Mutex::new(None);
-
-pub fn path(base: &Path) -> PathBuf {
-    base.join("files-new")
-}
+/// Of both lists. Held by whoever changes them.
+pub static STATES: Mutex<Option<[State; 2]>> = Mutex::new(None);
 
 impl State {
-    pub fn now(roots: &[String]) -> State {
-        let mut drives: Vec<(String, Option<Mark>)> = Vec::new();
-        for d in roots.iter().map(|r| os::files::drive(r)) {
-            if !drives.iter().any(|x| x.0 == d) {
-                drives.push((d.to_string(), os::files::mark(d)));
+    pub fn now(roots: &Roots) -> State {
+        let mut s = State { made: crate::time::now(), looked: crate::time::now(), drives: Vec::new() };
+        s.join(roots);
+        s
+    }
+
+    /// Begin with the notes of drives that are new, and end with those that
+    /// are gone.
+    fn join(&mut self, roots: &Roots) {
+        let with: Vec<&str> = roots.all.iter().filter(|r| r.tells == Tells::Drive).map(|r| os::files::drive(&r.path)).collect();
+        self.drives.retain(|d| with.contains(&d.0.as_str()));
+        for d in with {
+            if !self.drives.iter().any(|x| x.0 == d) && let Some(m) = os::files::mark(d) {
+                self.drives.push((d.into(), m));
             }
         }
-        State { listed: crate::time::now(), drives }
     }
 
-    pub fn read(base: &Path) -> Option<State> {
-        let text = std::fs::read_to_string(base.join("files-at")).ok()?;
+    pub fn read(base: &Path, list: &str) -> Option<State> {
+        let text = std::fs::read_to_string(base.join(format!("{list}.at"))).ok()?;
         let mut lines = text.lines();
-        let listed = lines.next()?.parse().ok()?;
+        let (made, looked) = lines.next()?.split_once(' ')?;
         let drive = |l: &str| {
             let mut p = l.splitn(3, ' ');
-            let (id, at) = (p.next()?.parse().ok(), p.next()?.parse().ok());
-            Some((p.next()?.to_string(), id.zip(at)))
+            let mark = (p.next()?.parse().ok()?, p.next()?.parse().ok()?);
+            Some((p.next()?.to_string(), mark))
         };
-        Some(State { listed, drives: lines.map(drive).collect::<Option<_>>()? })
+        Some(State { made: made.parse().ok()?, looked: looked.parse().ok()?, drives: lines.map(drive).collect::<Option<_>>()? })
     }
 
-    pub fn write(&self, base: &Path) -> io::Result<()> {
-        let mut s = format!("{}\n", self.listed);
-        for (d, mark) in &self.drives {
-            s += &mark.map_or(format!("- - {d}\n"), |(id, at)| format!("{id} {at} {d}\n"));
+    pub fn write(&self, base: &Path, list: &str) -> io::Result<()> {
+        let mut s = format!("{} {}\n", self.made, self.looked);
+        for (d, (id, at)) in &self.drives {
+            s += &format!("{id} {at} {d}\n");
         }
-        dirs::write(&base.join("files-at"), s.as_bytes())
+        dirs::write(&base.join(format!("{list}.at")), s.as_bytes())
     }
 }
 
-/// Look at the state, unless the lists are being changed right now.
-fn with<T>(f: impl FnOnce(&Option<State>) -> T) -> Option<T> {
-    let mut s = STATE.try_lock().ok()?;
+fn read_states(base: &Path) -> Option<[State; 2]> {
+    let there = [OWN, REST].iter().all(|l| list::path(base, l).is_file());
+    there.then(|| Some([State::read(base, OWN)?, State::read(base, REST)?])).flatten()
+}
+
+/// Look at the states, unless the lists are being changed right now.
+fn with<T>(f: impl FnOnce(&Option<[State; 2]>) -> T) -> Option<T> {
+    let mut s = STATES.try_lock().ok()?;
     if s.is_none() {
-        *s = State::read(&dirs::cache()).filter(|_| index::path(&dirs::cache()).is_file());
+        *s = read_states(&dirs::cache());
     }
     Some(f(&s))
 }
 
-/// Whether every file has to be listed again. Drives that keep notes don't
-/// need that `after` some time.
-pub fn stale(after: Duration) -> bool {
-    let old = |s: &State| {
-        let age = crate::time::now().checked_sub(s.listed).unwrap_or(u64::MAX);
-        age > if s.drives.iter().all(|d| d.1.is_some()) { WEEK } else { after.as_secs() }
-    };
-    with(|s| s.as_ref().is_none_or(old)).unwrap_or(false)
+fn age(t: u64) -> u64 {
+    crate::time::now().checked_sub(t).unwrap_or(u64::MAX)
 }
 
-/// Whether it is worth asking for changes: there are notes, and the last look
-/// was not just now.
+/// Whether every file has to be listed again.
+pub fn stale() -> bool {
+    with(|s| s.as_ref().is_none_or(|s| age(s[0].made) > WEEK)).unwrap_or(false)
+}
+
+/// Whether it is worth looking for changes: the last time was not just now.
 pub fn due() -> bool {
     static LAST: Mutex<Option<Instant>> = Mutex::new(None);
-    if !with(|s| s.as_ref().is_some_and(|s| s.drives.iter().any(|d| d.1.is_some()))).unwrap_or(false) {
-        return false;
-    }
+    // Notes are read in a moment, asking every folder takes a little longer.
+    let Some(pause) = with(|s| s.as_ref().map(|s| if s[0].drives.is_empty() { 10 } else { 2 })).flatten() else { return false };
     let mut last = LAST.lock().unwrap();
-    let due = last.is_none_or(|t| t.elapsed() > Duration::from_secs(2));
+    let due = last.is_none_or(|t| t.elapsed() > Duration::from_secs(pause));
     if due {
         *last = Some(Instant::now());
     }
     due
 }
 
-/// Put what changed into the list for `find`. True when it is now another one.
-/// An error means that every file has to be listed again.
-pub fn catch_up() -> io::Result<bool> {
+/// Put what changed into the lists for `find`. True when they are now others.
+/// Places that don't tell what changed, and the second list where drives don't,
+/// are looked through only `after` some time. An error means that every file
+/// has to be listed again.
+pub fn catch_up(after: Duration) -> io::Result<bool> {
+    static LAST: Mutex<Option<Instant>> = Mutex::new(None);
     // Somebody else is at it.
-    let Ok(mut held) = STATE.try_lock() else { return Ok(false) };
+    let Ok(mut held) = STATES.try_lock() else { return Ok(false) };
     let base = dirs::cache();
-    let mut state = held.take().or_else(|| State::read(&base)).ok_or(ErrorKind::NotFound)?;
-    let new = follow(&base, os::files::roots().iter().map(|r| dirs::text(r)).collect(), &mut state)?;
-    *held = Some(state);
+    let mut states = held.take().or_else(|| read_states(&base)).ok_or(ErrorKind::NotFound)?;
+    let walk = Walk::new(os::files::roots());
+    let slow = age(states[1].looked) >= after.as_secs();
+    let mut new = follow(&base, OWN, &walk, &mut states[0], slow)?;
+    let mut last = LAST.lock().unwrap();
+    if slow || (!states[1].drives.is_empty() && last.is_none_or(|t| t.elapsed() > MINUTE)) {
+        new |= follow(&base, REST, &walk, &mut states[1], slow)?;
+        *last = Some(Instant::now());
+    }
+    new |= slow && os::files::list_guests(false);
+    *held = Some(states);
+    if new {
+        super::inside::renew();
+    }
     Ok(new)
 }
 
-fn follow(base: &Path, roots: Vec<String>, state: &mut State) -> io::Result<bool> {
-    if roots.iter().any(|r| !state.drives.iter().any(|d| d.0 == os::files::drive(r))) {
-        return Err(ErrorKind::NotFound.into()); // a new drive
-    }
+fn follow(base: &Path, list: &str, walk: &Walk, state: &mut State, slow: bool) -> io::Result<bool> {
+    let old = state.clone();
+    state.join(&walk.roots);
     let mut changed = Changed::default();
     for (d, mark) in &mut state.drives {
-        // One that was taken out is asked again when it is back.
-        if let Some(m) = mark.as_mut().filter(|_| roots.iter().any(|r| os::files::drive(r) == *d)) {
-            os::files::changed(d, m, &mut changed).ok_or(ErrorKind::NotFound)?;
-        }
+        os::files::changed(d, mark, &mut changed).ok_or(ErrorKind::NotFound)?;
     }
-    let new = apply(base, Walk::new(roots), &changed)?;
+    if slow {
+        state.looked = crate::time::now();
+    }
+    let new = apply(base, list, walk, &changed, slow)?;
     // Not every little step is worth a write: reading some notes twice is quick.
-    let far = |a: &Option<Mark>, b: &Option<Mark>| a.zip(*b).is_some_and(|(a, b)| b.1 - a.1 > 4 << 20);
-    if new || State::read(base).is_none_or(|old| old.drives.iter().zip(&state.drives).any(|(a, b)| far(&a.1, &b.1))) {
-        state.write(base)?;
+    let far = old.drives.len() != state.drives.len() || old.drives.iter().zip(&state.drives).any(|(a, b)| b.1.1 - a.1.1 > 4 << 20);
+    if new || slow || far {
+        state.write(base, list)?;
     }
     Ok(new)
 }
 
-/// The small list, taken apart: what is gone, and the names in each folder.
-#[derive(Default)]
-struct News {
-    gone: HashSet<String>,
-    folders: BTreeMap<String, String>,
+/// Every folder of a list as it is now.
+pub fn counted(base: &Path, list: &str, mut f: impl FnMut(Part)) -> io::Result<()> {
+    // The news first: when both are being made one, nothing is missed.
+    let news = std::fs::read(list::news_path(base, list)).unwrap_or_default();
+    each(&List::open(&list::path(base, list))?, &news, &mut f)
 }
 
-/// Which folders of the first list no longer count.
-pub struct Skips<'a> {
-    gone: HashSet<&'a str>,
-    told: HashSet<&'a str>,
-    top: Option<&'a str>,
+fn each(main: &List, news: &[u8], f: &mut impl FnMut(Part)) -> io::Result<()> {
+    let told = Told::by(news);
+    main.each(|p| {
+        if !told.has(p.dir) {
+            f(p);
+        }
+    })?;
+    parts(news).filter(|p| p.sort != Sort::Gone).for_each(f);
+    Ok(())
 }
 
-impl<'a> Skips<'a> {
-    /// By what is in the small list.
-    pub fn new(news: &'a [u8]) -> Skips<'a> {
-        let mut s = Skips { gone: HashSet::new(), told: HashSet::new(), top: None };
-        for p in parts(news) {
-            if p.gone { &mut s.gone } else { &mut s.told }.insert(p.dir);
-        }
-        s
-    }
+/// The folder above, as it is written in a list.
+fn above(dir: &str) -> [&str; 2] {
+    let i = dir.trim_end_matches('/').rfind('/').unwrap_or(0);
+    [&dir[..i], &dir[..(i + 1).min(dir.len())]]
+}
 
-    /// Asked for one folder after the other, as they are in the list: what is
-    /// in a folder comes right after it.
-    pub fn has(&mut self, dir: &'a str) -> bool {
-        if self.gone.is_empty() && self.told.is_empty() {
-            return false;
-        }
-        if self.top.is_some_and(|t| within(dir, t)) {
-            return true;
-        }
-        self.top = self.gone.contains(dir).then_some(dir);
-        self.top.is_some() || self.told.contains(dir)
-    }
+/// Whether a folder or one above it is among these.
+fn is_below(dir: &str, tops: &Paths) -> bool {
+    !tops.is_empty() && (tops.contains(dir) || dir.bytes().enumerate().any(|(i, c)| c == b'/' && (tops.contains(&dir[..i]) || tops.contains(&dir[..=i]))))
 }
 
 /// Read the folders that changed again, and those that are new.
-fn apply(base: &Path, mut walk: Walk, changed: &Changed) -> io::Result<bool> {
-    if changed.folders.is_empty() {
-        return Ok(false);
-    }
-    let main = sys::Map::file(&index::path(base))?;
-    let old = std::fs::read(path(base)).unwrap_or_default();
-    // Of the folders that changed, those in the list that hold something else now.
-    let mut again: BTreeMap<String, (String, Vec<String>)> = BTreeMap::new();
-    let mut lost: Vec<String> = Vec::new();
-    let mut skips = Skips::new(&old);
-    let main_parts = parts(&main).filter(|p| !skips.has(p.dir));
-    for p in main_parts.chain(parts(&old).filter(|p| !p.gone)).filter(|p| changed.folders.contains(p.dir)) {
-        match walk.read(p.dir) {
-            Some((names, inner)) if names.as_bytes() != p.names || inner.iter().any(|i| changed.new.contains(i)) => {
-                again.insert(p.dir.into(), (names, inner));
+fn apply(base: &Path, list: &str, walk: &Walk, changed: &Changed, slow: bool) -> io::Result<bool> {
+    let tops = if list == OWN { walk.own() } else { walk.rest(base)? };
+    let main = List::open(&list::path(base, list))?;
+    let old = std::fs::read(list::news_path(base, list)).unwrap_or_default();
+    let asks = |p: &Part| match walk.tells(p.dir) {
+        Tells::Drive => changed.folders.contains(p.dir),
+        Tells::Time => (slow || list == OWN) && walk.time(p.dir) != Some(p.time),
+        Tells::Far => slow && walk.time(p.dir) != Some(p.time),
+        Tells::Nothing => slow,
+    };
+    let mut again: BTreeMap<String, (Sort, Seen)> = BTreeMap::new();
+    let (mut lost, mut known) = (Paths::default(), Paths::default());
+    let mut new = false;
+    each(&main, &old, &mut |p| {
+        if p.sort == Sort::Top && !tops.contains(p.dir) {
+            lost.insert(p.dir.into());
+            return;
+        }
+        if tops.contains(p.dir) {
+            known.insert(p.dir.into());
+        }
+        if !asks(&p) {
+            return;
+        }
+        match walk.read(p.dir, list) {
+            Some(s) => {
+                let differs = s.names != p.names || s.other != (p.sort == Sort::Other);
+                new |= differs;
+                if differs || s.time != p.time || s.inner.iter().any(|i| changed.new.contains(i)) {
+                    again.insert(p.dir.into(), (if p.sort == Sort::Top { Sort::Top } else { Sort::Plain }, s));
+                }
             }
-            Some(_) => {}
-            None => lost.push(p.dir.into()),
+            None => _ = lost.insert(p.dir.into()),
         }
+    })?;
+    // Another folder where one was before, with all that is in it.
+    let other = |p: &&String| changed.new.contains(*p) || (cfg!(windows) && walk.is_root(p) && changed.new.iter().any(|n| same(n, p)));
+    let mut todo: BTreeSet<String> = again.values().flat_map(|a| &a.1.inner).chain(&tops).filter(other).cloned().collect();
+    lost.extend(todo.iter().cloned());
+    again.retain(|d, _| !is_below(d, &lost));
+    todo.retain(|t| !above(t).iter().any(|a| is_below(a, &lost)));
+    if !again.is_empty() {
+        let inner: HashSet<&str> = again.values().flat_map(|a| a.1.inner.iter().map(String::as_str)).collect();
+        each(&main, &old, &mut |p| {
+            if inner.contains(p.dir) {
+                known.insert(p.dir.into());
+            } else if p.sort != Sort::Top && above(p.dir).iter().any(|a| again.contains_key(*a)) {
+                lost.insert(p.dir.into());
+            }
+        })?;
+        todo.extend(inner.into_iter().filter(|i| !known.contains(*i)).map(String::from));
     }
-    // A place to begin at that was not there before.
-    let begun: Vec<String> = walk.roots.iter().filter(|r| changed.new.iter().any(|n| same(n, r))).cloned().collect();
-    if again.is_empty() && lost.is_empty() && begun.is_empty() {
+    todo.extend(tops.iter().filter(|t| !known.contains(*t)).cloned());
+
+    // What is new goes to a file of its own, as it may be a whole drive.
+    let mut more = Out::new(base, &format!("{list}-more"))?;
+    walk.all(list, todo.into_iter().map(|t| (if tops.contains(&t) { Sort::Top } else { Sort::Plain }, t)).map(|(s, t)| (t, s)).collect(), &mut more)?;
+    if again.is_empty() && lost.is_empty() && more.len() == 0 {
         return Ok(false);
     }
-    // In them, which folders are known, and which are no longer there.
-    let inner: HashSet<&str> = again.values().flat_map(|a| a.1.iter().map(String::as_str)).collect();
-    let mut known: HashSet<&str> = HashSet::new();
-    let mut skips = Skips::new(&old);
-    let main_parts = parts(&main).filter(|p| !skips.has(p.dir));
-    for p in main_parts.chain(parts(&old).filter(|p| !p.gone)) {
-        if inner.contains(p.dir) {
-            known.insert(p.dir);
-        } else if p.dir.rsplit_once('/').is_some_and(|(up, _)| again.contains_key(up) || again.contains_key(&p.dir[..=up.len()])) && !walk.is_root(p.dir) {
-            lost.push(p.dir.into());
-        }
-    }
-    let todo: Vec<String> = inner.iter().filter(|i| !known.contains(*i) || changed.new.contains(**i)).map(|i| i.to_string()).collect();
-    lost.extend(todo.iter().filter(|t| known.contains(t.as_str())).chain(&begun).cloned());
+    new |= !lost.is_empty() || more.len() > 0;
 
-    let mut news = News::default();
-    for p in parts(&old) {
-        if p.gone {
-            news.gone.insert(p.dir.into());
-        } else if !lost.iter().any(|l| within(p.dir, l)) {
-            news.folders.insert(p.dir.into(), String::from_utf8_lossy(p.names).into_owned());
-        }
+    let mut gone: BTreeSet<String> = parts(&old).filter(|p| p.sort == Sort::Gone).map(|p| p.dir.into()).collect();
+    if !lost.is_empty() {
+        main.each(|p| {
+            if is_below(p.dir, &lost) {
+                gone.insert(p.dir.into());
+            }
+        })?;
     }
-    news.gone.extend(lost);
-    news.folders.extend(again.into_iter().map(|(d, a)| (d, a.0)));
-    walk.all([todo, begun].concat(), |d, names| {
-        news.folders.insert(d.into(), names.into());
-        Ok(())
-    })?;
-    write(base, &main, &news)?;
-    Ok(true)
+    let mut news = Vec::new();
+    for dir in &gone {
+        put(&mut news, &Part { sort: Sort::Gone, dir, time: 0, names: b"" });
+    }
+    for p in parts(&old).filter(|p| p.sort != Sort::Gone && !again.contains_key(p.dir) && !is_below(p.dir, &lost)) {
+        put(&mut news, &p);
+    }
+    for (dir, (sort, s)) in &again {
+        put(&mut news, &Part { sort: if s.other { Sort::Other } else { *sort }, dir, time: s.time, names: &s.names });
+    }
+    let path = base.join(format!("{list}-more.list"));
+    let size = news.len() + more.len() as usize;
+    more.finish(&path)?;
+    let more = List::open(&path)?;
+    let done = if size <= SMALL { add(&mut news, &more).and_then(|_| dirs::write(&list::news_path(base, list), &news)) } else { merge(base, list, &main, &news, &more) };
+    drop(more);
+    let _ = std::fs::remove_file(path);
+    done.map(|_| new)
 }
 
-fn write(base: &Path, main: &[u8], news: &News) -> io::Result<()> {
-    let mut small = Vec::new();
-    for g in &news.gone {
-        put(&mut small, g, true, b"")?;
+fn add(news: &mut Vec<u8>, more: &List) -> io::Result<()> {
+    let mut b = Vec::new();
+    for i in 0..more.blocks() {
+        more.read(i, &mut b)?;
+        news.extend_from_slice(&b);
     }
-    for (d, names) in &news.folders {
-        put(&mut small, d, false, names.as_bytes())?;
-    }
-    if small.len() <= SMALL {
-        return dirs::write(&path(base), &small);
-    }
-    // Both lists in one.
-    let tmp = index::path(base).with_extension(format!("part{}", std::process::id()));
-    let mut out = io::BufWriter::new(std::fs::File::create(&tmp)?);
-    let mut skips = Skips::new(&small);
-    let mut new: Vec<_> = parts(&small).filter(|p| !p.gone).collect();
-    // What is in a folder has to come right after it.
-    new.sort_by(|a, b| a.dir.split('/').cmp(b.dir.split('/')));
-    for p in parts(main).filter(|p| !skips.has(p.dir)).chain(new) {
-        put(&mut out, p.dir, false, p.names)?;
-    }
-    out.flush()?;
-    drop(out);
-    std::fs::rename(tmp, index::path(base))?;
-    // There is none yet when this much changed at once.
-    let _ = std::fs::remove_file(path(base));
+    Ok(())
+}
+
+/// Make one list of all.
+fn merge(base: &Path, list: &str, main: &List, news: &[u8], more: &List) -> io::Result<()> {
+    let mut out = Out::new(base, list)?;
+    let mut done = Ok(());
+    each(main, news, &mut |p| {
+        if done.is_ok() {
+            done = out.put(&p);
+        }
+    })?;
+    more.each(|p| {
+        if done.is_ok() {
+            done = out.put(&p);
+        }
+    })?;
+    done?;
+    out.finish(&list::path(base, list))?;
+    // There may be none yet, when this much changed at once.
+    let _ = std::fs::remove_file(list::news_path(base, list));
     Ok(())
 }
 
 #[cfg(test)]
 mod tests {
+    use super::super::scene::Scene;
     use super::*;
-    use crate::files::find::{Want, find_in};
     use std::fs;
-    use std::sync::atomic::AtomicU64;
 
-    /// A home folder to change, and a place for its lists.
-    struct Home(PathBuf, String);
-    impl Home {
-        fn new(name: &str) -> Home {
-            let top = std::env::temp_dir().join(format!("zeph-{name}-{}", std::process::id()));
-            let _ = fs::remove_dir_all(&top);
-            fs::create_dir_all(top.join("lists")).unwrap();
-            fs::create_dir_all(top.join("home")).unwrap();
-            // Without the short names of old that %TEMP% may have.
-            let home = dirs::text(&fs::canonicalize(top.join("home")).unwrap());
-            Home(top.join("lists"), home.trim_start_matches("//?/").into())
-        }
-
-        fn at(&self, p: &str) -> String {
-            format!("{}/{p}", self.1)
-        }
-
-        fn file(&self, p: &str) {
-            fs::create_dir_all(dirs::above(&self.at(p))).unwrap();
-            fs::write(self.at(p), "").unwrap();
-        }
-
-        fn list(&self) -> State {
-            index::write(&self.0, vec![self.1.clone()]).unwrap().0
-        }
-
-        fn walk(&self) -> Walk {
-            Walk::new(vec![self.1.clone()])
-        }
-
-        fn changed(&self, folders: &[&str], new: &[&str]) -> bool {
-            let all = |v: &[&str]| v.iter().map(|p| self.at(p).trim_end_matches('/').to_string()).collect();
-            apply(&self.0, self.walk(), &Changed { folders: all(folders), new: all(new) }).unwrap()
-        }
-
-        /// Everything that is listed for a word, whether or not it is there.
-        fn listed(&self, word: &str) -> Vec<String> {
-            let (main, small) = (fs::read(index::path(&self.0)).unwrap(), fs::read(path(&self.0)).unwrap_or_default());
-            let mut skips = Skips::new(&small);
-            let all = parts(&small).filter(|p| !p.gone).chain(parts(&main).filter(|p| !skips.has(p.dir)));
-            let mut v: Vec<String> = all.flat_map(|p| String::from_utf8_lossy(p.names).lines().map(|l| format!("{}/{}", p.dir, &l[2..])).collect::<Vec<_>>()).filter(|p| dirs::name(p).contains(word)).map(|p| p[self.1.len() + 1..].to_string()).collect();
-            v.sort();
-            v
-        }
-
-        fn find(&self, q: &str, want: Want) -> Vec<String> {
-            find_in(&self.0, q, &want, 60, &AtomicU64::new(1), 1).into_iter().map(|i| i.path[self.1.len() + 1..].to_string()).collect()
-        }
+    fn state(s: &Scene) -> [State; 2] {
+        super::super::index::write(&s.base, s.roots(), || {}).unwrap()
     }
 
-    impl Drop for Home {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(self.0.parent().unwrap());
-        }
+    /// As drives tell it.
+    fn changed(s: &Scene, folders: &[&str], new: &[&str]) -> bool {
+        let all = |v: &[&str]| v.iter().map(|p| s.at(p)).collect();
+        let (walk, changed) = (s.walk(), Changed { folders: all(folders), new: all(new) });
+        let own = apply(&s.base, OWN, &walk, &changed, false).unwrap();
+        apply(&s.base, REST, &walk, &changed, false).unwrap() | own
     }
 
     #[test]
     fn what_changed_is_found() {
-        let h = Home::new("news");
-        ["Docs/kite one.txt", "Docs/Old/deep/kite two.txt", "Docs/Old b/kite three.txt", "Pics/kite.png"].iter().for_each(|f| h.file(f));
-        let state = h.list();
-        assert_eq!(h.listed("kite"), ["Docs/Old b/kite three.txt", "Docs/Old/deep/kite two.txt", "Docs/kite one.txt", "Pics/kite.png"]);
-        assert!(!h.changed(&["Docs", "Pics", "Elsewhere"], &[]), "nothing is different");
+        let s = Scene::new("news", Tells::Drive);
+        ["Docs/kite one.txt", "Docs/Old/deep/kite two.txt", "Docs/Old b/kite three.txt", "Pics/kite.png"].iter().for_each(|f| s.file(f));
+        state(&s);
+        assert_eq!(s.listed(OWN, "kite"), ["Docs/Old b/kite three.txt", "Docs/Old/deep/kite two.txt", "Docs/kite one.txt", "Pics/kite.png"]);
+        assert!(!changed(&s, &["Docs", "Pics", "Elsewhere"], &[]), "nothing is different");
 
         // A new file, one less, and a folder with everything in it renamed.
-        h.file("Pics/kite new.png");
-        fs::remove_file(h.at("Docs/kite one.txt")).unwrap();
-        fs::rename(h.at("Docs/Old"), h.at("Docs/New")).unwrap();
-        assert!(h.changed(&["Docs", "Pics"], &["Docs/New"]));
-        state.write(&h.0).unwrap();
-        assert_eq!(h.listed("kite"), ["Docs/New/deep/kite two.txt", "Docs/Old b/kite three.txt", "Pics/kite new.png", "Pics/kite.png"]);
+        s.file("Pics/kite new.png");
+        fs::remove_file(s.at("Docs/kite one.txt")).unwrap();
+        fs::rename(s.at("Docs/Old"), s.at("Docs/New")).unwrap();
+        assert!(changed(&s, &["Docs", "Pics"], &["Docs/New"]));
+        assert_eq!(s.listed(OWN, "kite"), ["Docs/New/deep/kite two.txt", "Docs/Old b/kite three.txt", "Pics/kite new.png", "Pics/kite.png"]);
 
         // Another folder takes a name that is known already.
-        fs::rename(h.at("Docs/Old b"), h.at("Docs/x")).unwrap();
-        fs::rename(h.at("Docs/New"), h.at("Docs/Old b")).unwrap();
-        assert!(h.changed(&["Docs"], &["Docs/x", "Docs/Old b"]));
-        assert_eq!(h.listed("kite"), ["Docs/Old b/deep/kite two.txt", "Docs/x/kite three.txt", "Pics/kite new.png", "Pics/kite.png"]);
+        fs::rename(s.at("Docs/Old b"), s.at("Docs/x")).unwrap();
+        fs::rename(s.at("Docs/New"), s.at("Docs/Old b")).unwrap();
+        assert!(changed(&s, &["Docs"], &["Docs/x", "Docs/Old b"]));
+        assert_eq!(s.listed(OWN, "kite"), ["Docs/Old b/deep/kite two.txt", "Docs/x/kite three.txt", "Pics/kite new.png", "Pics/kite.png"]);
 
         // A folder goes with all that is in it, and comes back empty.
-        fs::remove_dir_all(h.at("Docs/Old b")).unwrap();
-        assert!(h.changed(&["Docs", "Docs/Old b", "Docs/Old b/deep"], &[]));
-        fs::create_dir(h.at("Docs/Old b")).unwrap();
-        assert!(h.changed(&["Docs"], &["Docs/Old b"]));
-        assert_eq!(h.listed("kite"), ["Docs/x/kite three.txt", "Pics/kite new.png", "Pics/kite.png"]);
-        assert_eq!(h.find("kite three", Want::default()), ["Docs/x/kite three.txt"]);
+        fs::remove_dir_all(s.at("Docs/Old b")).unwrap();
+        assert!(changed(&s, &["Docs", "Docs/Old b", "Docs/Old b/deep"], &[]));
+        fs::create_dir(s.at("Docs/Old b")).unwrap();
+        assert!(changed(&s, &["Docs"], &["Docs/Old b"]));
+        assert_eq!(s.listed(OWN, "kite"), ["Docs/x/kite three.txt", "Pics/kite new.png", "Pics/kite.png"]);
+        assert_eq!(s.find("kite three"), ["Docs/x/kite three.txt"]);
     }
 
-    /// Such as the folder for programs, before the first one is installed.
+    /// Where drives tell nothing, the times of the folders do.
     #[test]
-    fn a_place_to_begin_at_may_come_later() {
-        let h = Home::new("begin");
-        h.file("a kite.txt");
-        let hidden = h.at(".local/Programs");
-        index::write(&h.0, vec![hidden.clone(), h.1.clone()]).unwrap();
-        h.file(".local/Programs/Kite/kite.exe");
-        let changed = Changed { folders: [h.at(".local")].into(), new: [hidden.clone()].into() };
-        assert!(apply(&h.0, Walk::new(vec![hidden, h.1.clone()]), &changed).unwrap());
-        assert_eq!(h.listed("kite"), [".local/Programs/Kite/kite.exe", "a kite.txt"]);
+    fn times_tell_what_changed() {
+        let s = Scene::new("times", Tells::Time);
+        ["Docs/kite one.txt", "Docs/Old/deep/kite two.txt", ".cfg/kite/a.txt", "work/target/kite.o"].iter().for_each(|f| s.file(f));
+        // Long ago, as a folder of this moment is asked again.
+        let ago = |p: &str| fs::File::open(s.at(p)).unwrap().set_modified(std::time::SystemTime::now() - Duration::from_secs(9000)).unwrap();
+        if cfg!(unix) {
+            ["", "Docs", "Docs/Old", "Docs/Old/deep", ".cfg", ".cfg/kite", "work", "work/target"].iter().for_each(|p| ago(p));
+        }
+        let mut states = state(&s);
+        assert_eq!(s.listed(OWN, "kite"), ["Docs/Old/deep/kite two.txt", "Docs/kite one.txt"]);
+        assert_eq!(s.listed(REST, "kite"), [".cfg/kite", "work/target/kite.o"]);
+        let mut follow = |slow| {
+            let [own, rest] = &mut states;
+            super::follow(&s.base, OWN, &s.walk(), own, slow).unwrap() | super::follow(&s.base, REST, &s.walk(), rest, slow).unwrap()
+        };
+        assert!(!follow(true));
+
+        fs::rename(s.at("Docs/Old"), s.at("Docs/New")).unwrap();
+        s.file(".cfg/kite/new kite.txt");
+        assert!(follow(false));
+        assert_eq!(s.listed(OWN, "kite"), ["Docs/New/deep/kite two.txt", "Docs/kite one.txt"]);
+        assert_eq!(s.listed(REST, "kite"), [".cfg/kite", "work/target/kite.o"], "the second list waits");
+        assert!(follow(true));
+        assert_eq!(s.listed(REST, "kite"), [".cfg/kite", ".cfg/kite/new kite.txt", "work/target/kite.o"]);
+
+        // A folder becomes one that a program fills, and is one of the user's again.
+        s.file("Docs/CACHEDIR.TAG");
+        assert!(follow(true));
+        assert_eq!((s.listed(OWN, "kite").len(), s.listed(REST, "kite").len()), (0, 5));
+        fs::remove_file(s.at("Docs/CACHEDIR.TAG")).unwrap();
+        assert!(follow(true));
+        assert_eq!((s.listed(OWN, "kite").len(), s.listed(REST, "kite").len()), (2, 3));
+        assert!(!follow(true));
+    }
+
+    /// Such as a stick that is plugged in, and pulled out.
+    #[test]
+    fn a_place_to_begin_at_may_come_and_go() {
+        let mut s = Scene::new("begin", Tells::Time);
+        ["a kite.txt", "stick/My/kite.pdf", "stick/.hidden/kite.cfg"].iter().for_each(|f| s.file(f));
+        s.stops.push(s.at("stick"));
+        let mut states = state(&s);
+        let mut follow = |s: &Scene| {
+            let [own, rest] = &mut states;
+            super::follow(&s.base, OWN, &s.walk(), own, true).unwrap() | super::follow(&s.base, REST, &s.walk(), rest, true).unwrap()
+        };
+        assert_eq!(s.listed(OWN, "kite"), ["a kite.txt"]);
+        s.stops.clear();
+        s.more.push(s.at("stick"));
+        assert!(follow(&s));
+        assert_eq!((s.listed(OWN, "kite"), s.listed(REST, "kite")), (vec!["a kite.txt".into(), "stick/My/kite.pdf".into()], vec!["stick/.hidden/kite.cfg".into()]));
+        s.stops.push(s.more.pop().unwrap());
+        assert!(follow(&s));
+        assert_eq!((s.listed(OWN, "kite"), s.listed(REST, "kite").len()), (vec!["a kite.txt".into()], 0));
     }
 
     #[test]
     fn many_changes_become_part_of_the_first_list() {
-        let h = Home::new("merge");
-        h.file("Docs/a kite.txt");
-        h.list();
+        let s = Scene::new("merge", Tells::Drive);
+        s.file("Docs/a kite.txt");
+        state(&s);
         let long = "a long name that takes some room ".repeat(5);
-        for i in 0..3500 {
-            h.file(&format!("More/{}/{long}{i}", i % 7));
+        for i in 0..14000 {
+            s.file(&format!("More/{}/{long}{i}", i % 7));
         }
-        fs::rename(h.at("Docs"), h.at("Papers")).unwrap();
-        assert!(h.changed(&["", "More"], &["More", "Papers"]));
-        assert!(!path(&h.0).exists());
-        assert_eq!((h.listed("kite"), h.listed("long name").len()), (vec!["Papers/a kite.txt".to_string()], 3500));
-        fs::remove_dir_all(h.at("More")).unwrap();
-        assert!(h.changed(&["", "More"], &[]));
-        assert_eq!(h.listed("long name").len(), 0);
+        fs::rename(s.at("Docs"), s.at("Papers")).unwrap();
+        assert!(changed(&s, &["", "More"], &["More", "Papers"]));
+        assert!(!list::news_path(&s.base, OWN).exists());
+        assert_eq!((s.listed(OWN, "kite"), s.listed(OWN, "long name").len()), (vec!["Papers/a kite.txt".to_string()], 14000));
+        fs::remove_dir_all(s.at("More")).unwrap();
+        assert!(changed(&s, &["", "More"], &[]));
+        assert_eq!(s.listed(OWN, "long name").len(), 0);
     }
 
     #[test]
     fn state_is_kept() {
-        let h = Home::new("state");
-        let s = State { listed: 7, drives: vec![("C:/".into(), Some((134429219512712825, 176499080))), ("/run/media/My stick".into(), None)] };
-        s.write(&h.0).unwrap();
-        assert_eq!(State::read(&h.0), Some(s));
+        let s = Scene::new("state", Tells::Drive);
+        let state = State { made: 7, looked: 9, drives: vec![("C:/".into(), (134429219512712825, 176499080)), ("/run/media/My stick".into(), (1, -2))] };
+        state.write(&s.base, OWN).unwrap();
+        assert_eq!(State::read(&s.base, OWN), Some(state));
     }
 
     /// As Windows itself tells it. Skipped on a drive that keeps no notes.
     #[cfg(windows)]
     #[test]
     fn the_drive_tells_what_changed() {
-        let h = Home::new("told");
-        h.file("Docs/Old/kite one.txt");
-        let mut s = h.list();
-        if s.drives[0].1.is_none() {
+        let s = Scene::new("told", Tells::Drive);
+        s.file("Docs/Old/kite one.txt");
+        let [mut state, _] = state(&s);
+        if state.drives.is_empty() {
             return;
         }
-        let follow = |s: &mut State| super::follow(&h.0, vec![h.1.clone()], s).unwrap();
-        h.file("Docs/Новый/kite ünï.txt");
-        fs::rename(h.at("Docs/Old"), h.at("Docs/Renamed")).unwrap();
-        assert!(follow(&mut s));
-        assert_eq!(h.listed("kite"), ["Docs/Renamed/kite one.txt", "Docs/Новый/kite ünï.txt"]);
-        fs::remove_file(h.at("Docs/Renamed/kite one.txt")).unwrap();
-        assert!(follow(&mut s));
-        assert_eq!(h.find("kite", Want::default()), ["Docs/Новый/kite ünï.txt"]);
-        assert!(!follow(&mut s));
+        let follow = |state: &mut State| super::follow(&s.base, OWN, &s.walk(), state, false).unwrap();
+        s.file("Docs/Новый/kite ünï.txt");
+        fs::rename(s.at("Docs/Old"), s.at("Docs/Renamed")).unwrap();
+        assert!(follow(&mut state));
+        assert_eq!(s.listed(OWN, "kite"), ["Docs/Renamed/kite one.txt", "Docs/Новый/kite ünï.txt"]);
+        fs::remove_file(s.at("Docs/Renamed/kite one.txt")).unwrap();
+        assert!(follow(&mut state));
+        assert_eq!(s.find("kite"), ["Docs/Новый/kite ünï.txt"]);
+        assert!(!follow(&mut state));
         // Notes that were begun anew say nothing about before.
-        s.drives[0].1.as_mut().unwrap().0 += 1;
-        assert!(super::follow(&h.0, vec![h.1.clone()], &mut s).is_err());
+        state.drives[0].1.0 += 1;
+        assert!(super::follow(&s.base, OWN, &s.walk(), &mut state, false).is_err());
     }
 }

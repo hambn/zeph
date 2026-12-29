@@ -4,13 +4,14 @@
 use super::dirs::{ROAMING, known, native};
 use super::shell::{Item as Thing, TARGET};
 use crate::dirs;
-use crate::files::{Changed, Item, Mark, Place};
-use std::fs::DirEntry;
+use crate::files::{Changed, Item, Mark, Place, Root, Roots, Tells, guest};
+use std::fs::{DirEntry, File, Metadata};
 use std::os::windows::fs::MetadataExt;
 use std::path::{Path, PathBuf};
+use std::ptr::null_mut;
 use std::time::UNIX_EPOCH;
-use sys::windows::{slashes, wide};
 use sys::windows::journal::Journal;
+use sys::windows::{slashes, text, wide};
 
 /// What the bin is called here.
 pub const BIN: &str = "Recycle Bin";
@@ -19,25 +20,28 @@ const BIN_PATH: &str = "shell:RecycleBinFolder";
 #[link(name = "kernel32", kind = "raw-dylib")]
 unsafe extern "system" {
     fn GetDriveTypeW(root: *const u16) -> u32;
+    fn GetLogicalDrives() -> u32;
+    fn GetVolumeInformationW(root: *const u16, name: *mut u16, name_len: u32, number: *mut u32, longest: *mut u32, flags: *mut u32, sort: *mut u16, sort_len: u32) -> i32;
 }
 
+const REMOVABLE: u32 = 2;
+const FIXED: u32 = 3;
 const NETWORK: u32 = 4;
-
-/// Each with whether it is on this computer.
-fn every_drive() -> Vec<(Place, bool)> {
-    let Some(computer) = Thing::named("shell:MyComputerFolder") else { return Vec::new() };
-    let drives = computer.children().into_iter().filter_map(|d| {
-        let id = d.id();
-        let path = id.strip_suffix(":\\").filter(|l| l.len() == 1)?;
-        let sort = unsafe { GetDriveTypeW(wide(&id).as_ptr()) };
-        // An empty drive for discs has nothing to show.
-        (sort == NETWORK || Path::new(&id).is_dir()).then(|| (Place { name: d.name(), path: format!("{path}:"), icon: "drive-harddisk" }, sort != NETWORK))
-    });
-    drives.collect()
-}
+const DISC: u32 = 5;
+const MEMORY: u32 = 6;
 
 pub fn drives() -> Vec<Place> {
-    every_drive().into_iter().map(|d| d.0).collect()
+    let Some(computer) = Thing::named("shell:MyComputerFolder") else { return Vec::new() };
+    let drives = computer.children().into_iter().filter_map(|d| {
+        // "C:" or "C:\", depending on the Windows.
+        let id = d.id();
+        let path = id.trim_end_matches('\\').strip_suffix(':').filter(|l| l.len() == 1)?;
+        let root = format!("{path}:\\");
+        let sort = unsafe { GetDriveTypeW(wide(&root).as_ptr()) };
+        // An empty drive for discs has nothing to show.
+        (sort == NETWORK || Path::new(&root).is_dir()).then(|| Place { name: d.name(), path: format!("{path}:"), icon: "drive-harddisk" })
+    });
+    drives.collect()
 }
 
 /// What is above every folder: the drives.
@@ -45,17 +49,37 @@ pub fn top() -> Option<Vec<Item>> {
     Some(drives().into_iter().map(|d| Item { path: d.path, name: d.name, dir: true }).collect())
 }
 
-/// The folders to list every file of, the first one last.
-pub fn roots() -> Vec<PathBuf> {
-    let var = |name: &str| std::env::var(name).ok().map(|p| PathBuf::from(slashes(&p)));
-    let own = std::env::var("SystemDrive").unwrap_or_else(|_| "C:".into());
-    let mut v = vec![PathBuf::from(format!("{own}/"))];
-    v.extend(every_drive().into_iter().filter(|d| d.1 && !d.0.path.eq_ignore_ascii_case(&own)).map(|d| PathBuf::from(d.0.path + "/")));
-    // Hidden, but programs are in them, and what those share.
-    v.extend(var("ProgramData"));
-    v.push(dirs::home().join("AppData/Local/Programs"));
-    v.push(dirs::home());
-    v.into_iter().map(|p| PathBuf::from(dirs::text(&p))).collect()
+/// How a drive tells that something came or went. None when nothing can be
+/// read there, as from one that is locked.
+fn tells(drive: &str) -> Option<Tells> {
+    let mut sort = [0u16; 32];
+    let ok = unsafe { GetVolumeInformationW(wide(&native(drive)).as_ptr(), null_mut(), 0, null_mut(), null_mut(), null_mut(), sort.as_mut_ptr(), sort.len() as u32) };
+    if ok == 0 {
+        return None;
+    }
+    Some(match text(&sort).as_str() {
+        _ if Journal::of(drive).is_some() => Tells::Drive,
+        "NTFS" | "ReFS" | "UDF" | "CDFS" => Tells::Time,
+        _ => Tells::Nothing,
+    })
+}
+
+/// The places to list every file of: the drives of this computer, and last
+/// the user's own folder.
+pub fn roots() -> Roots {
+    let home = dirs::text(&dirs::home());
+    let here = |l: &u32| unsafe { GetLogicalDrives() } >> l & 1 == 1;
+    let mut all = Vec::new();
+    for l in (0..26u32).filter(here) {
+        let path = format!("{}:/", (b'A' + l as u8) as char);
+        let sort = unsafe { GetDriveTypeW(wide(&native(&path)).as_ptr()) };
+        if [REMOVABLE, FIXED, DISC, MEMORY].contains(&sort) && let Some(tells) = tells(&path) {
+            all.push(Root { path, tells, own: true });
+        }
+    }
+    let on = all.iter().find(|r| r.path.eq_ignore_ascii_case(drive(&home))).map_or(Tells::Time, |r| r.tells);
+    all.push(Root { path: home, tells: on, own: true });
+    Roots { all, stops: Vec::new() }
 }
 
 /// The drive a folder is on: "C:/".
@@ -94,14 +118,56 @@ fn on_drive(path: &str, tops: &[&str]) -> bool {
 }
 
 /// Whether a folder holds only what Windows keeps for itself: spare copies of
-/// its own files under made-up names, and its leftovers.
+/// its own files under made-up names, its leftovers, and a link to every file
+/// that was opened, which would be found next to the file.
 pub fn noise(path: &str) -> bool {
-    on_drive(path, &["/Windows/WinSxS", "/Windows/servicing", "/Windows/SystemApps", "/Windows/assembly", "/Windows/Prefetch", "/Windows/Temp", "/Windows/Logs", "/Windows/SoftwareDistribution", "/Windows/System32/CatRoot", "/Windows/System32/DriverStore", "/ProgramData/Package Cache", "/ProgramData/Packages"])
+    on_drive(path, &["/$Recycle.Bin", "/System Volume Information", "/$WinREAgent", "/$SysReset", "/Windows/WinSxS", "/Windows/servicing", "/Windows/SystemApps", "/Windows/assembly", "/Windows/Prefetch", "/Windows/Temp", "/Windows/Logs", "/Windows/SoftwareDistribution", "/Windows/System32/CatRoot", "/Windows/System32/DriverStore", "/ProgramData/Package Cache", "/ProgramData/Packages"])
+        || path.ends_with("/AppData/Local/Temp")
+        || path.ends_with("/AppData/Roaming/Microsoft/Windows/Recent")
+        || path.ends_with("/AppData/Roaming/Microsoft/Office/Recent")
 }
 
-/// Whether a folder belongs to Windows or to programs, not to the user.
-pub fn programs(dir: &str) -> bool {
-    on_drive(dir, &["/Windows", "/Program Files", "/Program Files (x86)", "/ProgramData", "/PerfLogs", "/inetpub"]) || dir.contains("/AppData/")
+/// Folders on a drive that belong to Windows or to programs.
+const TOPS: [&str; 7] = ["Windows", "Windows.old", "Program Files", "Program Files (x86)", "ProgramData", "PerfLogs", "inetpub"];
+
+/// Whether a folder is one that belongs to Windows or to programs. What is in
+/// it does too.
+pub fn system(path: &str) -> bool {
+    path.get(1..3) == Some(":/") && path.get(3..).is_some_and(|p| TOPS.iter().any(|t| t.eq_ignore_ascii_case(p))) || path.ends_with("/AppData")
+}
+
+/// Whether a folder with this name can be one.
+pub fn system_name(name: &str) -> bool {
+    name == "AppData" || TOPS.iter().any(|t| t.eq_ignore_ascii_case(name))
+}
+
+/// The files of a Linux inside this Windows are lists of their own.
+pub fn more_lists(base: &Path, which: &str) -> Vec<String> {
+    guest::lists(base, which)
+}
+
+/// List the files of each such Linux again, if it runs. Whether one did.
+pub fn list_guests(all: bool) -> bool {
+    super::wsl::list(&dirs::cache(), all)
+}
+
+/// Whether looking at a file would start something that is asleep.
+pub fn asleep(path: &str) -> bool {
+    super::wsl::has(path)
+}
+
+/// Open a file to read it.
+pub fn open(path: &str) -> std::io::Result<File> {
+    File::open(path)
+}
+
+/// Whether what is in a file is somewhere else, such as in OneDrive, and
+/// fetched when it is read.
+pub fn away(m: &Metadata) -> bool {
+    const OFFLINE: u32 = 0x1000;
+    const FETCHED_ON_OPEN: u32 = 0x4_0000;
+    const FETCHED_ON_READ: u32 = 0x40_0000;
+    m.file_attributes() & (OFFLINE | FETCHED_ON_OPEN | FETCHED_ON_READ) != 0
 }
 
 pub fn places() -> Vec<Place> {
@@ -151,7 +217,7 @@ pub fn recent(limit: usize) -> Vec<(Item, u64)> {
         let Some(p) = Thing::named(&dirs::text(&link)).and_then(|l| l.text(&TARGET)).map(|p| slashes(&p)) else { continue };
         let away = !p.contains(":/") || p.contains("/AppData/") || out.iter().any(|i| i.0.path == p);
         // A drive on the network that is gone would keep us waiting.
-        let far = unsafe { GetDriveTypeW(wide(&native(&p[..p.len().min(3)])).as_ptr()) } == NETWORK;
+        let far = unsafe { GetDriveTypeW(wide(&native(p.get(..3).unwrap_or(""))).as_ptr()) } == NETWORK;
         if !away && !far {
             if let Ok(m) = std::fs::metadata(&p) {
                 out.push((Item::new(p, m.is_dir()), t));
@@ -233,11 +299,17 @@ mod tests {
 
     #[test]
     fn whose_a_folder_is() {
-        assert!(programs("C:/Windows") && programs("D:/program files/Game/data") && programs("C:/ProgramData/x"));
-        assert!(!programs("C:/Users/Ada") && !programs("C:/Windows old") && !programs("D:/Music") && !programs("C:/"));
+        assert!(system("C:/Windows") && system("D:/program files") && system("C:/ProgramData") && system("C:/Users/Ada/AppData"));
+        assert!(!system("C:/Users/Ada") && !system("C:/Windows old") && !system("D:/Music") && !system("C:/") && !system("C:/Work/Windows"));
         assert!(noise("C:/Windows/WinSxS") && noise("C:/windows/temp/x") && !noise("C:/Windows/System32/drivers/etc"));
-        let roots = roots();
-        assert!(roots.last() == Some(&dirs::home()) && roots.iter().all(|r| dirs::text(r) == r.to_string_lossy()));
-        assert!(roots.iter().any(|r| drive(&r.to_string_lossy()) == "C:/"));
+        assert!(noise("C:/Users/Ada/AppData/Roaming/Microsoft/Windows/Recent") && !noise("C:/Users/Ada/Documents/Recent"));
+    }
+
+    #[test]
+    fn every_drive_is_listed() {
+        let r = roots().all;
+        assert_eq!(r.last().unwrap().path, dirs::text(&dirs::home()));
+        assert!(r.iter().any(|r| r.path == "C:/" && r.tells == Tells::Drive), "{r:?}");
+        assert!(r[..r.len() - 1].iter().all(|r| drives().iter().any(|d| r.path == format!("{}/", d.path))), "{r:?}");
     }
 }

@@ -183,5 +183,5 @@ fn looks_drawn(path: &str) -> bool {
 /// Files a preview can be drawn for.
 pub fn has_photo(path: &str) -> bool {
     let m = mime::of(path);
-    m.starts_with("image/") || m.starts_with("video/") || m == "application/pdf"
+    (m.starts_with("image/") || m.starts_with("video/") || m == "application/pdf") && !files::asleep(path)
 }

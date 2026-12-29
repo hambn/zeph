@@ -46,7 +46,8 @@ pub fn details(a: &mut App, i: &Item, r: &Row, d: &mut Details) {
         } else if pics::has_photo(&i.path) {
             d.art = Art::Photo(i.path.clone());
         } else if !f.text.is_empty() {
-            d.art = Art::Text(f.text.clone(), true);
+            // What was found in a letter is read, not looked at.
+            d.art = Art::Text(f.text.clone(), a.facts_at.is_none() || mime::is_text(&f.mime));
         }
         if !i.dir {
             d.facts.push(("Size".into(), files::size(f.size)));
@@ -54,7 +55,9 @@ pub fn details(a: &mut App, i: &Item, r: &Row, d: &mut Details) {
                 d.facts.push(("Lines".into(), f.lines.to_string()));
             }
             d.facts.push(("Changed".into(), time::ago(f.modified, &a.world.zone)));
-            d.facts.push(("Where".into(), i.place()));
+            // The row of what was found inside tells the line instead.
+            let first = if a.facts_at.is_some() { 0 } else { d.facts.len() };
+            d.facts.insert(first, ("Where".into(), i.place()));
             d.tags.push((Glyph::File, f.kind.clone(), None));
             // These narrow the search down to others like it.
             let end = i.name.rsplit_once('.').filter(|e| !e.0.is_empty() && e.1.len() < 9).map(|e| Filter::Ext(e.1.to_lowercase()));

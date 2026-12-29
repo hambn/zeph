@@ -61,7 +61,7 @@ fn copied(a: &App) -> Option<Row> {
         Kind::Files => {
             let f: Vec<String> = t.lines().map(String::from).collect();
             let name = f.first()?.trim_end_matches('/').rsplit('/').next()?.to_string();
-            let icon = rows::file_row(Item::new(f[0].clone(), std::path::Path::new(&f[0]).is_dir())).icon;
+            let icon = rows::file_row(Item::at(&f[0]).unwrap_or_else(|| Item::new(f[0].clone(), false))).icon;
             Some(idea(id, icon, if f.len() > 1 { format!("Open {} files", f.len()) } else { format!("Open {name}") }, note, vec![action(Glyph::Open, "Open", "Enter", Act::Open(f))]))
         }
         Kind::Text => {

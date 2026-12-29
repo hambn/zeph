@@ -43,7 +43,7 @@ pub fn clips(a: &App, q: &str) -> List {
                 Kind::Files => {
                     let f: Vec<&str> = c.text.lines().collect();
                     let name = f[0].trim_end_matches('/').rsplit('/').next().unwrap_or(f[0]);
-                    let icon = if std::path::Path::new(f[0]).is_dir() { folder_icons(f[0]) } else { mime::icons_of(f[0]) };
+                    let icon = if engine::files::Item::at(f[0]).is_some_and(|i| i.dir) { folder_icons(f[0]) } else { mime::icons_of(f[0]) };
                     row(id, Icon::Theme(icon), if f.len() > 1 { format!("{name} and {} more", f.len() - 1) } else { name.into() }, "", What::Clip(c.id))
                 }
                 Kind::Link => row(id, Icon::Line(Glyph::Link, Color::rgb(0x60a5fa)), c.text.trim().trim_start_matches("https://").trim_start_matches("http://"), "", What::Clip(c.id)),

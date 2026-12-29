@@ -93,7 +93,9 @@ Type to search apps, then places, then everything else. `?` in an empty field, o
 | Run a command | | `$` |
 | Settings | Ctrl+, | |
 
-On Linux, file search covers your home folder and the drives you mounted. On Windows it covers every local drive: your files first, then programs and Windows. New, renamed and deleted files are found at once on NTFS drives; elsewhere names are listed again at the interval in the settings.
+File search covers the whole computer, hidden files and folders included: on Linux with the drives you mounted, on Windows with every local drive and the Linux systems in WSL that are running. Your own files come first, and among those what you use and changed lately; files of programs and the system follow. Network drives on Windows are left out. New, renamed and deleted files are found at once on NTFS drives; elsewhere names are listed again at the interval in the settings.
+
+After the names, your words are looked for inside files: texts and code, PDFs, Word, Excel, PowerPoint, LibreOffice texts and EPUB books. "Words in quotes" have to stand there just so. Folders of programs, the system and caches are only read when you search in one of them, and files in WSL never are. Files are read only while you search, and reading stops as soon as you type on or close the launcher; only the text taken out of documents is kept for the next time, in the cache folder. **Search inside files** in the settings limits this to the Files tool or turns it off.
 
 Ctrl+K, the Menu key or the right mouse button lists the actions for what is selected. → picks another app to open a file with, and Tab goes into a folder.
 
@@ -159,7 +161,7 @@ Zeph reads these from the computer when a tool needs them, so they grow with the
 | --- | --- |
 | Emoji and their words | Plasma's emoji list, or Unicode's, on top of a full list inside Zeph that is used alone if neither is there |
 | Kinds of files, and the endings offered as filters | The system's MIME database |
-| Folders to leave out of file search | The marker files that tools leave in them, besides a few well-known names |
+| Folders whose files come after yours | The marker files that tools leave in them, besides a few well-known names |
 | Short names for web searches, such as `imdb:matrix` | Plasma's web shortcuts |
 | Places and countries for times | The time zone files |
 | Languages, and the endings of web addresses | `iso-codes` and the zone files' country table |

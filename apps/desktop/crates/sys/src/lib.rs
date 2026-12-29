@@ -1,7 +1,8 @@
-//! What the standard library lacks: a few operating-system calls, and the
-//! compression that files everywhere use.
+//! What the standard library lacks: a few operating-system calls, the
+//! compression that files everywhere use, and a quick search in text.
 
 pub mod inflate;
+pub mod seek;
 #[cfg(unix)]
 mod unix;
 #[cfg(windows)]

@@ -18,10 +18,12 @@ pub enum Lane {
     Find,
     Look,
     Slow,
+    /// Reading files, which goes on for a while.
+    Inside,
 }
 
 pub struct Work {
-    lanes: [Option<Sender<Job>>; 3],
+    lanes: [Option<Sender<Job>>; 4],
     done: (Sender<Done>, Receiver<Done>),
     wake: Wake,
     /// Jobs that have to be done before the program may leave.
@@ -38,7 +40,7 @@ impl Drop for Held {
 
 impl Work {
     pub fn new(wake: Wake) -> Work {
-        Work { lanes: [None, None, None], done: channel(), wake, left: Arc::default() }
+        Work { lanes: [const { None }; 4], done: channel(), wake, left: Arc::default() }
     }
 
     pub fn run(&mut self, lane: Lane, job: impl FnOnce() -> Option<Done> + Send + 'static) {
@@ -46,7 +48,7 @@ impl Work {
         if slot.is_none() {
             let (tx, rx) = channel::<Job>();
             let (out, wake, left) = (self.done.0.clone(), self.wake.clone(), self.left.clone());
-            let name = ["find", "look", "slow"][lane as usize];
+            let name = ["find", "look", "slow", "inside"][lane as usize];
             let _ = std::thread::Builder::new().name(name.into()).stack_size(1 << 20).spawn(move || {
                 while let Ok(j) = rx.recv() {
                     if let Some(d) = j() {
@@ -61,7 +63,7 @@ impl Work {
         if let Some(s) = slot {
             self.left.fetch_add(1, Ordering::SeqCst);
             let _ = match lane {
-                Lane::Find => s.send(Box::new(load::billed_to(Mode::Files, job))),
+                Lane::Find | Lane::Inside => s.send(Box::new(load::billed_to(Mode::Files, job))),
                 _ => s.send(Box::new(load::billed(job))),
             };
         }

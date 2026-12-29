@@ -3,7 +3,7 @@
 use crate::extensions::list::{extended, extension_row};
 use crate::tools::apps::list::found_apps;
 use crate::tools::colours::list::colors_named;
-use crate::tools::files::list::walked;
+use crate::tools::files::list::{INSIDE, inside, walked};
 use crate::tools::library::list::kept_row;
 use crate::tools::session::list::power_rows;
 use crate::tools::system::list::panels;
@@ -184,6 +184,9 @@ pub fn all(a: &App, text: &str) -> List {
     if a.world.has(Mode::Web) && !out.iter().any(|r| matches!(r.what, What::Web { .. })) {
         groups.push(Group::last("Web", vec![web_row(preferred(a), text)]));
     }
+    // Below all others: these come late, and must not take the place of one
+    // that is about to be opened.
+    groups.push(Group::last(INSIDE, inside(a, text, &a.tools.files.found)));
     let mut heads = Vec::new();
     for g in groups.into_iter().filter(|g| !g.rows.is_empty()) {
         heads.push((out.len(), g.name.to_string()));

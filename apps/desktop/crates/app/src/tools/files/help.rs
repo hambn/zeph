@@ -5,14 +5,14 @@ use crate::help::demo::{Scene, scene};
 use crate::help::demo::Show::Rows;
 
 const WHERE: &str = if cfg!(windows) {
-    "Finds files and folders by name, on every drive of this computer: yours first, then those of programs and Windows. Before you type it lists your places and what you opened lately."
+    "Finds files and folders by name, on every drive of this computer and in WSL while it runs, hidden ones too: yours first, then those of programs and Windows. Before you type it lists your places and what you opened lately."
 } else {
-    "Finds files and folders by name, everywhere in your home folder. Before you type it lists your places and what you opened lately."
+    "Finds files and folders by name, on this whole computer and the drives you mounted, hidden ones too: yours first, then those of programs and the system. Before you type it lists your places and what you opened lately."
 };
 
 #[rustfmt::skip]
 pub const PAGE: Page = Page {
-    what: &[WHERE, "A folder can be entered in the panel at the right, to select several things at once and open, copy or delete them together."],
+    what: &[WHERE, "After the names it looks for your words inside texts, PDFs, and documents of Word, Excel, PowerPoint and LibreOffice. That happens only while you search and stops when you type on or close. Folders of programs and the system are only read when you search in one of them. It can be turned off in the settings.", "A folder can be entered in the panel at the right, to select several things at once and open, copy or delete them together."],
     tries: &[("report .pdf", "Only PDF files"), ("photo >10mb", "Larger than 10 MB"), ("~/", "Walk through folders"), ("invoice 2024", "Several words, in any order")],
     keys: &[("Enter", "Open with the usual application"), ("Right", "Choose another application, or enter the folder"), ("Tab", "Take the word as a filter, or enter the folder"), ("Space", "In a folder: select it as well"), ("Ctrl+A", "In a folder: select everything")],
     filters: "A type (.docx), a place (downloads), a time (today, week, month, year) or a size (>10mb). Types and sizes are taken as you type a space; the others with Tab. The button at the end of the field lists them all.",
@@ -20,6 +20,7 @@ pub const PAGE: Page = Page {
     more: &[
         ("By kind", &[("invoice .pdf", "One type"), ("holiday .jpg", "Pictures"), (".zip", "All archives")]),
         ("By time and size", &[("notes today", "Changed today"), ("report week", "In the last seven days"), ("video >500mb", "Large ones"), ("log <10kb", "Small ones")]),
+        ("Inside files", &[("call the plumber", "Files with all these words in them"), ("\"pay the rent\"", "Exactly these words, one after the other"), ("total .xlsx", "Only in spreadsheets")]),
         ("By place", &[("setup downloads", "Then Tab: only in Downloads"), ("~/Documents/", "Walk through a folder"), (if cfg!(windows) { "C:/" } else { "/etc/" }, "Anywhere on the disk")]),
     ],
     at_home: false,

@@ -68,6 +68,8 @@ pub struct App {
     pub hero: Option<Hero>,
     pub details: Option<Details>,
     pub facts: Option<(String, Option<Facts>)>,
+    /// The place in that file which the search found.
+    pub facts_at: Option<usize>,
     pub opener: Option<usize>,
     pub openers: Vec<usize>,
     pub browser: Option<Browser>,
@@ -124,6 +126,7 @@ impl App {
             hero: None,
             details: None,
             facts: None,
+            facts_at: None,
             opener: None,
             openers: Vec::new(),
             browser: None,

@@ -1,26 +1,38 @@
-//! The list of every file.
+//! Listing every file.
 //!
-//! One part per folder: a line with the length of what follows and the path
-//! (">12 /home/ada"), then a line per thing inside it ("d name" for a folder,
-//! "f name" for a file). Reading it straight through is the search. What
-//! changed since is in a second list of the same form; see `news`.
+//! There are two lists. The first holds what people make and look for, and is
+//! small. The second holds the rest: hidden folders, what programs keep and
+//! build, and the system. The first one is made, kept fresh and searched before
+//! the second.
 
+use super::list::{self, AGAIN, Out, Part, Paths, Sort, UNKNOWN};
 use super::news::{self, State};
-use super::same;
-use crate::{dirs, os};
+use super::{helping, same};
 use crate::kinds::Kind;
+use crate::{dirs, os};
 use std::collections::HashMap;
-use std::fmt::Write as _;
-use std::io::{self, Write};
-use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex};
+use std::io;
+use std::path::Path;
+use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::{Arc, Condvar, Mutex};
+use std::time::{SystemTime, UNIX_EPOCH};
+
+pub const OWN: &str = "own";
+pub const REST: &str = "rest";
 
 /// Folders that programs fill, which say so with a file of this name.
 const MARKS: [&str; 2] = ["CACHEDIR.TAG", "pyvenv.cfg"];
 /// Those that don't say so.
-const SKIP: [&str; 8] = ["node_modules", "target", "__pycache__", "site-packages", "vendor", "dist", "build", "snap"];
+pub const FILLED: [&str; 8] = ["node_modules", "target", "__pycache__", "site-packages", "vendor", "dist", "build", "snap"];
+/// What only one program can make sense of: many thousands of pieces with
+/// numbers for names. These are in no list.
+pub const PIECES: [&str; 4] = ["/.git/objects", "/.git/lfs", "/repo/objects", "/.snapshots"];
+/// Folders at the top of a Linux that belong to it or to programs.
+pub const SYSTEM: [&str; 17] = ["usr", "etc", "var", "opt", "lib", "lib64", "lib32", "libx32", "bin", "sbin", "boot", "efi", "root", "nix", "gnu", "snap", "tmp"];
 /// What the user leaves out as well: names, or whole paths.
 static LEFT_OUT: Mutex<Vec<String>> = Mutex::new(Vec::new());
+/// More than anyone has. Past this a list ends.
+const MOST: usize = 8_000_000;
 
 /// Say what to leave out. True when that is something new.
 pub fn leave_out(v: &[&str]) -> bool {
@@ -29,156 +41,288 @@ pub fn leave_out(v: &[&str]) -> bool {
     std::mem::replace(&mut *old, v.clone()) != v
 }
 
-pub fn path(base: &Path) -> PathBuf {
-    base.join("files")
+// ---- where to look -----------------------------------------------------------
+
+/// How to know that something came or went in a folder.
+#[derive(Clone, Copy, PartialEq, Debug)]
+pub enum Tells {
+    /// The drive writes it down.
+    Drive,
+    /// The folder has another time then.
+    Time,
+    /// The same, but asking takes long.
+    Far,
+    /// Only by reading it again.
+    Nothing,
 }
 
-// ---- its form ----------------------------------------------------------------
-
-/// One folder of a list.
-pub struct Part<'a> {
-    pub dir: &'a str,
-    /// Neither this folder nor anything in it is there any more.
-    pub gone: bool,
-    pub names: &'a [u8],
+/// A place to begin at.
+#[derive(Clone, PartialEq, Debug)]
+pub struct Root {
+    pub path: String,
+    pub tells: Tells,
+    /// Whether the first list is for it.
+    pub own: bool,
 }
 
-/// The folders of a list, one after the other.
-pub struct Parts<'a> {
-    text: &'a [u8],
-    /// Where the next one begins.
-    pub at: usize,
+/// All of them, the first one last, and folders not to enter.
+#[derive(Default, Debug)]
+pub struct Roots {
+    pub all: Vec<Root>,
+    pub stops: Vec<String>,
 }
 
-pub fn parts(text: &[u8]) -> Parts<'_> {
-    Parts { text, at: 0 }
+/// What is in a folder.
+pub struct Seen {
+    pub names: Vec<u8>,
+    /// The folders to go on with for the same list.
+    pub inner: Vec<String>,
+    pub time: u64,
+    /// It is one for the other list.
+    pub other: bool,
 }
 
-impl<'a> Iterator for Parts<'a> {
-    type Item = Part<'a>;
-    fn next(&mut self) -> Option<Part<'a>> {
-        let b = &self.text[self.at..];
-        let gone = match b.first()? {
-            b'>' => false,
-            b'-' => true,
-            _ => return None,
-        };
-        let space = b.iter().take(20).position(|c| *c == b' ')?;
-        let len: usize = std::str::from_utf8(&b[1..space]).ok()?.parse().ok()?;
-        let line = space + 1 + b[space + 1..].iter().position(|c| *c == b'\n')?;
-        let end = line.checked_add(1)?.checked_add(len)?;
-        let part = Part { dir: std::str::from_utf8(&b[space + 1..line]).ok()?, gone, names: b.get(line + 1..end)? };
-        self.at += end;
-        Some(part)
-    }
-}
-
-pub fn put(out: &mut impl Write, dir: &str, gone: bool, names: &[u8]) -> io::Result<()> {
-    writeln!(out, "{}{} {dir}", if gone { '-' } else { '>' }, names.len())?;
-    out.write_all(names)
-}
-
-// ---- making it ---------------------------------------------------------------
-
-/// Goes through folders, leaving out what nobody looks for.
 pub struct Walk {
-    pub roots: Vec<String>,
+    pub roots: Roots,
     left: Vec<String>,
-    ends: HashMap<String, usize>,
-    pub count: usize,
+    /// Whether every place tells in the same way, which is the usual case.
+    alike: bool,
+    ends: Mutex<HashMap<String, usize>>,
+    count: AtomicUsize,
+}
+
+fn time(dir: &str) -> Option<u64> {
+    let t = std::fs::metadata(dir).ok()?.modified().ok()?;
+    Some(t.duration_since(UNIX_EPOCH).map_or(AGAIN + 1, |d| d.as_nanos() as u64))
 }
 
 impl Walk {
-    pub fn new(roots: Vec<String>) -> Walk {
+    pub fn new(mut roots: Roots) -> Walk {
         let left: Vec<String> = LEFT_OUT.lock().unwrap().iter().filter(|l| !l.is_empty()).cloned().collect();
-        let roots = roots.into_iter().filter(|r| !left.iter().any(|l| same(l, r.trim_end_matches('/')))).collect();
-        Walk { roots, left, ends: HashMap::new(), count: 0 }
+        roots.all.retain(|r| !left.iter().any(|l| same(l, r.path.trim_end_matches('/'))));
+        let alike = roots.all.windows(2).all(|r| r[0].tells == r[1].tells);
+        Walk { roots, left, alike, ends: Mutex::default(), count: AtomicUsize::new(0) }
     }
 
     pub fn is_root(&self, dir: &str) -> bool {
-        self.roots.iter().any(|r| same(r, dir))
+        self.roots.all.iter().any(|r| same(&r.path, dir))
+    }
+
+    pub fn tells(&self, dir: &str) -> Tells {
+        let all = &self.roots.all;
+        let of = if self.alike { all.first() } else { all.iter().filter(|r| super::within(dir, &r.path)).max_by_key(|r| r.path.len()) };
+        of.map_or(Tells::Nothing, |r| r.tells)
+    }
+
+    /// When a folder changed, as far as that says something.
+    pub fn time(&self, dir: &str) -> Option<u64> {
+        match self.tells(dir) {
+            Tells::Time | Tells::Far => time(dir),
+            _ => Some(UNKNOWN),
+        }
     }
 
     fn enters(&self, path: &str, name: &str) -> bool {
-        !SKIP.contains(&name) && !self.left.iter().any(|l| same(l, if l.contains('/') { path } else { name })) && !self.is_root(path) && !os::files::noise(path)
+        !self.left.iter().any(|l| same(l, if l.contains('/') { path } else { name }))
+            && !self.is_root(path)
+            && !self.roots.stops.iter().any(|s| same(s, path))
+            && !PIECES.iter().any(|p| path.ends_with(p))
+            && !os::files::noise(path)
     }
 
-    /// What is in a folder, a line for each, and the folders to go on with.
-    pub fn read(&mut self, dir: &str) -> Option<(String, Vec<String>)> {
-        let (mut names, mut inner) = (String::new(), Vec::new());
-        let (base, own) = (dir.trim_end_matches('/'), !os::files::programs(dir));
+    /// Whether a folder in one of the first list is for the second.
+    fn is_rest(path: &str, name: &str, hidden: bool) -> bool {
+        hidden || FILLED.contains(&name) || os::files::system(path)
+    }
+
+    /// Read a folder for one of the lists.
+    pub fn read(&self, dir: &str, list: &str) -> Option<Seen> {
+        // Before reading it: what comes meanwhile gives it another time.
+        let mut time = self.time(dir)?;
+        let now = SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_nanos() as u64);
+        if time != UNKNOWN && time.abs_diff(now) < 2_000_000_000 {
+            time = AGAIN;
+        }
+        let own = list == OWN;
+        let (mut names, mut inner) = (Vec::new(), Vec::new());
+        let base = dir.trim_end_matches('/');
         let mut count = 0;
+        let mut ends: Vec<String> = Vec::new();
         for e in std::fs::read_dir(dir).ok()?.flatten() {
             let f = e.file_name();
-            let Some(f) = f.to_str() else { continue };
-            if MARKS.contains(&f) && !self.is_root(dir) {
-                return None;
+            let Some(f) = f.to_str().filter(|f| !f.contains('\n')) else { continue };
+            if own && MARKS.contains(&f) && !self.is_root(dir) {
+                return Some(Seen { names: Vec::new(), inner: Vec::new(), time, other: true });
             }
-            if f.contains('\n') || os::files::hidden(&e, f) {
-                continue;
-            }
+            let hidden = os::files::hidden(&e, f);
             let is_dir = e.file_type().is_ok_and(|t| t.is_dir());
-            let _ = writeln!(names, "{} {f}", if is_dir { 'd' } else { 'f' });
+            list::put_line(&mut names, f, is_dir, hidden);
             count += 1;
             if is_dir {
                 let path = format!("{base}/{f}");
-                if self.enters(&path, f) {
+                if !(own && Walk::is_rest(&path, f, hidden)) && self.enters(&path, f) {
                     inner.push(path);
                 }
-            } else if let Some((_, end)) = f.rsplit_once('.').filter(|p| own && (2..=9).contains(&p.1.len())) {
-                *self.ends.entry(end.to_lowercase()).or_default() += 1;
+            } else if let Some((_, end)) = f.rsplit_once('.').filter(|p| own && !hidden && (2..=9).contains(&p.1.len())) {
+                ends.push(end.to_lowercase());
             }
         }
-        self.count += count;
-        Some((names, inner))
+        self.count.fetch_add(count, Relaxed);
+        if !ends.is_empty() {
+            let mut all = self.ends.lock().unwrap();
+            ends.into_iter().for_each(|e| *all.entry(e).or_default() += 1);
+        }
+        Some(Seen { names, inner, time, other: false })
     }
 
-    /// These folders and all below them, the last one first.
-    pub fn all(&mut self, mut todo: Vec<String>, mut each: impl FnMut(&str, &str) -> io::Result<()>) -> io::Result<()> {
-        while let Some(d) = todo.pop().filter(|_| self.count < 3_000_000) {
-            let Some((names, inner)) = self.read(&d).filter(|_| !d.contains('\n')) else { continue };
-            each(&d, &names)?;
-            if todo.len() < 200_000 {
-                todo.extend(inner);
-            }
+    /// These folders and all below them, on several threads, the last ones
+    /// first. Gives how much there was.
+    pub fn all(&self, list: &str, tops: Vec<(String, Sort)>, out: &mut Out) -> io::Result<usize> {
+        struct Todo {
+            left: Vec<(String, Sort)>,
+            busy: usize,
         }
-        Ok(())
+        let before = self.count.load(Relaxed);
+        let todo = Mutex::new(Todo { left: tops, busy: 0 });
+        let (more, out) = (Condvar::new(), Mutex::new((out, Ok(()))));
+        let work = || {
+            let mut block = Vec::new();
+            let hand = |block: &mut Vec<u8>| {
+                let mut o = out.lock().unwrap();
+                if o.1.is_ok() {
+                    o.1 = o.0.block(block);
+                }
+                block.clear();
+                o.1.is_ok()
+            };
+            let mut t = todo.lock().unwrap();
+            loop {
+                let Some((dir, sort)) = t.left.pop() else {
+                    if t.busy == 0 {
+                        break;
+                    }
+                    t = more.wait(t).unwrap();
+                    continue;
+                };
+                t.busy += 1;
+                drop(t);
+                let mut inner = Vec::new();
+                if self.count.load(Relaxed) < before + MOST && !dir.contains('\n') && let Some(s) = self.read(&dir, list) {
+                    list::put(&mut block, &Part { sort: if s.other { Sort::Other } else { sort }, dir: &dir, time: s.time, names: &s.names });
+                    if !list::full(&block) || hand(&mut block) {
+                        inner = s.inner;
+                    }
+                }
+                t = todo.lock().unwrap();
+                t.busy -= 1;
+                // Somebody waits only when there is less to do than threads.
+                if inner.len() > 1 || t.busy == 0 {
+                    more.notify_all();
+                }
+                t.left.extend(inner.into_iter().map(|i| (i, Sort::Plain)));
+            }
+            drop(t);
+            hand(&mut block);
+        };
+        std::thread::scope(|s| {
+            for _ in 1..threads() {
+                let _ = std::thread::Builder::new().stack_size(256 * 1024).spawn_scoped(s, || {
+                    sys::lower_priority();
+                    helping(&work);
+                });
+            }
+            work();
+        });
+        out.into_inner().unwrap().1?;
+        Ok(self.count.load(Relaxed) - before)
+    }
+
+    /// Where the second list begins: what the first one leaves to it.
+    pub fn rest(&self, base: &Path) -> io::Result<Paths> {
+        let mut v: Paths = self.roots.all.iter().filter(|r| !r.own).map(|r| r.path.clone()).collect();
+        news::counted(base, OWN, |p| {
+            if p.sort == Sort::Other {
+                v.insert(p.dir.into());
+            }
+            for l in list::lines(p.names).filter(|l| l.dir) {
+                let Ok(name) = std::str::from_utf8(l.name) else { continue };
+                // Most are not, which is told without making a path.
+                if l.hidden || FILLED.contains(&name) || os::files::system_name(name) {
+                    let path = format!("{}/{name}", p.dir.trim_end_matches('/'));
+                    if Walk::is_rest(&path, name, l.hidden) && self.enters(&path, name) {
+                        v.insert(path);
+                    }
+                }
+            }
+        })?;
+        Ok(v)
+    }
+
+    pub fn own(&self) -> Paths {
+        self.roots.all.iter().filter(|r| r.own).map(|r| r.path.clone()).collect()
     }
 }
 
-/// Lists every file for `find`. Waits when somebody else is changing the lists,
-/// as what to leave out may be new.
-pub fn build_index() -> io::Result<usize> {
-    let mut state = news::STATE.lock().unwrap();
-    let roots = os::files::roots().iter().map(|r| dirs::text(r)).collect();
-    let (new, n) = write(&dirs::cache(), roots)?;
-    *state = Some(new);
-    *ENDINGS.lock().unwrap() = None;
-    Ok(n)
+/// Whether a folder or one above it is for the second list, as far as names
+/// tell.
+pub fn is_rest(path: &str) -> bool {
+    path.match_indices('/').map(|m| &path[..m.0]).chain([path]).any(|p| {
+        let name = dirs::name(p);
+        Walk::is_rest(p, name, name.starts_with('.'))
+    })
 }
 
-pub fn write(base: &Path, roots: Vec<String>) -> io::Result<(State, usize)> {
-    // What changes from here on is told by the drives, as far as they do that.
-    let state = State::now(&roots);
+/// Listing is mostly waiting for the drive, which does several things at once.
+fn threads() -> usize {
+    std::thread::available_parallelism().map_or(1, |n| n.get() / 2).clamp(1, 4)
+}
+
+// ---- making them -------------------------------------------------------------
+
+/// Lists every file for `find`, and says when the first list is there. Waits
+/// when somebody else is changing the lists, as what to leave out may be new.
+pub fn build_index(ready: impl FnOnce()) -> io::Result<()> {
+    let mut held = news::STATES.lock().unwrap();
+    *held = None;
+    *held = Some(write(&dirs::cache(), os::files::roots(), || {
+        *ENDINGS.lock().unwrap() = None;
+        ready();
+    })?);
+    os::files::list_guests(true);
+    super::inside::renew();
+    Ok(())
+}
+
+pub fn write(base: &Path, roots: Roots, ready: impl FnOnce()) -> io::Result<[State; 2]> {
     tidy(base);
-    let tmp = path(base).with_extension(format!("part{}", std::process::id()));
-    let mut out = io::BufWriter::new(std::fs::File::create(&tmp)?);
-    let mut walk = Walk::new(roots);
-    walk.all(walk.roots.clone(), |d, names| put(&mut out, d, false, names.as_bytes()))?;
-    out.flush()?;
-    drop(out);
-    std::fs::rename(tmp, path(base))?;
-    let _ = std::fs::remove_file(news::path(base));
-    state.write(base)?;
-    let _ = dirs::write(&base.join("endings"), usual(walk.ends).join(" ").as_bytes());
-    Ok((state, walk.count))
+    let walk = Walk::new(roots);
+    // What changes from here on is told by the drives, as far as they do that.
+    let state = State::now(&walk.roots);
+    let make = |list: &str, tops: Vec<(String, Sort)>| {
+        let mut out = Out::new(base, list)?;
+        walk.all(list, tops, &mut out)?;
+        out.finish(&list::path(base, list))?;
+        let _ = std::fs::remove_file(list::news_path(base, list));
+        state.write(base, list)
+    };
+    make(OWN, walk.roots.all.iter().filter(|r| r.own).map(|r| (r.path.clone(), Sort::Top)).collect())?;
+    let ends = std::mem::take(&mut *walk.ends.lock().unwrap());
+    let _ = dirs::write(&base.join("endings"), usual(ends).join(" ").as_bytes());
+    ready();
+    make(REST, walk.rest(base)?.into_iter().map(|p| (p, Sort::Top)).collect())?;
+    Ok([state.clone(), state])
 }
 
-/// Remove what was left when this was ended in the middle of its work.
+/// Remove what was left when this was ended in the middle of its work, and the
+/// lists of older versions.
 fn tidy(base: &Path) {
     let old = |e: &std::fs::DirEntry| e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|t| t.as_secs() > 600));
-    for e in std::fs::read_dir(base).into_iter().flatten().flatten().filter(|e| e.file_name().to_string_lossy().starts_with("files.part") && old(e)) {
-        let _ = std::fs::remove_file(e.path());
+    for e in std::fs::read_dir(base).into_iter().flatten().flatten() {
+        let name = e.file_name();
+        let Some(name) = name.to_str() else { continue };
+        if ["files", "files-new", "files-at"].contains(&name) || (name.contains(".part") && old(&e)) {
+            let _ = std::fs::remove_file(e.path());
+        }
     }
 }
 
@@ -221,12 +365,12 @@ mod tests {
     fn half_made_lists_do_not_stay() {
         let base = std::env::temp_dir().join(format!("zeph-half-{}", std::process::id()));
         std::fs::create_dir_all(&base).unwrap();
-        for (name, age) in [("files.part1", 900), ("files.part2", 5), ("files", 900)] {
+        for (name, age) in [("own.part1", 900), ("rest.part2", 5), ("own.list", 900), ("files", 5)] {
             let f = std::fs::File::create(base.join(name)).unwrap();
-            f.set_modified(std::time::SystemTime::now() - std::time::Duration::from_secs(age)).unwrap();
+            f.set_modified(SystemTime::now() - std::time::Duration::from_secs(age)).unwrap();
         }
         tidy(&base);
-        assert_eq!(["files.part1", "files.part2", "files"].map(|n| base.join(n).exists()), [false, true, true]);
+        assert_eq!(["own.part1", "rest.part2", "own.list", "files"].map(|n| base.join(n).exists()), [false, true, true, false]);
         std::fs::remove_dir_all(base).unwrap();
     }
 }

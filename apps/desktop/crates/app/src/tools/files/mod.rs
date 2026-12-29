@@ -40,7 +40,8 @@ pub const ABOUT: About = About {
 const PREFS: &[Pref] = prefs! {
     "files.words" "Keywords" "Typed before a space on the first page" Text("f, file, files"), "f, file, files, find";
     "files.skip" "Folders to leave out" "By name or by path, with commas between them" Text("Archive, ~/Work/old"), "";
-    "files.refresh" "Look for new files" "How often all names are listed again, while in use. Drives that tell what changed (NTFS on Windows) don't wait for it" Choice(&["Every 10 minutes", "Every hour", "Every day"]), "Every 10 minutes";
+    "files.refresh" "Look for new files" "How often folders are looked through for changes, while in use. Drives that tell what changed (NTFS on Windows) don't wait for it" Choice(&["Every 10 minutes", "Every hour", "Every day"]), "Every 10 minutes";
+    "files.inside" "Search inside files" "After names, look for the words in texts and documents. Files are read only while you search, and nothing is sent anywhere" Choice(&["Everywhere", "Only in Files", "Never"]), "Everywhere";
     "files.home" "In every search" "Files among the results of the first page" Switch, "yes";
 };
 
@@ -71,12 +72,16 @@ impl Tool for Files {
     }
 
     fn bytes(&self, a: &App) -> usize {
-        a.tools.files.recent.heap() + a.tools.files.found.heap()
+        a.tools.files.recent.heap() + a.tools.files.found.heap() + a.tools.files.inside.heap()
     }
 
     fn settle(&self, a: &mut App) {
         if files::leave_out(&prefs::list(&a.world.set, "files.skip")) && a.world.opened > 0 {
             a.index();
+        }
+        // Words that were taken out of documents are of no use then.
+        if prefs::get(&a.world.set, "files.inside") == "Never" {
+            files::forget();
         }
     }
 

@@ -37,8 +37,7 @@ fn found(a: &App, n: &str) -> Option<Row> {
         return Some(rows::place_row(p));
     }
     if n.starts_with(['~', '/']) {
-        let m = std::fs::metadata(&path).ok()?;
-        return Some(rows::file_row(Item::new(path, m.is_dir())));
+        return Item::at(&path).map(rows::file_row);
     }
     panels(a).find(|(_, i)| same(&a.tools.system.panels[*i].name)).map(|(_, i)| panel_row(a, i))
 }
@@ -92,9 +91,7 @@ pub(super) fn recent(a: &App) -> Vec<Row> {
         match files.iter_mut().find(|f| f.1.path == path) {
             Some(f) => f.0 = f.0.max(t),
             None => {
-                if let Ok(m) = std::fs::metadata(path) {
-                    files.push((t, Item::new(path.into(), m.is_dir())));
-                }
+                files.extend(Item::at(path).map(|i| (t, i)));
             }
         }
     }
@@ -165,8 +162,8 @@ pub(super) fn suggestions(a: &App, near: &[String], most: usize) -> Vec<Row> {
         let w = weight(&format!("file:{path}")) * 0.8;
         // Once is chance; twice is a habit.
         if w > 1.6
-            && let Ok(m) = std::fs::metadata(path) {
-                v.push((w, a.tools.files.places.iter().find(|p| p.path == path).map_or_else(|| rows::file_row(Item::new(path.into(), m.is_dir())), rows::place_row)));
+            && let Some(i) = Item::at(path) {
+                v.push((w, a.tools.files.places.iter().find(|p| p.path == path).map_or_else(|| rows::file_row(i), rows::place_row)));
             }
     }
     let (first, never) = (prefs::list(&a.world.set, "home.first"), prefs::list(&a.world.set, "home.never"));

@@ -8,6 +8,15 @@ use crate::work::{Done, Lane};
 use engine::files;
 use std::time::Duration;
 
+/// How often drives are looked through that cannot tell what changed.
+pub fn every(a: &App) -> Duration {
+    Duration::from_secs(match prefs::get(&a.world.set, "files.refresh") {
+        "Every hour" => 3600,
+        "Every day" => 86400,
+        _ => 600,
+    })
+}
+
 pub fn refresh(a: &mut App) {
     a.kit.work.run(Lane::Slow, || {
         let (places, recent) = (files::places(), files::recent(40));
@@ -21,13 +30,8 @@ pub fn refresh(a: &mut App) {
             }
         }) as Done)
     });
-    let old = match prefs::get(&a.world.set, "files.refresh") {
-        "Every hour" => 3600,
-        "Every day" => 86400,
-        _ => 600,
-    };
     if a.world.has(Mode::Files) {
-        if files::stale(Duration::from_secs(old)) {
+        if files::stale() {
             a.index();
         } else if files::due() {
             a.follow();

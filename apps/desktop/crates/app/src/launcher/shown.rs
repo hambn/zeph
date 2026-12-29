@@ -38,7 +38,7 @@ impl App {
         self.field.set("");
         self.mode = Mode::Home;
         self.rebuild(false);
-        self.tools.files.found = Vec::new();
+        self.tools.files.clear();
         self.pointer.hits = Vec::new();
         self.browser = None;
         self.facts = None;

@@ -1,7 +1,7 @@
 //! What a file is and holds.
 
-use super::{Item, list};
-use crate::{dirs, mime};
+use super::{Item, list, text};
+use crate::{dirs, mime, os};
 use std::io::Read;
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -21,7 +21,11 @@ pub struct Facts {
     pub text: String,
 }
 
-pub fn facts(path: &str) -> Option<Facts> {
+/// `at` is a place in it that was found, which the text should show.
+pub fn facts(path: &str, at: Option<usize>) -> Option<Facts> {
+    if super::asleep(path) {
+        return None;
+    }
     let m = std::fs::metadata(path).ok()?;
     let secs = |t: std::io::Result<SystemTime>| t.ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_secs());
     let mut f = Facts { size: m.len(), modified: secs(m.modified()), created: secs(m.created()), ..Default::default() };
@@ -37,7 +41,7 @@ pub fn facts(path: &str) -> Option<Facts> {
     f.mime = mime::of(path).to_string();
     f.kind = mime::describe(&f.mime, path);
     let unknown = f.mime == mime::UNKNOWN;
-    if (mime::is_text(&f.mime) || unknown) && !f.mime.contains("svg") && m.is_file() {
+    if (mime::is_text(&f.mime) || unknown) && !f.mime.contains("svg") && m.is_file() && !os::files::away(&m) {
         let mut b = Vec::new();
         let _ = std::fs::File::open(path).ok()?.take(256 * 1024).read_to_end(&mut b);
         let head = &b[..b.len().min(8192)];
@@ -56,6 +60,9 @@ pub fn facts(path: &str) -> Option<Facts> {
                 f.kind = "Text".into();
             }
         }
+    }
+    if let Some(t) = at.and_then(|at| text::near(path, at)) {
+        f.text = t;
     }
     Some(f)
 }

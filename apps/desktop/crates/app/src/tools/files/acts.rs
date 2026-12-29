@@ -37,6 +37,7 @@ pub fn trash(a: &mut App, v: Vec<String>) {
         }
     }
     a.tools.files.found.retain(|i| !v.contains(&i.path));
+    a.tools.files.inside.retain(|h| !v.contains(&h.item.path));
     a.tools.files.recent.retain(|i| !v.contains(&i.0.path));
     match bad {
         Some(e) => a.tell(format!("Could not move it: {e}")),
