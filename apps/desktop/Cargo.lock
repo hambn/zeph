@@ -4,7 +4,7 @@ version = 4
 
 [[package]]
 name = "engine"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "host",
  "sys",
@@ -12,18 +12,18 @@ dependencies = [
 
 [[package]]
 name = "host"
-version = "0.7.5"
+version = "0.7.6"
 
 [[package]]
 name = "paint"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "sys",
 ]
 
 [[package]]
 name = "platform"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "engine",
  "host",
@@ -33,11 +33,11 @@ dependencies = [
 
 [[package]]
 name = "sys"
-version = "0.7.5"
+version = "0.7.6"
 
 [[package]]
 name = "zeph"
-version = "0.7.5"
+version = "0.7.6"
 dependencies = [
  "engine",
  "host",
