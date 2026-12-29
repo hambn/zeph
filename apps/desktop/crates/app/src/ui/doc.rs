@@ -279,9 +279,9 @@ pub fn paint(kit: &mut Kit, skin: &Skin, moves: bool, reader: &mut Reader, c: &m
                 Piece::Demo(y, m) => {
                     let b = rect(r.x, r.y + y - at, r.w, demo::TALL);
                     if seen(b.y, b.h) {
-                        let t = moves.then(|| reader.began.get_or_insert_with(Instant::now).elapsed().as_secs_f32());
+                        let t = moves.then(|| kit.now.saturating_duration_since(*reader.began.get_or_insert(kit.now)).as_secs_f32());
                         demo::draw(kit, skin, c, b, *m, t);
-                        reader.due = t.map(|t| Instant::now() + Duration::from_secs_f32(demo::rest(*m, t)));
+                        reader.due = t.map(|t| kit.now + Duration::from_secs_f32(demo::rest(*m, t)));
                     }
                 }
                 Piece::Chip(b, g, t, act) => {

@@ -138,7 +138,15 @@ pub struct Frame<'a> {
     pub w: usize,
     pub h: usize,
     pub scale: f32,
+    /// Which of the pictures that a window switches between this is, 0 or 1.
+    pub which: usize,
+    /// Whether it still holds what was last painted on it.
+    pub kept: bool,
 }
+
+/// A part of a picture in pixels: from the left, the top, and up to the right
+/// and the bottom.
+pub type Part = [i32; 4];
 
 /// How a window of our own can change its size.
 pub struct Sizing {
@@ -163,8 +171,9 @@ pub trait Host {
     /// The surface can be painted now. False while the last frame is pending.
     fn ready(&self) -> bool;
     /// Paint one frame. `glass` is where there is glass: clicks outside it
-    /// belong to the desktop, and the blur follows it.
-    fn draw(&mut self, glass: &[Shape], paint: &mut dyn FnMut(Frame));
+    /// belong to the desktop, and the blur follows it. `paint` tells which
+    /// parts look different from the last frame.
+    fn draw(&mut self, glass: &[Shape], paint: &mut dyn FnMut(Frame) -> Vec<Part>);
     fn cursor(&mut self, c: Cursor);
     fn copy(&mut self, c: &Clip);
     fn windows(&self) -> Vec<Window>;

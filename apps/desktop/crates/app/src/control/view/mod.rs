@@ -11,10 +11,10 @@ pub use side::{nav_face, show_found, show_nav};
 use crate::control::*;
 use crate::here::FRAMED;
 use crate::ui::glyphs::Glyph;
-use crate::ui::kit::{LINE, MUTED, TEXT, thumb};
+use crate::ui::kit::{self, LINE, MUTED, TEXT, thumb};
 use crate::ui::spring::Spring;
 use head::{HEAD, guide, head};
-use host::{Frame, Shape};
+use host::{Frame, Part, Shape};
 use over::{ask, edits, options, toast};
 use page::page;
 use paint::canvas::{Canvas, Color, Rect, rect};
@@ -89,11 +89,14 @@ pub fn larger(a: &ControlApp) -> Shape {
     Shape { x: r.x, y: r.y, w: r.w, h: r.h, radius: 12.0 }
 }
 
-pub fn draw(a: &mut ControlApp, f: Frame) {
-    a.hits.clear();
+/// Paint it. Returns the parts that look different from the frame before.
+pub fn draw(a: &mut ControlApp, f: Frame) -> Vec<Part> {
     a.kit.pics.begin(true);
-    let mut canvas = Canvas::new(f.px, f.w, f.h, f.scale);
-    let c = &mut canvas;
+    kit::paint(a, |a| &mut a.kit, f, all)
+}
+
+fn all(a: &mut ControlApp, c: &mut Canvas) {
+    a.hits.clear();
     c.clear();
     let (panel, round) = (a.panel, round(a));
     a.skin.body(c, panel, round, if a.full { (0.0, 0.0) } else { (34.0, 12.0) });

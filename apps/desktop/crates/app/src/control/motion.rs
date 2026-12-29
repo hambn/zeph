@@ -3,8 +3,12 @@
 use super::ControlApp;
 use super::parts::Nav;
 use crate::prefs;
+use crate::ui::kit;
 use crate::ui::spring::Spring;
-use std::time::{Duration, Instant};
+use std::time::Instant;
+
+/// How many seconds a message is there.
+pub const SAID: f32 = 2.6;
 
 impl ControlApp {
     /// Whether the tool of this page is turned off.
@@ -16,11 +20,17 @@ impl ControlApp {
     }
 
     pub fn caret_on(&self) -> bool {
-        self.typed.elapsed().as_millis() / 530 % 2 == 0
+        self.kit.now.saturating_duration_since(self.typed).as_millis() / 530 % 2 == 0
     }
 
     /// How long nothing will change by itself, in milliseconds.
     pub fn idle(&mut self) -> Option<u32> {
+        let said = self.say.as_ref().map(|s| kit::told_rests(s.1.elapsed(), SAID).map_or(1, |t| t.as_millis() as u32 + 1));
+        self.dirty |= said.is_some();
+        self.rests().into_iter().chain(said).min()
+    }
+
+    fn rests(&mut self) -> Option<u32> {
         if self.typing.is_some() {
             self.dirty = true;
             return Some(530 - (self.typed.elapsed().as_millis() % 530) as u32);
@@ -40,6 +50,7 @@ impl ControlApp {
         let now = Instant::now();
         let dt = self.last_frame.map_or(0.0, |l| (now - l).as_secs_f32()).min(0.05);
         self.last_frame = Some(now);
+        self.kit.now = now;
         self.grow.to = if self.menu.is_some() { 1.0 } else { 0.0 };
         if self.menu.is_some() {
             self.shade = self.menu.clone();
@@ -54,10 +65,8 @@ impl ControlApp {
         if self.menu.is_none() && !self.grow.moving() {
             self.shade = None;
         }
-        let said = self.say.as_ref().is_some_and(|s| s.1.elapsed() < Duration::from_millis(2600));
-        if !said {
-            self.say = None;
-        }
+        self.say.take_if(|s| now.saturating_duration_since(s.1).as_secs_f32() >= SAID);
+        let said = self.say.as_ref().is_some_and(|s| kit::told_rests(s.1.elapsed(), SAID).is_none());
         if !moving && !said {
             self.last_frame = None;
         }

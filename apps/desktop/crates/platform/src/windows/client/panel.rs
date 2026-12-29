@@ -4,9 +4,9 @@
 use super::api::*;
 use super::desk::{self, Face, GLASS_CLASS, PANEL_CLASS, desk};
 use super::glass;
-use host::{Event, Place, Shape};
+use host::{Event, Part, Place, Shape};
 use std::cell::Cell;
-use std::ptr::null_mut;
+use std::ptr::{null, null_mut};
 use std::time::{Duration, Instant};
 use sys::windows::Handle;
 
@@ -46,7 +46,7 @@ pub fn open((w, h): (u32, u32), full: Shape, place: Place) -> bool {
         return false;
     }
     plain(h);
-    desk().face = Some(Face { h, glass: below, window: false, scale, at, size, shapes: Vec::new(), inside: false, min: (0, 0), maximize: Shape::default(), maximized: false });
+    desk().face = Some(Face { h, glass: below, window: false, scale, at, size, fresh: true, shapes: Vec::new(), inside: false, min: (0, 0), maximize: Shape::default(), maximized: false });
     OPENED.set(Some(Instant::now()));
     unsafe {
         ShowWindow(h, 5);
@@ -195,7 +195,7 @@ pub fn message(h: Handle, what: u32, w: usize, l: isize) -> Option<isize> {
             let scale = (w & 0xffff) as f32 / 96.0;
             let r = unsafe { *(l as *const Rect) };
             if let Some(f) = &mut desk().face {
-                (f.scale, f.at, f.size) = (scale, (r.left, r.top), (r.wide(), r.high()));
+                (f.scale, f.at, f.size, f.fresh) = (scale, (r.left, r.top), (r.wide(), r.high()), true);
             }
             unsafe { SetWindowPos(h, 0, r.left, r.top, r.wide(), r.high(), 0x14) };
             desk::tell(Event::Ready);
@@ -205,11 +205,19 @@ pub fn message(h: Handle, what: u32, w: usize, l: isize) -> Option<isize> {
     }
 }
 
-/// Put a picture on it.
-pub fn present(dc: Handle) {
+/// Put the new parts of a picture on it.
+pub fn present(dc: Handle, parts: &[Part]) {
     let Some((h, at, size)) = desk().face.as_ref().map(|f| (f.h, f.at, f.size)) else { return };
-    let (at, size, from) = (Point { x: at.0, y: at.1 }, Point { x: size.0, y: size.1 }, Point::default());
+    // One around all of them, so that they show at the same time.
+    let Some(part) = parts.iter().map(|p| Rect { left: p[0], top: p[1], right: p[2], bottom: p[3] }).reduce(|a, b| Rect { left: a.left.min(b.left), top: a.top.min(b.top), right: a.right.max(b.right), bottom: a.bottom.max(b.bottom) }) else { return };
+    let (at, large, from) = (Point { x: at.0, y: at.1 }, Point { x: size.0, y: size.1 }, Point::default());
     // The clearness of every pixel is its own, already multiplied in.
     let blend = 0x01ff_0000u32;
-    unsafe { UpdateLayeredWindow(h, 0, &at, &size, dc, &from, 0, &blend, 2) };
+    let mut how = Layer { size: size_of::<Layer>() as u32, screen: 0, to: &at, large: &large, from: dc, at: &from, key: 0, blend: &blend, flags: 2, part: &part };
+    unsafe {
+        if UpdateLayeredWindowIndirect(h, &how) == 0 {
+            how.part = null();
+            UpdateLayeredWindowIndirect(h, &how);
+        }
+    }
 }

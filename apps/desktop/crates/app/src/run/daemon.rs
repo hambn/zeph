@@ -13,6 +13,8 @@ use std::time::{Duration, Instant};
 
 /// How long a launcher that is not to stay goes on after it is closed.
 const LINGER: Duration = Duration::from_secs(2);
+/// How long after it is closed its memory is given back.
+const SETTLES: Duration = Duration::from_secs(10);
 
 struct Launcher {
     // First, so that they are the first to go: who waits for the end of this
@@ -38,12 +40,14 @@ pub fn run(first: Option<&str>) {
     app.warm();
     sys::trim_memory();
 
-    let mut l = Launcher { door, figures, host, app, size: 1.0, times: Times { on: std::env::var_os("ZEPH_TIMES").is_some(), asked: None, painted: None } };
+    let mut l = Launcher { door, figures, host, app, size: 1.0, times: Times { on: std::env::var_os("ZEPH_TIMES").is_some(), asked: None, painted: None, last: None } };
     let mut commands: Vec<(String, String)> = first.map(|c| (c.to_string(), door::token())).into_iter().collect();
     let mut events = Vec::new();
     let mut meter = Meter::new();
     // Since when it has been closed, when it is not to stay.
     let mut closed: Option<Instant> = None;
+    // When to give back the memory it took.
+    let mut trim: Option<Instant> = None;
     loop {
         for (c, token) in commands.drain(..) {
             if c == "quit" {
@@ -54,6 +58,11 @@ pub fn run(first: Option<&str>) {
         if std::mem::take(&mut l.app.want_hide) && l.host.visible() {
             l.host.hide();
             l.app.close();
+            trim = Some(Instant::now() + SETTLES);
+        }
+        // Not at once: whoever opens it again soon would wait for it all.
+        if trim.is_some_and(|t| t <= Instant::now()) {
+            trim = None;
             sys::trim_memory();
         }
         if l.host.visible() && l.app.dirty && l.host.ready() {
@@ -81,7 +90,8 @@ pub fn run(first: Option<&str>) {
         } else {
             Some(l.app.idle())
         };
-        let wait = wait.into_iter().chain(update).min();
+        let trims = trim.map(|t| t.saturating_duration_since(Instant::now()).as_millis() as u32 + 1);
+        let wait = wait.into_iter().chain(update).chain(trims).min();
         l.host.no_pictures = !l.app.tools.clipboard.pictures || !l.app.world.has(Mode::Clipboard);
         l.host.events(wait, &mut events);
         if l.host.lost {
@@ -180,12 +190,15 @@ struct Times {
     on: bool,
     asked: Option<Instant>,
     painted: Option<Instant>,
+    /// When the last frame was begun.
+    last: Option<Instant>,
 }
 
 impl Times {
     fn drawn(&mut self, start: Instant) {
         if self.on {
-            eprintln!("frame {:.2} ms", start.elapsed().as_secs_f32() * 1000.0);
+            let after = self.last.replace(start).map_or(0.0, |t| (start - t).as_secs_f32());
+            eprintln!("frame {:.2} ms, {:.1} after the last", start.elapsed().as_secs_f32() * 1000.0, after * 1000.0);
             if let Some(t) = self.asked.take() {
                 eprintln!("first picture handed over after {:.2} ms", t.elapsed().as_secs_f32() * 1000.0);
                 self.painted = Some(t);

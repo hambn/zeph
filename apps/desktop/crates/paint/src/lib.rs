@@ -3,6 +3,8 @@
 
 pub mod bmp;
 pub mod canvas;
+pub mod changes;
+mod fast;
 pub mod font;
 pub mod glass;
 pub mod jpeg;

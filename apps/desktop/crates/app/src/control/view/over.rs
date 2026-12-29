@@ -4,7 +4,8 @@ use super::{NAV, RED, round, split};
 use crate::control::{CMDS, ControlApp, Hit, MENU_ROWS};
 use crate::prefs;
 use crate::ui::glyphs::Glyph;
-use crate::ui::kit::{FAINT, TEXT, scroll_bar};
+use crate::control::motion::SAID;
+use crate::ui::kit::{FAINT, TEXT, scroll_bar, told};
 use crate::ui::morph::{self, Morph};
 use paint::canvas::{Canvas, Color, Rect, rect};
 use paint::glass::Glass;
@@ -98,8 +99,7 @@ pub(super) fn ask(a: &mut ControlApp, c: &mut Canvas, text: &str, yes: &str, red
 pub(super) fn toast(a: &mut ControlApp, c: &mut Canvas) {
     let (t, k) = match (&a.say, a.busy) {
         (Some((t, since)), _) => {
-            let e = since.elapsed().as_secs_f32();
-            (t.clone(), (e / 0.12).min(1.0).min(((2.6 - e) / 0.25).clamp(0.0, 1.0)))
+            (t.clone(), told(a.kit.now.saturating_duration_since(*since), SAID))
         }
         (None, Some(t)) => (t.to_string(), 1.0),
         _ => return,

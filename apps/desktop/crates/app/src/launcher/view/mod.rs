@@ -11,10 +11,11 @@ pub use over::over_rect;
 
 use crate::launcher::{App, Hit, Over, hero, home};
 use crate::tools;
+use crate::ui::kit;
 use crate::ui::morph::Morph;
 use bar::bar;
 use details::details;
-use host::{Frame, Shape};
+use host::{Frame, Part, Shape};
 use list::{empty, list, tabs};
 use over::{choices, confirm, from, menu, toast};
 use paint::canvas::{Canvas, Rect, rect};
@@ -77,14 +78,17 @@ pub fn glass(a: &App) -> Vec<Shape> {
     v
 }
 
-pub fn draw(a: &mut App, f: Frame) {
-    a.pointer.hits.clear();
-    a.pointer.doings.clear();
+/// Paint it. Returns the parts that look different from the frame before.
+pub fn draw(a: &mut App, f: Frame) -> Vec<Part> {
     a.scale = f.scale;
     a.kit.pics.begin(a.first);
     a.first = false;
-    let mut canvas = Canvas::new(f.px, f.w, f.h, f.scale);
-    let c = &mut canvas;
+    kit::paint(a, |a| &mut a.kit, f, all)
+}
+
+fn all(a: &mut App, c: &mut Canvas) {
+    a.pointer.hits.clear();
+    a.pointer.doings.clear();
     c.clear();
     let p = panel(a);
     a.skin.panel(c, p, (46.0, 16.0));

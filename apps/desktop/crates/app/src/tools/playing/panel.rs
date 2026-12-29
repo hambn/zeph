@@ -87,7 +87,7 @@ pub fn cover(a: &mut App, c: &mut Canvas, i: usize, p: Rect, y: f32) -> f32 {
 /// How far a player is; drawn below its title.
 pub fn progress(a: &mut App, c: &mut Canvas, i: usize, x: f32, w: f32, y: f32) -> f32 {
     let Some(m) = a.tools.playing.list.get(i).cloned().filter(|m| m.length > 0.0) else { return y };
-    let at = a.tools.playing.position(i);
+    let at = a.tools.playing.position(i, a.kit.now);
     let bar = rect(x + 44.0, y + 11.0, w - 88.0, 4.0);
     c.fill_round(bar, 2.0, Color(0x24ffffff));
     let done = bar.w * (at / m.length).clamp(0.0, 1.0) as f32;

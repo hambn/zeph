@@ -42,6 +42,8 @@ pub struct Face {
     pub at: (i32, i32),
     /// In pixels of the screen.
     pub size: (i32, i32),
+    /// Nothing of the last picture is on it any more.
+    pub fresh: bool,
     /// Where there is glass; clicks beside it belong to others.
     pub shapes: Vec<Shape>,
     /// Whether the pointer is over it.

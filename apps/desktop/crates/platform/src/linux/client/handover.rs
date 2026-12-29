@@ -86,7 +86,7 @@ impl Client {
             pixels: (0, 0),
             pool: 0,
             buffers: Vec::new(),
-            last: 9,
+            fresh: true,
             configured: true,
             waiting: false,
             focused: false,

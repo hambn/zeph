@@ -1,7 +1,7 @@
 //! What the app asks of any system it draws on, answered here.
 
 use super::Client;
-use host::{Clip, Cursor, Event, Frame, Host, Place, Shape, Window, WindowAction};
+use host::{Clip, Cursor, Event, Frame, Host, Part, Place, Shape, Window, WindowAction};
 use std::time::{Duration, Instant};
 
 impl Host for Client {
@@ -28,7 +28,7 @@ impl Host for Client {
         self.free_buffer().is_some()
     }
 
-    fn draw(&mut self, glass: &[Shape], paint: &mut dyn FnMut(Frame)) {
+    fn draw(&mut self, glass: &[Shape], paint: &mut dyn FnMut(Frame) -> Vec<Part>) {
         let Some(i) = self.free_buffer() else { return };
         self.place(glass);
         self.fill(i, paint);

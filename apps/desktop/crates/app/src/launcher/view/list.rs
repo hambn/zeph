@@ -200,7 +200,7 @@ pub(super) fn list(a: &mut App, c: &mut Canvas) {
             }
         }
     });
-    let k = a.list.bar_until.map_or(0.0, |t| (t.saturating_duration_since(Instant::now()).as_millis() as f32 / 250.0).min(1.0));
+    let k = a.list.bar_until.map_or(0.0, |t| (t.saturating_duration_since(a.kit.now).as_millis() as f32 / 250.0).min(1.0));
     scroll_bar(c, v.right() + 3.0, v, at, total, k);
 }
 

@@ -4,7 +4,7 @@
 use super::api::*;
 use super::desk::{self, Face, WINDOW_CLASS, desk};
 use super::{input, panel};
-use host::{Button, Event, Shape};
+use host::{Button, Event, Part, Shape};
 use std::sync::atomic::{AtomicBool, AtomicIsize, Ordering};
 use sys::windows::{Handle, wide};
 
@@ -33,7 +33,7 @@ pub fn open(title: &str, (w, h): (u32, u32), min: (u32, u32), glass: bool) -> bo
     if h == 0 {
         return false;
     }
-    desk().face = Some(Face { h, glass: 0, window: true, scale, at: (0, 0), size: (inner_w, inner_h), shapes: Vec::new(), inside: false, min, maximize: Shape::default(), maximized: false });
+    desk().face = Some(Face { h, glass: 0, window: true, scale, at: (0, 0), size: (inner_w, inner_h), fresh: true, shapes: Vec::new(), inside: false, min, maximize: Shape::default(), maximized: false });
     let on = 1u32;
     unsafe {
         DwmSetWindowAttribute(h, 13, &on, 4);
@@ -81,11 +81,17 @@ fn edge(scale: f32) -> i32 {
     unsafe { GetSystemMetricsForDpi(33, dpi) + GetSystemMetricsForDpi(92, dpi) }
 }
 
-pub fn present(dc: Handle, (w, h): (i32, i32)) {
+/// Put the new parts of a picture on it.
+pub fn present(dc: Handle, parts: &[Part]) {
+    if parts.is_empty() {
+        return;
+    }
     let Some(window) = desk().face.as_ref().map(|f| f.h) else { return };
     unsafe {
         let to = GetDC(window);
-        BitBlt(to, 0, 0, w, h, dc, 0, 0, 0x00cc_0020);
+        for [l, t, r, b] in parts.iter().copied() {
+            BitBlt(to, l, t, r - l, b - t, dc, l, t, 0x00cc_0020);
+        }
         ReleaseDC(window, to);
         GdiFlush();
         if CLOAKED.swap(false, Ordering::Relaxed) {
@@ -199,6 +205,9 @@ pub fn message(h: Handle, what: u32, w: usize, l: isize) -> Option<isize> {
         }
         0x00f => {
             unsafe { ValidateRect(h, std::ptr::null()) };
+            if let Some(f) = &mut desk().face {
+                f.fresh = true;
+            }
             desk::tell(Event::Ready);
             Some(0)
         }
@@ -221,7 +230,7 @@ pub fn message(h: Handle, what: u32, w: usize, l: isize) -> Option<isize> {
 fn sized(w: i32, h: i32, maximized: bool) {
     let mut d = desk();
     let Some(f) = &mut d.face else { return };
-    (f.size, f.maximized) = ((w, h), maximized);
+    (f.size, f.maximized, f.fresh) = ((w, h), maximized, true);
     let of = |v: i32| (v as f32 / f.scale).round() as u32;
     let e = Event::Resized { w: of(w), h: of(h), full: true, maximized };
     drop(d);

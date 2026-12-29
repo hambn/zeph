@@ -17,7 +17,7 @@ pub(crate) use windows::act_on;
 
 use api::*;
 use desk::{ask, desk, news};
-use host::{Clip, Cursor, Event, Frame, Host, Place, Shape, Window, WindowAction};
+use host::{Clip, Cursor, Event, Frame, Host, Part, Place, Shape, Window, WindowAction};
 pub(crate) use pixels::Picture;
 use pixels::Rhythm;
 use sys::windows::{Handle, wide};
@@ -57,6 +57,8 @@ pub struct Client {
 impl Client {
     pub fn connect() -> Result<Client, String> {
         desk::start()?;
+        stay_awake();
+        soon();
         Ok(Client { window: None, sizing: None, no_pictures: false, no_blur: false, dark: true, lost: false, picture: None, rhythm: Rhythm::new(), waiting: false, follows: false, dressed: None })
     }
 
@@ -186,6 +188,7 @@ impl Host for Client {
             }
         });
         self.picture = None;
+        self.rhythm.rest();
     }
 
     fn visible(&self) -> bool {
@@ -200,26 +203,32 @@ impl Host for Client {
         !self.waiting && self.handle().is_some_and(|h| unsafe { IsIconic(h) == 0 })
     }
 
-    fn draw(&mut self, shapes: &[Shape], paint: &mut dyn FnMut(Frame)) {
-        let Some((size, scale, moved)) = desk().face.as_mut().map(|f| {
+    fn draw(&mut self, shapes: &[Shape], paint: &mut dyn FnMut(Frame) -> Vec<Part>) {
+        let Some((size, scale, moved, fresh)) = desk().face.as_mut().map(|f| {
             let moved = f.shapes != shapes;
             if moved {
                 f.shapes = shapes.to_vec();
             }
-            (f.size, f.scale, moved)
+            (f.size, f.scale, moved, std::mem::take(&mut f.fresh))
         }) else {
             return;
         };
-        if self.picture.as_ref().is_none_or(|p| p.size != size) {
+        let kept = self.picture.as_ref().is_some_and(|p| p.size == size);
+        if !kept {
             // The old one first, so that there are never two.
             self.picture = None;
             self.picture = Picture::new(size);
         }
         let Some(p) = &mut self.picture else { return };
-        paint(Frame { px: p.pixels(), w: size.0 as usize, h: size.1 as usize, scale });
+        let all: Part = [0, 0, size.0, size.1];
+        let mut parts = paint(Frame { px: p.pixels(), w: size.0 as usize, h: size.1 as usize, scale, which: 0, kept });
+        let dc = p.dc;
         let look = (!self.no_blur, self.dark);
         let changed = self.dressed != Some(look);
         self.dressed = Some(look);
+        if !kept || fresh || changed {
+            parts = vec![all];
+        }
         if self.window.is_some() {
             if changed {
                 self.own(|h| {
@@ -227,9 +236,9 @@ impl Host for Client {
                     frame::darken(h, look.1);
                 });
             }
-            frame::present(self.picture.as_ref().map_or(0, |p| p.dc), size);
+            frame::present(dc, &parts);
         } else {
-            panel::present(p.dc);
+            panel::present(dc, &parts);
             if moved || changed {
                 ask(|| panel::glaze(shapes, look.0));
             }
@@ -273,17 +282,18 @@ impl Host for Client {
         if !std::mem::replace(&mut self.follows, true) && self.window.is_none() {
             clipboard::follow();
         }
-        if desk().out.is_empty() {
-            let on = [news(), self.rhythm.0];
-            let n = if self.waiting { 2 } else { 1 };
-            let rang = unsafe { WaitForMultipleObjects(n, on.as_ptr(), 0, timeout.unwrap_or(u32::MAX)) };
-            if rang == 1 {
+        // What is there already is not waited for, but neither is a picture
+        // held back by a pointer that moves all the time.
+        let wait = if desk().out.is_empty() { timeout.unwrap_or(u32::MAX) } else { 0 };
+        if self.waiting {
+            let on = [self.rhythm.tick, news()];
+            if unsafe { WaitForMultipleObjects(2, on.as_ptr(), 0, wait) } == 0 {
                 self.waiting = false;
                 out.push(Event::Frame);
             }
-        } else if self.waiting && unsafe { WaitForMultipleObjects(1, &self.rhythm.0, 0, 0) } == 0 {
-            self.waiting = false;
-            out.push(Event::Frame);
+        } else if wait > 0 {
+            self.rhythm.rest();
+            unsafe { WaitForMultipleObjects(1, &news(), 0, wait) };
         }
         out.append(&mut desk().out);
     }

@@ -47,6 +47,7 @@ impl App {
         self.extensions.listed = None;
         self.kit.pics.trim(0);
         self.kit.fonts.release();
+        self.kit.painted.forget();
         self.warm();
     }
 

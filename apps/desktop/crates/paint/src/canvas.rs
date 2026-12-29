@@ -1,6 +1,8 @@
 //! A pixel buffer (premultiplied ARGB) and the basic shapes drawn on it.
 //! Callers use logical coordinates; the canvas applies the screen scale.
 
+use crate::changes::{Log, Sum};
+use crate::fast;
 use crate::look::{self, Look};
 use crate::path::Mask;
 use crate::picture::Picture;
@@ -98,6 +100,17 @@ pub enum Fill {
     Across(Color, Color),
 }
 
+impl Fill {
+    pub(crate) fn sum(&self, s: Sum) -> Sum {
+        let of = |kind: u64, a: Color, b: Color| s.and(kind).and(a.0 as u64 | (b.0 as u64) << 32);
+        match *self {
+            Fill::Solid(c) => of(0, c, c),
+            Fill::Down(a, b) => of(1, a, b),
+            Fill::Across(a, b) => of(2, a, b),
+        }
+    }
+}
+
 impl From<Color> for Fill {
     fn from(c: Color) -> Fill {
         Fill::Solid(c)
@@ -117,11 +130,6 @@ pub fn scale(p: u32, k: u32) -> u32 {
 #[inline(always)]
 pub fn over(d: u32, s: u32) -> u32 {
     s.wrapping_add(scale(d, 255 - (s >> 24)))
-}
-
-#[inline(always)]
-fn scale_one(a: u32, k: u32) -> u32 {
-    a.min(255) * k / 255
 }
 
 /// Between two colours, premultiplied and times 256.
@@ -180,12 +188,16 @@ pub struct Canvas<'a> {
     /// The rows that clip began and ended at, whatever is cut out within it.
     edges: (i32, i32),
     pub look: Look,
+    /// The parts that are painted, apart from each other; all else stays.
+    pub(crate) parts: Vec<Clip>,
+    /// Where what is drawn is noted.
+    pub(crate) log: Option<Log>,
 }
 
 impl<'a> Canvas<'a> {
     pub fn new(px: &'a mut [u32], w: usize, h: usize, scale: f32) -> Canvas<'a> {
         let clip = Clip { x0: 0, y0: 0, x1: w as i32, y1: h as i32 };
-        Canvas { px, w, h, scale, clip, opacity: 1.0, fade: (0.0, 0.0), edges: (0, h as i32), look: look::now() }
+        Canvas { px, w, h, scale, clip, opacity: 1.0, fade: (0.0, 0.0), edges: (0, h as i32), look: look::now(), parts: vec![clip], log: None }
     }
 
     /// Draw inside `r` only while `f` runs.
@@ -222,6 +234,38 @@ impl<'a> Canvas<'a> {
         out
     }
 
+    /// Paint the parts of `area` that are to be painted, with the clip set to
+    /// each. `sum` stands for what is drawn; the clip and how much shows are
+    /// added here.
+    pub(crate) fn within(&mut self, area: Clip, sum: impl FnOnce(Sum) -> Sum, paint: impl Fn(&mut Self)) {
+        let area = area.cut(&self.clip);
+        if area.empty() {
+            return;
+        }
+        if self.log.is_some() {
+            let sum = sum(self.shows());
+            self.log.as_mut().unwrap().mark(area, sum);
+        }
+        self.each(area, paint);
+    }
+
+    /// What decides how much of anything drawn now is seen.
+    pub(crate) fn shows(&self) -> Sum {
+        let s = Sum::new(self.opacity.to_bits() as u64);
+        if self.fade == (0.0, 0.0) { s } else { s.floats(&[self.fade.0, self.fade.1]).and(self.edges.0 as u32 as u64 | (self.edges.1 as u32 as u64) << 32) }
+    }
+
+    pub(crate) fn each(&mut self, area: Clip, paint: impl Fn(&mut Self)) {
+        let whole = self.clip;
+        for i in 0..self.parts.len() {
+            self.clip = area.cut(&self.parts[i]);
+            if !self.clip.empty() {
+                paint(self);
+            }
+        }
+        self.clip = whole;
+    }
+
     #[inline(always)]
     fn row_opacity(&self, y: i32) -> u32 {
         let mut k = self.opacity;
@@ -235,7 +279,11 @@ impl<'a> Canvas<'a> {
     }
 
     pub fn clear(&mut self) {
-        self.px.fill(0);
+        for p in &self.parts {
+            for y in p.y0..p.y1 {
+                self.px[y as usize * self.w..][p.x0 as usize..p.x1 as usize].fill(0);
+            }
+        }
     }
 
     pub fn fill_rect(&mut self, r: Rect, c: impl Into<Fill>) {
@@ -273,6 +321,13 @@ impl<'a> Canvas<'a> {
         if r.w <= 0.0 || r.h <= 0.0 {
             return;
         }
+        let s = self.scale;
+        let area = Clip { x0: (r.x * s).floor() as i32, y0: (r.y * s).floor() as i32, x1: (r.right() * s).ceil() as i32, y1: (r.bottom() * s).ceil() as i32 };
+        let sum = |s: Sum| fill.sum(s.and(1).floats(&[r.x, r.y, r.w, r.h, radius, stroke.unwrap_or(-1.0)]));
+        self.within(area, sum, |c| c.shape_part(r, radius, stroke, fill));
+    }
+
+    fn shape_part(&mut self, r: Rect, radius: f32, stroke: Option<f32>, fill: Fill) {
         let s = self.scale;
         let (x0, y0, x1, y1) = (r.x * s, r.y * s, r.right() * s, r.bottom() * s);
         let (hw, hh) = ((x1 - x0) / 2.0, (y1 - y0) / 2.0);
@@ -335,21 +390,15 @@ impl<'a> Canvas<'a> {
                 if x >= solid0 && x < solid1 && line.is_none() {
                     let end = solid1.min(cx1);
                     let row = &mut self.px[base + x as usize..base + end as usize];
-                    if let Some(c) = flat {
-                        if c >> 24 == 255 {
-                            row.fill(c);
-                        } else if c != 0 {
-                            for p in row {
-                                *p = over(*p, c);
+                    match flat {
+                        Some(c) if c >> 24 == 255 => row.fill(c),
+                        Some(0) => {}
+                        Some(c) => fast::solid(row, c),
+                        None if level => fast::even(row, x, y, [fixed[0], fixed[1], fixed[2]], alpha, k),
+                        None => {
+                            for (i, p) in row.iter_mut().enumerate() {
+                                *p = over(*p, shade(x + i as i32));
                             }
-                        }
-                    } else if level && k == 255 {
-                        for (i, p) in row.iter_mut().enumerate() {
-                            *p = over(*p, even(x + i as i32));
-                        }
-                    } else {
-                        for (i, p) in row.iter_mut().enumerate() {
-                            *p = over(*p, shade(x + i as i32));
                         }
                     }
                     x = end;
@@ -379,14 +428,32 @@ impl<'a> Canvas<'a> {
     }
 
     pub fn shadow_exact(&mut self, r: Rect, radius: f32, blur: f32, dy: f32, c: Color) {
+        let dark = c.a() as f32 * self.look.shadow * if self.look.light { 0.6 } else { 1.0 };
+        let color = Color((dark.min(255.0) as u32) << 24 | c.0 & 0xff_ffff).premul();
+        if color == 0 {
+            return;
+        }
+        let s = self.scale;
+        let reach = (blur * s * 1.5).ceil() as i32;
+        let area = Clip {
+            x0: (r.x * s) as i32 - reach,
+            y0: (r.y * s) as i32 - reach,
+            x1: (r.x * s + r.w * s) as i32 + reach,
+            y1: (r.y * s + r.h * s + dy * s) as i32 + reach,
+        };
+        let sum = |s: Sum| s.and(2).and(color as u64).floats(&[r.x, r.y, r.w, r.h, radius, blur, dy]);
+        self.within(area, sum, |c| c.shadow_part(r, radius, blur, dy, color));
+    }
+
+    fn shadow_part(&mut self, r: Rect, radius: f32, blur: f32, dy: f32, color: u32) {
         let s = self.scale;
         let (hw, hh) = (r.w * s / 2.0, r.h * s / 2.0);
         let (cx, cy) = (r.x * s + hw, r.y * s + hh);
         let (rad, sigma) = ((radius * s).min(hw).min(hh), blur * s / 2.0);
-        let reach = (blur * s * 1.5).ceil() as i32;
-        let dark = c.a() as f32 * self.look.shadow * if self.look.light { 0.6 } else { 1.0 };
-        let color = Color((dark.min(255.0) as u32) << 24 | c.0 & 0xff_ffff).premul();
-        if color == 0 {
+        // All of it may be behind what casts it.
+        let Clip { x0, y0, x1, y1 } = self.clip;
+        let deep = rad * 0.3 + 1.0;
+        if x0 as f32 > cx - hw + deep && y0 as f32 > cy - hh + deep && (x1 as f32) < cx + hw - deep && (y1 as f32) < cy + hh - deep {
             return;
         }
         let table: [f32; 257] = std::array::from_fn(|i| {
@@ -407,15 +474,12 @@ impl<'a> Canvas<'a> {
             let i = v as usize;
             ((table[i] + (table[i + 1] - table[i]) * v.fract()) * outside) as u32
         };
-        let (x0, x1) = (self.clip.x0.max((cx - hw) as i32 - reach), self.clip.x1.min((cx + hw) as i32 + reach));
-        let (y0, y1) = (self.clip.y0.max((cy - hh) as i32 - reach), self.clip.y1.min((low + hh) as i32 + reach));
-        if x0 >= x1 {
-            return;
-        }
         // Away from the corners every column, and every row, is like the next.
         let flat = ((cx - hw + round).ceil() as i32 + 1, (cx + hw - round) as i32 - 1);
         let still = ((cy.max(low) - hh + round).ceil() as i32 + 1, (cy.min(low) + hh - round) as i32 - 1);
         let mut line = vec![0u32; (x1 - x0) as usize];
+        // Where a row is behind what casts the shadow: from the first to the second.
+        let mut behind = (0, 0);
         for y in y0..y1 {
             if !(y > still.0 && y < still.1 && y > y0) {
                 let mut x = x0;
@@ -430,21 +494,26 @@ impl<'a> Canvas<'a> {
                         x += 1;
                     }
                 }
+                let middle = ((cx as i32).clamp(x0, x1) - x0) as usize;
+                let zeros = |v: &mut dyn Iterator<Item = &u32>| v.take_while(|v| **v == 0).count();
+                behind = (middle - zeros(&mut line[..middle].iter().rev()), middle + zeros(&mut line[middle..].iter()));
             }
             let k = self.row_opacity(y);
             let row = &mut self.px[y as usize * self.w..][x0 as usize..x1 as usize];
-            for (i, (p, &v)) in row.iter_mut().zip(&line).enumerate() {
-                if v != 0 {
-                    let a = (v + noise(x0 + i as i32, y)) >> 8;
-                    *p = over(*p, scale(color, scale_one(a, k)));
-                }
-            }
+            fast::shadow(&mut row[..behind.0], &line[..behind.0], x0, y, color, k);
+            fast::shadow(&mut row[behind.1..], &line[behind.1..], x0 + behind.1 as i32, y, color, k);
         }
     }
 
     /// Paint `c` through a coverage mask placed at device pixel (x, y).
     pub fn mask(&mut self, m: &[u8], mw: usize, mh: usize, x: i32, y: i32, c: Color) {
         let color = self.look.ink(c).premul();
+        let area = Clip { x0: x, y0: y, x1: x + mw as i32, y1: y + mh as i32 };
+        let sum = |s: Sum| s.and(3).and(color as u64).and(x as u32 as u64 | (y as u32 as u64) << 32).and(mw as u64).bytes(&m[..mw * mh]);
+        self.within(area, sum, |c| c.mask_part(m, mw, mh, x, y, color));
+    }
+
+    fn mask_part(&mut self, m: &[u8], mw: usize, mh: usize, x: i32, y: i32, color: u32) {
         let (x0, x1) = (self.clip.x0.max(x), self.clip.x1.min(x + mw as i32));
         if x0 >= x1 {
             return;
@@ -477,6 +546,15 @@ impl<'a> Canvas<'a> {
         if w <= 0 || h <= 0 || p.w == 0 || p.h == 0 {
             return;
         }
+        let area = Clip { x0: x, y0: y, x1: x + w, y1: y + h };
+        let sum = |s: Sum| s.and(4).clip(&area).floats(&[radius]).and(p.w as u64).pixels(&p.px);
+        self.within(area, sum, |c| c.picture_part(p, r, radius));
+    }
+
+    fn picture_part(&mut self, p: &Picture, r: Rect, radius: f32) {
+        let s = self.scale;
+        let (x, y) = ((r.x * s).round() as i32, (r.y * s).round() as i32);
+        let (w, h) = ((r.w * s).round() as i32, (r.h * s).round() as i32);
         let same = p.w as i32 == w && p.h as i32 == h;
         let rad = (self.look.corner(radius, r.w, r.h) * s).min(w as f32 / 2.0).min(h as f32 / 2.0);
         let (hw, hh) = (w as f32 / 2.0, h as f32 / 2.0);

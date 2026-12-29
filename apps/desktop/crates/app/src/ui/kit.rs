@@ -5,8 +5,11 @@ use crate::ui::glyphs::Glyphs;
 use crate::ui::pics::Pics;
 use crate::ui::skin::ACCENT;
 use crate::work::Work;
+use host::{Frame, Part};
 use paint::canvas::{Canvas, Color, Fill, Rect, rect};
+use paint::changes::{Memory, Sheet};
 use paint::text::{Fonts, Weight, style};
+use std::time::{Duration, Instant};
 
 pub const TEXT: Color = Color(0xfff4f5f7);
 pub const MUTED: Color = Color(0xa3f0f2f6);
@@ -23,12 +26,43 @@ pub struct Kit {
     pub pics: Pics,
     pub work: Work,
     pub accent: Color,
+    /// The time that this frame shows.
+    pub now: Instant,
+    /// What was painted last, so that only what changed is painted anew.
+    pub painted: Memory,
+}
+
+/// How long a message is new, and how long it takes to go.
+const COMES: f32 = 0.12;
+const GOES: f32 = 0.25;
+
+/// How much of a message that stays for `all` seconds is to be seen.
+pub fn told(age: Duration, all: f32) -> f32 {
+    let t = age.as_secs_f32();
+    (t / COMES).min(1.0).min(((all - t) / GOES).clamp(0.0, 1.0))
+}
+
+/// How long nothing about it changes from now on.
+pub fn told_rests(age: Duration, all: f32) -> Option<Duration> {
+    let t = age.as_secs_f32();
+    // The last frame of its coming has to be over too.
+    (t > COMES * 1.5 && t < all - GOES).then(|| Duration::from_secs_f32(all - GOES - t))
+}
+
+/// Paint a frame with `draw`, which may be asked to more than once. Returns the
+/// parts that look different from the frame before.
+pub fn paint<A>(a: &mut A, kit: fn(&mut A) -> &mut Kit, f: Frame, draw: fn(&mut A, &mut Canvas)) -> Vec<Part> {
+    let mut painted = std::mem::take(&mut kit(a).painted);
+    let sheet = Sheet { px: f.px, w: f.w, h: f.h, scale: f.scale, which: f.which, kept: f.kept };
+    let parts = painted.paint(sheet, &mut |c| draw(a, c));
+    kit(a).painted = painted;
+    parts.iter().map(|p| [p.x0, p.y0, p.x1, p.y1]).collect()
 }
 
 impl Kit {
     /// The accent stays plain until a skin is worn.
     pub fn new(fonts: Fonts, work: Work) -> Kit {
-        Kit { fonts, glyphs: Glyphs::default(), pics: Pics::new(), work, accent: ACCENT }
+        Kit { fonts, glyphs: Glyphs::default(), pics: Pics::new(), work, accent: ACCENT, now: Instant::now(), painted: Memory::default() }
     }
 
     pub fn icon(&mut self, c: &mut Canvas, i: &Icon, r: Rect) {

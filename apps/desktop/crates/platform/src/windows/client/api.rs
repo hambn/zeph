@@ -1,6 +1,6 @@
 //! The parts of Windows that the windows here are made with.
 
-use std::ffi::c_void;
+use std::ffi::{c_char, c_void};
 use sys::windows::Handle;
 
 pub type Procedure = unsafe extern "system" fn(Handle, u32, usize, isize) -> isize;
@@ -105,6 +105,22 @@ pub struct Parcel {
     pub data: *const c_void,
 }
 
+/// How a picture is put on a window with clear parts.
+#[repr(C)]
+pub struct Layer {
+    pub size: u32,
+    pub screen: Handle,
+    pub to: *const Point,
+    pub large: *const Point,
+    pub from: Handle,
+    pub at: *const Point,
+    pub key: u32,
+    pub blend: *const u32,
+    pub flags: u32,
+    /// The part that is new, or all of it.
+    pub part: *const Rect,
+}
+
 #[link(name = "user32", kind = "raw-dylib")]
 unsafe extern "system" {
     pub fn RegisterClassExW(c: *const Class) -> u16;
@@ -119,7 +135,7 @@ unsafe extern "system" {
     pub fn PostMessageW(h: Handle, what: u32, w: usize, l: isize) -> i32;
     pub fn SendMessageW(h: Handle, what: u32, w: usize, l: isize) -> isize;
     pub fn SendMessageTimeoutW(h: Handle, what: u32, w: usize, l: isize, flags: u32, wait: u32, out: *mut usize) -> isize;
-    pub fn UpdateLayeredWindow(h: Handle, screen: Handle, to: *const Point, size: *const Point, from: Handle, at: *const Point, key: u32, blend: *const u32, flags: u32) -> i32;
+    pub fn UpdateLayeredWindowIndirect(h: Handle, how: *const Layer) -> i32;
     pub fn SetTimer(h: Handle, id: usize, after: u32, f: usize) -> usize;
     pub fn KillTimer(h: Handle, id: usize) -> i32;
     pub fn AttachThreadInput(one: u32, other: u32, on: i32) -> i32;
@@ -222,8 +238,13 @@ unsafe extern "system" {
     pub fn GetCurrentThreadId() -> u32;
     pub fn CreateEventW(security: *const c_void, manual: i32, set: i32, name: *const u16) -> Handle;
     pub fn SetEvent(h: Handle) -> i32;
+    pub fn ResetEvent(h: Handle) -> i32;
+    pub fn LoadLibraryExW(name: *const u16, file: Handle, how: u32) -> Handle;
+    pub fn GetProcAddress(from: Handle, name: *const c_char) -> *const c_void;
     fn GetCurrentThread() -> Handle;
+    fn GetCurrentProcess() -> Handle;
     fn SetThreadPriority(thread: Handle, priority: i32) -> i32;
+    fn SetProcessInformation(process: Handle, what: u32, value: *const c_void, size: u32) -> i32;
     pub fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
     pub fn CreateWaitableTimerExW(security: *const c_void, name: *const u16, flags: u32, access: u32) -> Handle;
     pub fn SetWaitableTimer(h: Handle, due: *const i64, period: i32, done: usize, arg: usize, resume: i32) -> i32;
@@ -241,4 +262,18 @@ pub fn program() -> Handle {
 /// waits for it.
 pub fn urgent() {
     unsafe { SetThreadPriority(GetCurrentThread(), 15) };
+}
+
+/// Have the calling thread run a little before those of others.
+pub fn soon() {
+    unsafe { SetThreadPriority(GetCurrentThread(), 1) };
+}
+
+/// Windows slows down programs without a window in front, and rounds the times
+/// they wait for. This one is to be there at once when it is called.
+pub fn stay_awake() {
+    // The version, then what this decides: the speed and the times. Neither is
+    // to be held back.
+    let how = [1u32, 1 | 4, 0];
+    unsafe { SetProcessInformation(GetCurrentProcess(), 4, how.as_ptr().cast(), 12) };
 }

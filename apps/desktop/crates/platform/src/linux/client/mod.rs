@@ -81,6 +81,8 @@ struct Buffer {
     id: u32,
     map: Map,
     busy: bool,
+    /// Whether something was painted on it.
+    painted: bool,
 }
 
 struct Panel {
@@ -97,8 +99,8 @@ struct Panel {
     pixels: (usize, usize),
     pool: u32,
     buffers: Vec<Buffer>,
-    /// The picture on screen, to find what changed.
-    last: usize,
+    /// Nothing of these buffers is on the screen yet.
+    fresh: bool,
     configured: bool,
     waiting: bool,
     focused: bool,

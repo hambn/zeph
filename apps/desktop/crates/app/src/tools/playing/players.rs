@@ -18,9 +18,9 @@ pub struct State {
 
 impl State {
     /// How far a player has come, going on from what it last said.
-    pub fn position(&self, i: usize) -> f64 {
+    pub fn position(&self, i: usize, now: Instant) -> f64 {
         let Some(p) = self.list.get(i) else { return 0.0 };
-        let since = self.at.map_or(0.0, |t| t.elapsed().as_secs_f64());
+        let since = self.at.map_or(0.0, |t| now.saturating_duration_since(t).as_secs_f64());
         (p.at + if p.playing { since } else { 0.0 }).min(p.length)
     }
 }

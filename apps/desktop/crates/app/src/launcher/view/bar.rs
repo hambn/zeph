@@ -140,7 +140,7 @@ pub(super) fn bar(a: &mut App, c: &mut Canvas, p: Rect) {
             a.kit.line(c, x - off + end, y, (room - end).max(0.0), &g, FIELD, Weight::Regular, FAINT);
         }
         let quiet = !matches!(a.menu.over, Over::None) || a.browser.as_ref().is_some_and(|b| b.focus);
-        if a.caret_on() && !quiet {
+        if a.caret_was && !quiet {
             let cx = x - off + at(a.field.at);
             c.fill_round(rect(cx.round(), y - 13.0, 2.0, 26.0), 1.0, a.kit.accent.mix(Color::WHITE, 0.35));
         }

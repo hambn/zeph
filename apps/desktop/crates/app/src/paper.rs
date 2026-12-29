@@ -4,23 +4,58 @@
 use crate::desk;
 use crate::item::Mode;
 use crate::launcher::{App, view};
-use host::{Clip, Cursor, Event, Frame, Host, Key, Mods, Place, Shape, Window, WindowAction};
+use host::{Clip, Cursor, Event, Frame, Host, Key, Mods, Part, Place, Shape, Window, WindowAction};
 use paint::picture::Picture;
 use std::time::{Duration, Instant};
 
 pub struct Paper {
     px: Vec<u32>,
+    /// Whether something was painted on them.
+    kept: bool,
     /// How wide, in pixels.
     w: usize,
     scale: f32,
     pub glass: Vec<Shape>,
+    /// What painting everything anew gave, to see that nothing was missed.
+    check: Option<Vec<u32>>,
+    /// How many frames were not right.
+    wrong: usize,
     pub copied: Option<Clip>,
+}
+
+impl Paper {
+    fn new(scale: f32, check: bool) -> Paper {
+        Paper { px: Vec::new(), kept: false, w: 0, scale, glass: Vec::new(), check: check.then(Vec::new), wrong: 0, copied: None }
+    }
+
+    /// Paint all of it on something else, which has to give the same.
+    fn compare(&mut self, paint: &mut dyn FnMut(Frame)) {
+        let (w, h) = (self.w, self.px.len() / self.w);
+        let mut whole = vec![0; self.px.len()];
+        paint(Frame { px: &mut whole, w, h, scale: self.scale, which: 0, kept: false });
+        self.wrong += differ("stale", w, (0..whole.len()).filter(|&i| self.px[i] != whole[i]));
+        self.check = Some(whole);
+    }
+}
+
+/// Say where, and give one if there is anything.
+fn differ(how: &str, w: usize, at: impl Iterator<Item = usize>) -> usize {
+    let (mut n, mut r) = (0, [usize::MAX, usize::MAX, 0, 0]);
+    for i in at {
+        n += 1;
+        r = [r[0].min(i % w), r[1].min(i / w), r[2].max(i % w), r[3].max(i / w)];
+    }
+    if n > 0 {
+        println!("{how}: {n} pixels in {r:?}");
+    }
+    (n > 0) as usize
 }
 
 impl Host for Paper {
     fn show(&mut self, w: u32, h: u32, _: Shape, _: Place, _: Option<&str>) {
         self.w = (w as f32 * self.scale) as usize;
         self.px = vec![0; self.w * (h as f32 * self.scale) as usize];
+        self.kept = false;
     }
 
     fn hide(&mut self) {}
@@ -36,10 +71,14 @@ impl Host for Paper {
         true
     }
 
-    fn draw(&mut self, glass: &[Shape], paint: &mut dyn FnMut(Frame)) {
+    fn draw(&mut self, glass: &[Shape], paint: &mut dyn FnMut(Frame) -> Vec<Part>) {
         self.glass = glass.to_vec();
         let (w, h) = (self.w, self.px.len() / self.w);
-        paint(Frame { px: &mut self.px, w, h, scale: self.scale });
+        let parts = paint(Frame { px: &mut self.px, w, h, scale: self.scale, which: 0, kept: std::mem::replace(&mut self.kept, true) });
+        // Nothing may differ from the frame before outside of what was told.
+        let Some(before) = self.check.as_ref().filter(|b| b.len() == self.px.len()) else { return };
+        let told = |i: usize| parts.iter().any(|p| (p[0]..p[2]).contains(&((i % w) as i32)) && (p[1]..p[3]).contains(&((i / w) as i32)));
+        self.wrong += differ("not told", w, (0..self.px.len()).filter(|&i| self.px[i] != before[i] && !told(i)));
     }
 
     fn cursor(&mut self, _: Cursor) {}
@@ -121,10 +160,11 @@ pub fn main(args: &[String]) {
     let back = flag("--back");
     let page = flag("--settings");
     let time = args.iter().position(|a| a == "--time").map(|i| args.remove(i)).is_some();
+    let check = args.iter().position(|a| a == "--check").map(|i| args.remove(i)).is_some();
     let Some(out) = args.first().cloned() else { return eprintln!("usage: zeph render OUT.png KEYS…") };
     let t = Instant::now();
     let Some(fonts) = paint::text::Fonts::load(None) else { return eprintln!("no font found") };
-    let mut h = Paper { px: Vec::new(), w: 0, scale, glass: Vec::new(), copied: None };
+    let mut h = Paper::new(scale, check);
     if let Some(page) = page {
         settings(fonts, &mut h, &page, &args[1..]);
         return keep(&h, &out, back.as_deref());
@@ -138,11 +178,6 @@ pub fn main(args: &[String]) {
     let t = Instant::now();
     h.show(view::SURFACE.0, view::SURFACE.1, view::FULL, Place::default(), None);
     a.open(Mode::Home, &mut h);
-    let frame = |a: &mut App, h: &mut Paper| {
-        a.step();
-        let g = view::glass(a);
-        h.draw(&g, &mut |f| view::draw(a, f));
-    };
     frame(&mut a, &mut h);
     if time {
         println!("open         {:6.2} ms", ms(t));
@@ -188,6 +223,17 @@ pub fn main(args: &[String]) {
     keep(&h, &out, back.as_deref());
 }
 
+fn frame(a: &mut App, h: &mut Paper) {
+    a.step();
+    let g = view::glass(a);
+    h.draw(&g, &mut |f| view::draw(a, f));
+    if h.check.is_some() {
+        let kept = std::mem::take(&mut a.kit.painted);
+        h.compare(&mut |f| _ = view::draw(a, f));
+        a.kit.painted = kept;
+    }
+}
+
 fn keep(h: &Paper, out: &str, back: Option<&str>) {
     let picture = compose(h, h.w, h.px.len() / h.w, back);
     let _ = std::fs::write(out, paint::png::encode(picture.w, picture.h, &picture.px));
@@ -210,6 +256,11 @@ fn settings(fonts: paint::text::Fonts, h: &mut Paper, page: &str, args: &[String
             a.idle();
             a.step();
             h.draw(&view::glass(a), &mut |f| view::draw(a, f));
+            if h.check.is_some() {
+                let kept = std::mem::take(&mut a.kit.painted);
+                h.compare(&mut |f| _ = view::draw(a, f));
+                a.kit.painted = kept;
+            }
             if Instant::now() >= end {
                 break;
             }
@@ -281,4 +332,30 @@ fn compose(p: &Paper, w: usize, h: usize, back: Option<&str>) -> Picture {
         }
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Only what changed is painted, and that must look as if all of it was.
+    #[test]
+    fn nothing_of_an_older_frame_stays() {
+        let Some(fonts) = paint::text::Fonts::load(None) else { return };
+        let mut h = Paper::new(1.0, true);
+        let mut a = App::new(fonts, std::sync::Arc::new(|| {}));
+        h.show(view::SURFACE.0, view::SURFACE.1, view::FULL, Place::default(), None);
+        a.open(Mode::Home, &mut h);
+        for step in ["Down", "\"12*7\"", "Ctrl+K", "Down", "Esc", "at:300,300", "wheel:3", "Backspace"] {
+            for e in keys(step) {
+                a.handle(e, &mut h);
+                // While it moves, and once it is there.
+                for _ in 0..8 {
+                    frame(&mut a, &mut h);
+                    std::thread::sleep(Duration::from_millis(6));
+                }
+            }
+        }
+        assert_eq!(h.wrong, 0);
+    }
 }

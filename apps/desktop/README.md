@@ -209,6 +209,7 @@ In `app/src/tools/<name>/`, `mod.rs` says what the tool is and fills the `Tool` 
 ./dev cargo build --release        # target/release/zeph, for trying a change
 ./dev cargo test --workspace
 target/release/zeph render out.png Ctrl+M '"sin(x), cos(x)'   # a picture, without a desktop
+target/release/zeph render out.png --check Down wait:300      # says where a frame differs from one painted anew
 ZEPH_TIMES=1 zeph daemon                                  # prints how long frames take
 ZEPH_NO_LAYER=1 zeph daemon                               # the window GNOME gets
 ```

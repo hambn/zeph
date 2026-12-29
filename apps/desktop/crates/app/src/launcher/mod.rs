@@ -89,7 +89,7 @@ pub struct App {
     pub animate: bool,
     pub height: Spring,
     pub blink: Instant,
-    caret_was: bool,
+    pub caret_was: bool,
     last_frame: Option<Instant>,
     /// The first frame since the window opened is still to come.
     pub first: bool,

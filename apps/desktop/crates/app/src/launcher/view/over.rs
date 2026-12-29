@@ -6,7 +6,8 @@ use crate::item::Mode;
 use crate::launcher::{App, Hit, Over};
 use crate::ui::field::Field;
 use crate::ui::glyphs::Glyph;
-use crate::ui::kit::{FAINT, HOVER, LINE, MUTED, TEXT};
+use crate::launcher::motion::SAID;
+use crate::ui::kit::{FAINT, HOVER, LINE, MUTED, TEXT, told};
 use crate::ui::morph::{self, Morph};
 use paint::canvas::{Canvas, Color, Rect, rect};
 use paint::glass::Glass;
@@ -114,7 +115,7 @@ pub(super) fn choices(a: &mut App, c: &mut Canvas, s: usize, f: &Field) {
                 a.kit.line(c, r.x + 18.0, y, 300.0, if a.menu.own { "Search actions" } else { "Search" }, 14.5, Weight::Regular, FAINT);
             }
             let w = a.kit.line(c, r.x + 18.0, y, 300.0, &f.text, 14.5, Weight::Regular, TEXT);
-            if a.caret_on() {
+            if a.caret_was {
                 c.fill_rect(rect((r.x + 18.0 + w).round(), y - 9.0, 1.5, 18.0), a.kit.accent.mix(Color::WHITE, 0.35));
             }
             c.fill_rect(rect(r.x + 1.0, r.y + 46.0, r.w - 2.0, 1.0), LINE);
@@ -166,8 +167,7 @@ pub(super) fn toast(a: &mut App, c: &mut Canvas, p: Rect) {
     // What is being waited for stays until it comes.
     let (t, k) = match (&a.say, &a.waits) {
         (Some((t, since)), _) => {
-            let e = since.elapsed().as_secs_f32();
-            (t.clone(), (e / 0.12).min(1.0).min(((1.9 - e) / 0.25).clamp(0.0, 1.0)))
+            (t.clone(), told(a.kit.now.saturating_duration_since(*since), SAID))
         }
         (None, Some(t)) => (t.clone(), 1.0),
         _ => return,
