@@ -25,7 +25,8 @@ impl ControlApp {
             "changed" | "reset" => Some(Nav::Changed),
             "look" | "appearance" | "style" => Some(Nav::Prefs(1)),
             "data" => Some(Nav::Data),
-            "update" | "about" => Some(Nav::Update),
+            "update" | "updates" => Some(Nav::Update),
+            "about" => Some(Nav::About),
             _ => page.map(Nav::Prefs),
         };
         if let Some(n) = nav {
@@ -92,7 +93,7 @@ impl ControlApp {
         self.seek = false;
         match n {
             Nav::Extensions => self.look_up(),
-            Nav::Setup | Nav::Data | Nav::Update | Nav::Shortcuts | Nav::Changed | Nav::Load => self.check_facts(),
+            Nav::Setup | Nav::Data | Nav::Update | Nav::Shortcuts | Nav::Changed | Nav::Load | Nav::About => self.check_facts(),
             Nav::Prefs(_) => self.library = library::load(),
         }
         self.record = None;
@@ -110,7 +111,8 @@ impl ControlApp {
             Nav::Load => "What Zeph, its features and the other launchers take",
             Nav::Changed => "What is not as it came, and the way back",
             Nav::Data => "What it keeps on this computer, and what it can forget",
-            Nav::Update => "This version, and newer ones",
+            Nav::Update => "Newer versions, and how they come",
+            Nav::About => "This version, where it comes from and what it sends",
         }
     }
 }

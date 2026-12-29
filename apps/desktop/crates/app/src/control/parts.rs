@@ -26,6 +26,8 @@ pub enum Nav {
     Update,
     /// Everything that was changed, and the way back.
     Changed,
+    /// What it is, and what goes over the network.
+    About,
 }
 
 /// What a button does.

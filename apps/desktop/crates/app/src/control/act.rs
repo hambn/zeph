@@ -203,13 +203,14 @@ impl ControlApp {
             return self.tell("One thing at a time");
         }
         self.news = News::Busy("Asking…");
-        self.later("Asking…", || {
-            let n = match update::look() {
+        let nightly = update::nightly(&self.set);
+        self.later("Asking…", move || {
+            let n = match update::look(nightly) {
                 Ok(Some(r)) => News::Newer(r),
                 Ok(None) => News::Same,
                 Err(e) => News::Failed(e),
             };
-            Box::new(move |a: &mut ControlApp| a.news = n)
+            Box::new(move |a: &mut ControlApp| a.news = if update::nightly(&a.set) == nightly { n } else { News::Unasked })
         });
     }
 

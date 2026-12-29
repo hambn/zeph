@@ -69,7 +69,8 @@ fn settings(a: &App, q: &str) -> Vec<(f32, Row)> {
         ("", "Zeph settings", "settings preferences options configure customize", "Features, shortcuts, sources and the look"),
         ("look", "Zeph theme", "theme look appearance accent dark glass transparency animations", "Glass, accent colour and movement"),
         ("extensions", "Zeph extensions", "extensions plugins addons", "Add, write and remove them"),
-        ("update", "Update Zeph", "update upgrade version", "This version, and newer ones"),
+        ("update", "Update Zeph", "update upgrade version", "Newer versions, and how they come"),
+        ("about", "About Zeph", "about version license", "This version, and what it sends"),
     ];
     let own = a.world.apps.iter().any(|p| p.id.starts_with("zeph-settings"));
     PAGES

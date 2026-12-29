@@ -1,7 +1,7 @@
 //! Reading and writing what was chosen.
 
-use super::{ControlApp, FIND};
-use crate::{desk, item, prefs};
+use super::{ControlApp, FIND, News};
+use crate::{desk, item, prefs, update};
 use crate::rivals::{self, Desk};
 use crate::run;
 use engine::settings::Settings;
@@ -19,12 +19,20 @@ impl ControlApp {
         self.guides.clear();
         // Someone may have edited the file meanwhile.
         self.set = Settings::load();
+        let nightly = update::nightly(&self.set);
         for (key, value) in v {
             let normal = |v: &str| prefs::pref(key).is_some_and(|p| prefs::is_normal(p, v));
             self.set.set(key, value.as_deref().filter(|v| !normal(v)));
         }
         if let Err(e) = self.set.save() {
             self.tell(format!("The settings could not be kept: {e}"));
+        }
+        if update::nightly(&self.set) != nightly {
+            // What was found belongs to the other kind.
+            if !matches!(self.news, News::Busy(_) | News::Done) {
+                self.news = News::Unasked;
+            }
+            update::soon();
         }
         run::tell("reload");
         self.apply();
@@ -84,7 +92,7 @@ impl ControlApp {
 
     /// The settings, and every key that was given to a mode.
     pub(super) fn reset_all(&mut self) {
-        let keys: Vec<String> = self.pages.iter().flat_map(|p| p.keys()).chain(self.good.iter().map(|e| prefs::extension(&e.0.id))).collect();
+        let keys: Vec<String> = self.pages.iter().flat_map(|p| p.keys()).chain(self.good.iter().map(|e| prefs::extension(&e.0.id))).chain([update::AUTO, update::CHANNEL].map(String::from)).collect();
         self.put_all(&keys.into_iter().map(|k| (k, None)).collect::<Vec<_>>());
         if desk::pretending() || !self.keys.known || !self.facts.installed || self.keys.desk == Desk::Other {
             return self.tell("Everything is as it came");

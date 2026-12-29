@@ -58,7 +58,7 @@ pub fn main(args: &[String]) {
                 std::process::exit(1);
             }
         }
-        "version" | "--version" | "-V" => println!("zeph {}", env!("CARGO_PKG_VERSION")),
+        "version" | "--version" | "-V" => println!("zeph {}", crate::update::VERSION),
         _ => {
             print!("{HELP}\nModes: {}\n", MODES.iter().map(|m| m.id()).collect::<Vec<_>>().join(", "));
             std::process::exit(if matches!(first, "help" | "--help" | "-h") { 0 } else { 2 });

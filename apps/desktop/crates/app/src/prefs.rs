@@ -124,6 +124,8 @@ static GENERAL: &[Pref] = prefs! {
     "text.size" "Text size" "Of the letters alone; “Size” on the page before this one makes everything larger" Choice(&["Small", "Normal", "Large", "Largest"]), "Normal";
     "text.heavy" "Heavier letters" "Easier to read on a busy desktop" Switch, "no";
     "text.signs" "Coloured signs" "The small signs of features and settings; turned off they are all in one grey" Switch, "yes";
+
+    "update.channel" "Versions" "Nightly ones come much more often, with the newest changes. They are less tested and can have bugs" Choice(&["Stable", "Nightly"]), "Stable";
 };
 
 /// Every setting: the general ones, then each tool's.
@@ -242,7 +244,9 @@ mod tests {
     #[test]
     fn every_setting_has_a_page() {
         let shown: usize = pages().iter().map(|p| p.prefs.len()).sum();
-        assert_eq!(shown, all().count());
+        // The one for which versions come has its row with the updates.
+        assert_eq!(shown + 1, all().count());
+        assert!(pref(crate::update::CHANNEL).is_some());
         for p in all() {
             if let Choice(c) = p.kind {
                 assert!(c.contains(&p.normal), "{}", p.key);
