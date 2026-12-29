@@ -12,6 +12,8 @@ permissions:
 
 defaults:
   run:
+    # Named, so that a failure inside a pipe counts.
+    shell: bash
     working-directory: apps/desktop
 
 env:
@@ -64,7 +66,7 @@ jobs:
       - name: Make the tests, to run on Windows
         run: |
           mkdir -p dist/tests
-          cargo test --workspace --locked --no-run --target x86_64-pc-windows-gnullvm --message-format json |
+          cargo test --workspace --tests --locked --no-run --target x86_64-pc-windows-gnullvm --message-format json |
             jq -r 'select(.profile.test and .executable) | .executable' | xargs cp -t dist/tests
           ls dist/tests
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

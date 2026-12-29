@@ -11,6 +11,11 @@ permissions:
 
 concurrency: release
 
+defaults:
+  run:
+    # Named, so that a failure inside a pipe counts.
+    shell: bash
+
 jobs:
   version:
     runs-on: ubuntu-24.04
