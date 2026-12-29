@@ -4,6 +4,7 @@ use super::api::*;
 use super::desk;
 use host::{Event, Window, WindowAction};
 use std::ffi::c_void;
+use std::sync::atomic::{AtomicBool, Ordering};
 use sys::call;
 use sys::windows::{Com, Guid, Handle, Owned, text, text_at};
 
@@ -35,14 +36,39 @@ unsafe extern "system" {
 
 /// Hear of windows that come, go and change, while someone looks.
 pub fn follow(on: bool) {
-    unsafe { if on { RegisterShellHookWindow(desk::hidden()) } else { DeregisterShellHookWindow(desk::hidden()) } };
+    let h = desk::hidden();
+    unsafe {
+        if on {
+            RegisterShellHookWindow(h);
+        } else {
+            DeregisterShellHookWindow(h);
+            KillTimer(h, SETTLES);
+            WAITS.store(false, Ordering::Relaxed);
+        }
+    }
 }
 
+/// Waits a little for more of the same, as a timer of the hidden window.
+const SETTLES: usize = 2;
+static WAITS: AtomicBool = AtomicBool::new(false);
+
 pub fn changed(code: usize) {
-    // One came, went, came to the front or changed its title.
-    if matches!(code & 0x7fff, 1 | 2 | 4 | 6) {
-        desk::tell(Event::WindowsChanged);
-    }
+    // One came, went, or came to the front. Titles change all the time, in
+    // some programs many times a second, and each time all are looked at.
+    let after = match code & 0x7fff {
+        1 | 2 | 4 => 50,
+        6 if !WAITS.load(Ordering::Relaxed) => 500,
+        _ => return,
+    };
+    WAITS.store(true, Ordering::Relaxed);
+    unsafe { SetTimer(desk::hidden(), SETTLES, after, 0) };
+}
+
+/// Nothing more came for a while.
+pub fn settled() {
+    unsafe { KillTimer(desk::hidden(), SETTLES) };
+    WAITS.store(false, Ordering::Relaxed);
+    desk::tell(Event::WindowsChanged);
 }
 
 /// All of them, the one last used first.

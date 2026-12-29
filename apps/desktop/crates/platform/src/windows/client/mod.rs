@@ -158,6 +158,8 @@ impl Host for Client {
         if self.visible() {
             return;
         }
+        // Whatever ended the last time does not end this one.
+        desk().out.retain(|e| !matches!(e, Event::Dismissed));
         let (title, sizing, blur) = (self.window.map(|w| w.0), self.sizing.as_ref().map_or((0, 0), |s| s.min), !self.no_blur);
         let up = ask(|| match title {
             Some(t) => frame::open(t, (w, h), sizing, blur),
@@ -254,6 +256,11 @@ impl Host for Client {
 
     fn window(&mut self, id: &str, action: WindowAction) {
         windows::act(id, action);
+    }
+
+    fn regain(&mut self) -> bool {
+        let lost = self.handle().filter(|h| !matches!(unsafe { GetForegroundWindow() }, 0) && unsafe { GetForegroundWindow() } != *h);
+        lost.inspect(|h| ask(|| panel::to_front(*h))).is_some()
     }
 
     /// A program started from the one in front may come to the front itself.

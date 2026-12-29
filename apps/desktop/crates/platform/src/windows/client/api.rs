@@ -120,6 +120,10 @@ unsafe extern "system" {
     pub fn SendMessageW(h: Handle, what: u32, w: usize, l: isize) -> isize;
     pub fn SendMessageTimeoutW(h: Handle, what: u32, w: usize, l: isize, flags: u32, wait: u32, out: *mut usize) -> isize;
     pub fn UpdateLayeredWindow(h: Handle, screen: Handle, to: *const Point, size: *const Point, from: Handle, at: *const Point, key: u32, blend: *const u32, flags: u32) -> i32;
+    pub fn SetTimer(h: Handle, id: usize, after: u32, f: usize) -> usize;
+    pub fn KillTimer(h: Handle, id: usize) -> i32;
+    pub fn AttachThreadInput(one: u32, other: u32, on: i32) -> i32;
+    pub fn IsHungAppWindow(h: Handle) -> i32;
     pub fn GetDC(h: Handle) -> Handle;
     pub fn ReleaseDC(h: Handle, dc: Handle) -> i32;
     pub fn ValidateRect(h: Handle, r: *const Rect) -> i32;
@@ -218,6 +222,8 @@ unsafe extern "system" {
     pub fn GetCurrentThreadId() -> u32;
     pub fn CreateEventW(security: *const c_void, manual: i32, set: i32, name: *const u16) -> Handle;
     pub fn SetEvent(h: Handle) -> i32;
+    fn GetCurrentThread() -> Handle;
+    fn SetThreadPriority(thread: Handle, priority: i32) -> i32;
     pub fn OpenProcess(access: u32, inherit: i32, pid: u32) -> Handle;
     pub fn CreateWaitableTimerExW(security: *const c_void, name: *const u16, flags: u32, access: u32) -> Handle;
     pub fn SetWaitableTimer(h: Handle, due: *const i64, period: i32, done: usize, arg: usize, resume: i32) -> i32;
@@ -229,4 +235,10 @@ unsafe extern "system" {
 /// This program, as the place its own icon and window classes belong to.
 pub fn program() -> Handle {
     unsafe { GetModuleHandleW(std::ptr::null()) }
+}
+
+/// Have the calling thread run before all others: it does little, and someone
+/// waits for it.
+pub fn urgent() {
+    unsafe { SetThreadPriority(GetCurrentThread(), 15) };
 }

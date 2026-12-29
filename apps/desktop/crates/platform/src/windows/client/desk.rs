@@ -3,7 +3,7 @@
 //! never wait for a picture, and a window that is being pulled is still drawn.
 
 use super::api::*;
-use super::{clipboard, door, frame, input, keys, panel, windows};
+use super::{clipboard, door, frame, glass, input, keys, panel, windows};
 use host::{Cursor, Event, Mods, Shape};
 use std::ptr::{null, null_mut};
 use std::sync::atomic::{AtomicIsize, AtomicU32, Ordering};
@@ -18,6 +18,12 @@ pub struct Desk {
     pub face: Option<Face>,
     pub cursor: Cursor,
     pub mods: Mods,
+    /// What was held already as the keyboard came, and still is: the rest of
+    /// the shortcut that opened this, or a key whose end nobody was told of.
+    /// Whoever types then means to write.
+    pub old: Mods,
+    /// Whether a key was pressed since then, and not only one held on.
+    pub began: bool,
     /// The key that text is about to come from.
     pub letter: char,
     /// The first half of a character that takes two.
@@ -46,7 +52,7 @@ pub struct Face {
     pub maximized: bool,
 }
 
-static DESK: Mutex<Desk> = Mutex::new(Desk { out: Vec::new(), face: None, cursor: Cursor::Arrow, mods: Mods { ctrl: false, shift: false, alt: false, logo: false }, letter: '\0', half: 0, no_pictures: false });
+static DESK: Mutex<Desk> = Mutex::new(Desk { out: Vec::new(), face: None, cursor: Cursor::Arrow, mods: Mods { ctrl: false, shift: false, alt: false, logo: false }, old: Mods { ctrl: false, shift: false, alt: false, logo: false }, began: false, letter: '\0', half: 0, no_pictures: false });
 /// The window that is never seen, for what belongs to no other.
 static HIDDEN: AtomicIsize = AtomicIsize::new(0);
 /// Set when there is something new for the program.
@@ -164,8 +170,12 @@ fn answer(h: Handle, what: u32, w: usize, l: isize) -> Option<isize> {
         if what == SHELL.load(Ordering::Acquire) {
             windows::changed(w);
         }
-        if what == 0x312 {
-            keys::pressed(w);
+        match what {
+            0x312 => keys::pressed(w),
+            0x113 => windows::settled(),
+            // Whatever drew the glass began anew, and knows nothing of it.
+            0x31e => glass::forget(),
+            _ => {}
         }
         return clipboard::message(what);
     }
@@ -174,6 +184,10 @@ fn answer(h: Handle, what: u32, w: usize, l: isize) -> Option<isize> {
         let f = d.face.as_ref().filter(|f| f.h == h)?;
         f.window
     };
+    if what == 0x113 && w == panel::AGAIN {
+        panel::again(h);
+        return Some(0);
+    }
     let special = if window { frame::message(h, what, w, l) } else { panel::message(h, what, w, l) };
     special.or_else(|| input::message(h, what, w, l, window))
 }

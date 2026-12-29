@@ -169,6 +169,11 @@ pub trait Host {
     fn copy(&mut self, c: &Clip);
     fn windows(&self) -> Vec<Window>;
     fn window(&mut self, id: &str, action: WindowAction);
+    /// Take the keyboard back if another window has it, though this one shows.
+    /// Says whether that was so.
+    fn regain(&mut self) -> bool {
+        false
+    }
     /// Permission for a program we start to take the focus.
     fn focus_token(&mut self) -> Option<String>;
     /// Wait up to `timeout` milliseconds, then hand over what happened.

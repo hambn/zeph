@@ -2,6 +2,7 @@
 
 use super::api::*;
 use super::desk::{self, Face, desk};
+use super::keys;
 use host::{Button, Cursor, Event, Key, Mods};
 use sys::windows::Handle;
 
@@ -15,8 +16,14 @@ pub fn mods() -> Mods {
 
 /// Say so when what is held changed.
 fn follow_mods() -> Mods {
-    let now = mods();
-    if std::mem::replace(&mut desk().mods, now) != now {
+    let (real, still) = (mods(), keys::held_now());
+    let mut d = desk();
+    let old = Mods { ctrl: d.old.ctrl && (real.ctrl || still.ctrl), alt: d.old.alt && (real.alt || still.alt), logo: d.old.logo && (real.logo || still.logo), shift: false };
+    let now = Mods { ctrl: real.ctrl && !old.ctrl, alt: real.alt && !old.alt, logo: real.logo && !old.logo, shift: real.shift };
+    d.old = old;
+    let before = std::mem::replace(&mut d.mods, now);
+    drop(d);
+    if before != now {
         desk::tell(Event::Mods(now));
     }
     now
@@ -76,11 +83,41 @@ fn writes(key: u32, scan: u32, without: &[usize]) -> Option<char> {
     char::decode_utf16(out[..n as usize].iter().copied()).next()?.ok().filter(|c| !c.is_control())
 }
 
+/// The keyboard came.
+fn began() {
+    let (real, still) = (mods(), keys::held_now());
+    let mut d = desk();
+    d.old = Mods { ctrl: real.ctrl || still.ctrl, alt: real.alt || still.alt, logo: real.logo || still.logo, shift: false };
+    d.began = false;
+    drop(d);
+    follow_mods();
+}
+
+/// The keys that make a shortcut of another, left, right and either.
+const BESIDE: [usize; 8] = [0x11, 0xa2, 0xa3, 0x12, 0xa4, 0xa5, 0x5b, 0x5c];
+
 fn pressed(h: Handle, what: u32, w: usize, l: isize, window: bool) -> Option<isize> {
     let (key, scan) = (w as u32, (l >> 16) as u32 & 0xff);
+    let (anew, beside) = (l >> 30 & 1 == 0, matches!(key, 0x10..=0x12 | 0x5b | 0x5c | 0xa0..=0xa5));
+    {
+        let mut d = desk();
+        if anew && let Some(p) = keys::part(&mut d.old, key) {
+            *p = false;
+        }
+        d.began |= anew && !beside;
+        // The shortcut that opened this is held on.
+        if !d.began && !beside {
+            return Some(0);
+        }
+    }
     let held = follow_mods();
-    // A way of writing that needs several keys has this one.
-    if key == 0xe5 || matches!(key, 0x10..=0x12 | 0x5b | 0x5c | 0xa0..=0xa5) {
+    // A way of writing that needs several keys has this one, and looks at it
+    // as it is translated.
+    if key == 0xe5 {
+        unsafe { TranslateMessage(&Message { window: h, what, w, l, ..Message::default() }) };
+        return Some(0);
+    }
+    if matches!(key, 0x10..=0x12 | 0x5b | 0x5c | 0xa0..=0xa5) {
         return (what == 0x104).then_some(0);
     }
     if held.alt && key == 0x73 {
@@ -97,13 +134,20 @@ fn pressed(h: Handle, what: u32, w: usize, l: isize, window: bool) -> Option<isi
     let letter = letter(key);
     // Ctrl and Alt together are how some layouts write, as with AltGr.
     let writing = !held.logo && if held.ctrl && held.alt { writes(key, scan, &[]).is_some() } else { !held.ctrl && !held.alt };
+    let old = desk().old;
+    if writing && (old.ctrl || old.alt || old.logo) {
+        if let Some(c) = writes(key, scan, &BESIDE) {
+            desk::tell(Event::Key { key: Key::Char(c), letter, mods: held });
+        }
+        return Some(0);
+    }
     if writing {
         desk().letter = letter;
         let m = Message { window: h, what, w, l, ..Message::default() };
         unsafe { TranslateMessage(&m) };
         return Some(0);
     }
-    let c = writes(key, scan, &[0x11, 0xa2, 0xa3, 0x12, 0xa4, 0xa5, 0x5b, 0x5c]).or(Some(letter).filter(|c| *c != '\0'));
+    let c = writes(key, scan, &BESIDE).or(Some(letter).filter(|c| *c != '\0'));
     if let Some(c) = c {
         desk::tell(Event::Key { key: Key::Char(c), letter, mods: held });
     }
@@ -218,9 +262,8 @@ pub fn message(h: Handle, what: u32, w: usize, l: isize, window: bool) -> Option
             written(w as u16);
             Some(0)
         }
-        // The keyboard came: what is held then was pressed elsewhere.
         0x007 => {
-            follow_mods();
+            began();
             None
         }
         0x200 => {

@@ -110,7 +110,8 @@ impl Launcher {
             "reload" => self.app.reload(),
             "keys" => here::hold_keys(&self.door),
             "forget" => self.app.forget(mode),
-            "toggle" if self.host.visible() => self.app.want_hide = true,
+            // One that nobody can type into is not what they want to be rid of.
+            "toggle" if self.host.visible() => self.app.want_hide = !self.host.regain(),
             _ => {
                 let mode = if mode == "graph" { Mode::Graph } else { named(mode).unwrap_or(Mode::Home) };
                 if self.host.visible() {

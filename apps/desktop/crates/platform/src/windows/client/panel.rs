@@ -6,6 +6,8 @@ use super::desk::{self, Face, GLASS_CLASS, PANEL_CLASS, desk};
 use super::glass;
 use host::{Event, Place, Shape};
 use std::cell::Cell;
+use std::ptr::null_mut;
+use std::time::{Duration, Instant};
 use sys::windows::Handle;
 
 const POPUP: u32 = 0x8000_0000;
@@ -45,6 +47,7 @@ pub fn open((w, h): (u32, u32), full: Shape, place: Place) -> bool {
     }
     plain(h);
     desk().face = Some(Face { h, glass: below, window: false, scale, at, size, shapes: Vec::new(), inside: false, min: (0, 0), maximize: Shape::default(), maximized: false });
+    OPENED.set(Some(Instant::now()));
     unsafe {
         ShowWindow(h, 5);
         to_front(h);
@@ -115,15 +118,54 @@ pub fn of_monitor(m: Handle) -> (Rect, f32) {
     (about.work, x as f32 / 96.0)
 }
 
-/// Take the keyboard. Windows only lets the program do so that was used last,
-/// so this one is used a little: a movement of the mouse by nothing.
+/// Asks for the keyboard again, by a timer of the window.
+pub const AGAIN: usize = 1;
+/// How long whoever had the keyboard before may still take it back: a menu
+/// that closes by itself hands it to the window it was over.
+const SETTLES: Duration = Duration::from_millis(250);
+
+thread_local! {
+    /// How often to ask still.
+    static TRIES: Cell<u32> = const { Cell::new(0) };
+    static OPENED: Cell<Option<Instant>> = const { Cell::new(None) };
+}
+
+/// Take the keyboard, and don't give up at once: Windows may say no for a
+/// moment, and without it nothing that is typed would arrive.
 pub fn to_front(h: Handle) {
+    TRIES.set(25);
+    if !take(h, false) {
+        unsafe { SetTimer(h, AGAIN, 20, 0) };
+    }
+}
+
+pub fn again(h: Handle) {
+    let left = TRIES.get();
+    TRIES.set(left.saturating_sub(1));
+    if left == 0 || take(h, left < 23) {
+        unsafe { KillTimer(h, AGAIN) };
+    }
+}
+
+/// Windows only lets the program have the keyboard that was used last, so this
+/// one is used a little: a movement of the mouse by nothing. If that is not
+/// enough, it asks as if it were a part of the program that has it.
+fn take(h: Handle, as_other: bool) -> bool {
     unsafe {
         if SetForegroundWindow(h) == 0 || GetForegroundWindow() != h {
             SendInput(1, &Input::default(), size_of::<Input>() as i32);
             SetForegroundWindow(h);
         }
+        let front = GetForegroundWindow();
+        if as_other && front != h && front != 0 && IsHungAppWindow(front) == 0 {
+            let (me, other) = (GetCurrentThreadId(), GetWindowThreadProcessId(front, null_mut()));
+            if AttachThreadInput(me, other, 1) != 0 {
+                SetForegroundWindow(h);
+                AttachThreadInput(me, other, 0);
+            }
+        }
         SetFocus(h);
+        GetForegroundWindow() == h
     }
 }
 
@@ -132,7 +174,11 @@ pub fn message(h: Handle, what: u32, w: usize, l: isize) -> Option<isize> {
     match what {
         // Another window got the keyboard.
         0x0006 if w & 0xffff == 0 => {
-            desk::tell(Event::Dismissed);
+            if OPENED.get().is_some_and(|t| t.elapsed() < SETTLES) {
+                unsafe { SetTimer(h, AGAIN, 20, 0) };
+            } else {
+                desk::tell(Event::Dismissed);
+            }
             Some(0)
         }
         // A click on its shadow is one beside it.

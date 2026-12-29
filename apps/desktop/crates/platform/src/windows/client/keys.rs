@@ -39,6 +39,9 @@ static LOOKS: Mutex<Option<u32>> = Mutex::new(None);
 /// The window that every key goes to while one is recorded, and what is held.
 static RECORDS: Mutex<Option<(Handle, Mods)>> = Mutex::new(None);
 
+/// After how many milliseconds of use to begin looking at the keys anew.
+const RENEW: u32 = 20_000;
+
 /// How our own key presses are told from those of people.
 const OURS: usize = 0x5a45_5048;
 /// A key that no keyboard has.
@@ -124,11 +127,24 @@ fn look(on: bool) {
             let (tx, rx) = mpsc::channel();
             // Windows waits for this one at every key, so it does nothing else.
             let run = move || unsafe {
-                SetThreadPriority(-2, 15);
-                let h = SetWindowsHookExW(13, each, program(), 0);
+                urgent();
+                let mut h = SetWindowsHookExW(13, each, program(), 0);
                 let _ = tx.send((h != 0).then(|| GetCurrentThreadId()));
                 let mut m = Message::default();
-                while h != 0 && GetMessageW(&mut m, 0, 0, 0) > 0 {}
+                // Windows drops one that was once too slow, as after a sleep,
+                // and tells nobody. So it is put there anew from time to time.
+                SetTimer(0, 0, RENEW, 0);
+                let mut last = last_input();
+                while h != 0 && GetMessageW(&mut m, 0, 0, 0) > 0 {
+                    if m.what == 0x113 && last != last_input() {
+                        last = last_input();
+                        let new = SetWindowsHookExW(13, each, program(), 0);
+                        if new != 0 {
+                            UnhookWindowsHookEx(h);
+                            h = new;
+                        }
+                    }
+                }
                 UnhookWindowsHookEx(h);
             };
             if std::thread::Builder::new().name("keys".into()).stack_size(128 * 1024).spawn(run).is_ok() {
@@ -144,6 +160,13 @@ fn look(on: bool) {
     }
 }
 
+/// When something was last pressed or moved, by the clock of Windows.
+fn last_input() -> u32 {
+    let mut about = [8u32, 0];
+    unsafe { GetLastInputInfo(&mut about) };
+    about[1]
+}
+
 unsafe extern "system" fn each(n: i32, w: usize, l: isize) -> isize {
     if n == 0 {
         let k = unsafe { &*(l as *const Pressed) };
@@ -155,7 +178,8 @@ unsafe extern "system" fn each(n: i32, w: usize, l: isize) -> isize {
     unsafe { CallNextHookEx(0, n, w, l) }
 }
 
-fn part(m: &mut Mods, key: u32) -> Option<&mut bool> {
+/// The place of a key among those that are held with others.
+pub(super) fn part(m: &mut Mods, key: u32) -> Option<&mut bool> {
     Some(match key {
         0x10 | 0xa0 | 0xa1 => &mut m.shift,
         0x11 | 0xa2 | 0xa3 => &mut m.ctrl,
@@ -169,7 +193,8 @@ fn is_down(key: i32) -> bool {
     unsafe { GetAsyncKeyState(key) < 0 }
 }
 
-fn held_now() -> Mods {
+/// What is held at this very moment, whoever has the keyboard.
+pub(super) fn held_now() -> Mods {
     Mods { ctrl: is_down(0x11), shift: is_down(0x10), alt: is_down(0x12), logo: is_down(0x5b) || is_down(0x5c) }
 }
 
@@ -238,14 +263,16 @@ fn set_off(key: u32, down: bool) -> bool {
         return i.map(|i| chord.kept.swap_remove(i)).is_some();
     }
     chord.clean = false;
+    // It is held on, whatever was let go beside it.
+    if chord.kept.contains(&key) {
+        return true;
+    }
     let with = held_now();
     let Some((_, says)) = says(code(key, with)) else { return false };
-    if !chord.kept.contains(&key) {
-        chord.kept.push(key);
-        door::say(held.door, says);
-        if with.logo || with.alt {
-            press(&[(NO_KEY, 0), (NO_KEY, 2)]);
-        }
+    chord.kept.push(key);
+    door::say(held.door, says);
+    if with.logo || with.alt {
+        press(&[(NO_KEY, 0), (NO_KEY, 2)]);
     }
     true
 }
@@ -269,17 +296,13 @@ struct Pressed {
 
 #[link(name = "user32", kind = "raw-dylib")]
 unsafe extern "system" {
+    fn GetLastInputInfo(out: *mut [u32; 2]) -> i32;
     fn RegisterHotKey(h: Handle, id: i32, with: u32, key: u32) -> i32;
     fn UnregisterHotKey(h: Handle, id: i32) -> i32;
     fn SetWindowsHookExW(kind: i32, f: Hook, program: Handle, thread: u32) -> Handle;
     fn UnhookWindowsHookEx(h: Handle) -> i32;
     fn CallNextHookEx(h: Handle, n: i32, w: usize, l: isize) -> isize;
     fn PostThreadMessageW(thread: u32, what: u32, w: usize, l: isize) -> i32;
-}
-
-#[link(name = "kernel32", kind = "raw-dylib")]
-unsafe extern "system" {
-    fn SetThreadPriority(thread: Handle, priority: i32) -> i32;
 }
 
 #[cfg(test)]

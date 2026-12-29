@@ -54,7 +54,7 @@ struct Glass {
     all: Com,
     brush: Com,
     pieces: Vec<Piece>,
-    _keep: [Com; 3],
+    _keep: [Com; 2],
 }
 
 struct Piece {
@@ -66,6 +66,9 @@ struct Piece {
 thread_local! {
     // It is quicker to keep it for the next time, and it takes next to nothing.
     static GLASS: RefCell<Option<Glass>> = const { RefCell::new(None) };
+    // The compositor hands its work to a queue of this thread, which can only
+    // ever have one.
+    static QUEUE: RefCell<Option<Com>> = const { RefCell::new(None) };
 }
 
 impl Glass {
@@ -74,9 +77,12 @@ impl Glass {
         if unsafe { DwmSetWindowAttribute(window, 17, &on, 4) } < 0 {
             return None;
         }
-        // The compositor hands its work to a queue of this thread.
-        let options = QueueOptions { size: size_of::<QueueOptions>() as u32, thread: 2, apartment: 0 };
-        let queue = Com::out(|p| unsafe { CreateDispatcherQueueController(options, p) })?;
+        QUEUE.with_borrow_mut(|q| {
+            let options = QueueOptions { size: size_of::<QueueOptions>() as u32, thread: 2, apartment: 0 };
+            *q = q.take().or_else(|| Com::out(|p| unsafe { CreateDispatcherQueueController(options, p) }));
+            q.is_some()
+        })
+        .then_some(())?;
         let any = Com::activate("Windows.UI.Composition.Compositor")?;
         let compositor = any.query(&COMPOSITOR)?;
         let (interop, third) = (any.query(&FOR_DESKTOP)?, any.query(&COMPOSITOR_3)?);
@@ -86,7 +92,7 @@ impl Glass {
         let all = Com::out(|p| call!(holds, 6, p => *mut *mut c_void))?;
         let brush = Com::out(|p| call!(third, 6, p => *mut *mut c_void))?.query(&BRUSH)?;
         call!(target.query(&TARGET)?, 7, root.query(&VISUAL)?.raw() => *mut c_void);
-        Some(Glass { window, compositor, all, brush, pieces: Vec::new(), _keep: [queue, target, root] })
+        Some(Glass { window, compositor, all, brush, pieces: Vec::new(), _keep: [target, root] })
     }
 
     fn piece(&self) -> Option<Piece> {
@@ -139,6 +145,11 @@ pub fn place(window: Handle, shapes: &[Shape], scale: f32) {
             g.place(shapes, scale);
         }
     });
+}
+
+/// Make it anew the next time.
+pub fn forget() {
+    GLASS.with_borrow_mut(Option::take);
 }
 
 /// Whether Windows blurs now. Where it doesn't, glass would be black.

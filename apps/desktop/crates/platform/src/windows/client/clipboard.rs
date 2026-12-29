@@ -143,14 +143,23 @@ fn look() {
         return;
     }
     let pictures = !desk().no_pictures;
-    let _ = std::thread::Builder::new().stack_size(512 * 1024).spawn(move || {
-        while AGAIN.swap(false, Ordering::AcqRel) {
-            if let Some(c) = read(pictures) {
-                desk::tell(Event::Copied(c));
+    let looks = std::thread::Builder::new().stack_size(512 * 1024).spawn(move || {
+        loop {
+            while AGAIN.swap(false, Ordering::AcqRel) {
+                if let Some(c) = read(pictures) {
+                    desk::tell(Event::Copied(c));
+                }
+            }
+            LOOKS.store(false, Ordering::Release);
+            // One that came just now found this still looking.
+            if !AGAIN.load(Ordering::Acquire) || LOOKS.swap(true, Ordering::AcqRel) {
+                return;
             }
         }
-        LOOKS.store(false, Ordering::Release);
     });
+    if looks.is_err() {
+        LOOKS.store(false, Ordering::Release);
+    }
 }
 
 fn read(pictures: bool) -> Option<Clip> {
