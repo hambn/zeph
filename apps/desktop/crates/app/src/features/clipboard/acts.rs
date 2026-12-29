@@ -2,13 +2,32 @@
 
 use crate::item::Act;
 use crate::launcher::App;
-use crate::launcher::act::run;
+use crate::launcher::act;
 use engine::clips::Kind;
 use host::{Clip, Host};
 use std::sync::Arc;
 
+/// What only the clipboard does, by the id of what was copied.
+#[derive(Clone, Debug)]
+pub enum ClipAct {
+    Copy(u64),
+    Delete(u64),
+    Pin(u64),
+    /// Delete all but the pinned.
+    Clear,
+}
+
+pub fn run(a: &mut App, act: ClipAct, host: &mut dyn Host) {
+    match act {
+        ClipAct::Copy(id) => copy(a, host, id),
+        ClipAct::Delete(id) => delete(a, id),
+        ClipAct::Pin(id) => pin(a, id),
+        ClipAct::Clear => clear(a),
+    }
+}
+
 /// Copy something again, as what it was.
-pub fn copy(a: &mut App, host: &mut dyn Host, id: u64) {
+fn copy(a: &mut App, host: &mut dyn Host, id: u64) {
     let Some(c) = a.features.clipboard.clips.get(id).cloned() else { return };
     let clip = match c.kind {
         Kind::Files => Clip::Files(c.text.lines().map(String::from).collect()),
@@ -21,11 +40,11 @@ pub fn copy(a: &mut App, host: &mut dyn Host, id: u64) {
         },
         _ => Clip::Text(a.features.clipboard.clips.full(&c)),
     };
-    run(a, Act::Copy(clip), host);
+    act::run(a, Act::Copy(clip), host);
 }
 
 /// Forget one.
-pub fn delete(a: &mut App, id: u64) {
+fn delete(a: &mut App, id: u64) {
     a.features.clipboard.clips.remove(id);
     a.features.clipboard.clips.save();
     let at = a.sel;
@@ -34,7 +53,7 @@ pub fn delete(a: &mut App, id: u64) {
 }
 
 /// Keep it at the top, or no longer.
-pub fn pin(a: &mut App, id: u64) {
+fn pin(a: &mut App, id: u64) {
     let on = a.features.clipboard.clips.pin(id);
     a.features.clipboard.clips.save();
     a.rebuild(true);
@@ -42,7 +61,7 @@ pub fn pin(a: &mut App, id: u64) {
 }
 
 /// All but the pinned.
-pub fn clear(a: &mut App) {
+fn clear(a: &mut App) {
     a.features.clipboard.clips.clear();
     a.features.clipboard.clips.save();
     a.rebuild(false);

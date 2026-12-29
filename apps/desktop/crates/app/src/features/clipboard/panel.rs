@@ -1,3 +1,4 @@
+use super::acts::ClipAct;
 use crate::item::{Act, Art, Details, Mode, action};
 use crate::launcher::App;
 use crate::ui::glyphs::Glyph;
@@ -54,13 +55,13 @@ pub fn details(a: &mut App, id: u64, d: &mut Details) {
         }
     }
     d.facts.push(("Copied".into(), time::ago(c.time, &a.zone)));
-    d.acts.insert(0, action(Glyph::Copy, copy, "Enter", Act::CopyClip(id)));
+    d.acts.insert(0, action(Glyph::Copy, copy, "Enter", Act::Clip(ClipAct::Copy(id))));
     if matches!(c.kind, Kind::Text | Kind::Link) && a.has(Mode::Library) {
         let t = a.features.clipboard.clips.full(&c);
         d.acts.push(action(Glyph::Star, "Keep in Library", "Ctrl+Shift+L", Act::Name(t)));
     }
     let pin = if c.pinned { "Unpin" } else { "Pin to the top" };
-    d.acts.push(action(Glyph::Pin, pin, "Ctrl+Shift+P", Act::ClipPin(id)));
-    d.acts.push(action(Glyph::Trash, "Delete", "Ctrl+Delete", Act::ClipDrop(id)));
-    d.acts.push(action(Glyph::Trash, "Delete all but the pinned", "Ctrl+Shift+Delete", Act::Confirm { ask: "Delete everything copied, except what is pinned?".into(), yes: "Delete", act: Box::new(Act::ClipClear) }));
+    d.acts.push(action(Glyph::Pin, pin, "Ctrl+Shift+P", Act::Clip(ClipAct::Pin(id))));
+    d.acts.push(action(Glyph::Trash, "Delete", "Ctrl+Delete", Act::Clip(ClipAct::Delete(id))));
+    d.acts.push(action(Glyph::Trash, "Delete all but the pinned", "Ctrl+Shift+Delete", Act::Confirm { ask: "Delete everything copied, except what is pinned?".into(), yes: "Delete", act: Box::new(Act::Clip(ClipAct::Clear)) }));
 }

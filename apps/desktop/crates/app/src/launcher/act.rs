@@ -94,10 +94,7 @@ pub fn run(a: &mut App, act: Act, host: &mut dyn Host) {
         Act::SwapWords => translate::acts::swap(a),
         Act::Speak(l, t) => ask(a, move || desk::system().speak(l, &t)),
         Act::Session(s) => session::acts::power(a, s),
-        Act::CopyClip(id) => clipboard::acts::copy(a, host, id),
-        Act::ClipDrop(id) => clipboard::acts::delete(a, id),
-        Act::ClipPin(id) => clipboard::acts::pin(a, id),
-        Act::ClipClear => clipboard::acts::clear(a),
+        Act::Clip(c) => clipboard::acts::run(a, c, host),
         Act::Filter(f) => a.filter(f),
         Act::NoFilters => {
             a.filters.clear();

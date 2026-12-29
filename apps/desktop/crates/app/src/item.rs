@@ -1,5 +1,6 @@
 //! What a list shows, and what can be done with it.
 
+use crate::features::clipboard::acts::ClipAct;
 use crate::launcher::filters::Filter;
 use crate::ui::doc::Block;
 use crate::ui::glyphs::Glyph;
@@ -172,10 +173,7 @@ pub enum Act {
     Forget(String),
     /// Add a name to a list in the settings, or take it out.
     Listed(&'static str, String, bool),
-    CopyClip(u64),
-    ClipDrop(u64),
-    ClipPin(u64),
-    ClipClear,
+    Clip(ClipAct),
     Media(String, &'static str),
     /// How loud a stream of the sound server is, and what to do about it.
     Sound(u32, f64, &'static str),
