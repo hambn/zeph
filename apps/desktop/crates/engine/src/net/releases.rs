@@ -8,7 +8,7 @@ use std::path::PathBuf;
 /// Another place can be named while building, to try updates without publishing.
 const PLACE: &str = match option_env!("ZEPH_RELEASES") {
     Some(place) => place,
-    None => "https://api.github.com/repos/hambn/zeph/releases",
+    None => "https://api.github.com/repos/hambn/zeph",
 };
 
 /// More than any version should ever be.
@@ -17,6 +17,13 @@ const MOST: usize = 64_000_000;
 /// A version by its parts, to compare.
 pub fn numbers(version: &str) -> Vec<u32> {
     version.split('.').filter_map(|n| n.parse().ok()).collect()
+}
+
+/// The highest version among the tags of nightly ones.
+fn newest_nightly(tags: &str) -> Option<String> {
+    let j = Json::read(tags)?;
+    let v = j.list().iter().filter_map(|t| t.get("ref").str().strip_prefix("refs/tags/nightly-")).filter(|v| v.split('.').all(|n| n.parse::<u32>().is_ok()));
+    v.max_by_key(|v| numbers(v)).map(String::from)
 }
 
 /// What this computer needs of a version, as `pack` names it.
@@ -44,15 +51,6 @@ impl Release {
         Release::of(&Json::read(text).ok_or("The answer could not be read")?, file)
     }
 
-    /// The newest of a list. One without a file for this computer is no reason
-    /// to miss the others.
-    fn newest_of(text: &str, file: &str) -> Result<Release, String> {
-        let j = Json::read(text).ok_or("The answer could not be read")?;
-        let mut why = "Nothing is published yet".to_string();
-        let good = j.list().iter().filter_map(|r| Release::of(r, file).map_err(|e| why = e).ok());
-        good.max_by_key(|r| numbers(&r.version)).ok_or(why)
-    }
-
     fn of(j: &Json, file: &str) -> Result<Release, String> {
         let tag = j.get("tag_name").str();
         let version = tag.strip_prefix("nightly-").or(tag.strip_prefix('v')).unwrap_or(tag).to_string();
@@ -67,13 +65,18 @@ impl Release {
 
     /// The stable one that was published last, as a file of this kind.
     pub fn latest(ending: &str) -> Result<Release, String> {
-        Release::read(&fetch(&format!("{PLACE}/latest"))?, &file_name(ending))
+        Release::read(&fetch(&format!("{PLACE}/releases/latest"))?, &file_name(ending))
     }
 
-    /// The newest of all, nightly or stable. The workflow keeps fewer nightly
-    /// ones than are asked for here.
+    /// The newest of all, nightly or stable. GitHub lists releases in an order of
+    /// its own, so the nightly one is looked up by its tag, which it gets once
+    /// all of its files are there.
     pub fn newest(ending: &str) -> Result<Release, String> {
-        Release::newest_of(&fetch(&format!("{PLACE}?per_page=8"))?, &file_name(ending))
+        let stable = Release::latest(ending)?;
+        match newest_nightly(&fetch(&format!("{PLACE}/git/matching-refs/tags/nightly-"))?) {
+            Some(v) if numbers(&v) > numbers(&stable.version) => Release::read(&fetch(&format!("{PLACE}/releases/tags/nightly-{v}"))?, &file_name(ending)),
+            _ => Ok(stable),
+        }
     }
 
     pub fn newer_than(&self, version: &str) -> bool {
@@ -129,14 +132,13 @@ mod tests {
     }
 
     #[test]
-    fn finds_the_newest() {
-        let digest = format!("sha256:{}", "a".repeat(64));
-        let list = |tags: &[&str]| format!("[{}]", tags.iter().map(|t| answer(t, "Z", &digest)).collect::<Vec<_>>().join(","));
-        let newest = |tags: &[&str]| Release::newest_of(&list(tags), "Z").map(|r| r.version);
-        // A nightly one comes after the stable one it is counted from, and before the next.
-        assert_eq!(newest(&["nightly-0.7.3.9", "nightly-0.7.3.12", "v0.7.3"]).unwrap(), "0.7.3.12");
-        assert_eq!(newest(&["nightly-0.7.3.12", "v0.7.4", "other"]).unwrap(), "0.7.4");
-        assert!(newest(&[]).is_err() && Release::newest_of(&list(&["v1.0.0"]), "Other").is_err());
+    fn finds_the_newest_nightly() {
+        let list = |tags: &[&str]| format!("[{}]", tags.iter().map(|t| format!(r#"{{"ref":"refs/tags/{t}"}}"#)).collect::<Vec<_>>().join(","));
+        assert_eq!(newest_nightly(&list(&["nightly-0.7.3.12", "nightly-0.7.3.9", "nightly-odd"])).unwrap(), "0.7.3.12");
+        assert_eq!(newest_nightly("[]"), None);
+        // It comes after the stable one it is counted from, and before the next.
+        assert!(numbers("0.7.3") < numbers("0.7.3.12") && numbers("0.7.3.12") < numbers("0.7.4"));
+        assert_eq!(Release::read(&answer("nightly-0.7.3.12", "Z", &format!("sha256:{}", "a".repeat(64))), "Z").unwrap().version, "0.7.3.12");
     }
 
     #[test]
