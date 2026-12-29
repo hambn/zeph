@@ -28,6 +28,15 @@ Installing puts the AppImage in `~/Applications`, a link to it at `~/.local/bin/
 
 Open the `.msi` and answer **Yes**. It needs no administrator, and offers to open the app when it is done; everything else is set there. `msiexec /i Zeph-x86_64.msi /qn` installs without a question. Windows warns about an unknown publisher, because the file is not signed: **More info**, then **Run anyway**. Opening a newer `.msi` updates Zeph and keeps your keys, settings and history.
 
+## Updates
+
+An installed Zeph fetches newer versions from [the releases](https://github.com/hambn/zeph/releases) itself. In the app, under **Updates and about**:
+
+- **Check** asks for a newer version and shows what is new; **Update** puts it in place. On Windows the app closes for a moment and opens again.
+- **Update by itself**, off until you turn it on, does that without you: the launcher asks once a day, and installs while neither it nor the app is open.
+
+Keys, settings and history stay. What was fetched has to match the SHA-256 that GitHub gives for it, or it is thrown away. The files are not signed, so this trusts GitHub and the account that publishes there. Versions up to 0.7.1 cannot do this: open the newer file once.
+
 The program is in `%LOCALAPPDATA%\Programs\Zeph`, everything it keeps in `%LOCALAPPDATA%\Zeph`. In the app, Remove keeps your settings and history, and Remove everything deletes the history and caches and puts the settings and extensions in the Recycle Bin. Uninstalling from the settings of Windows asks first, then does the same as Remove everything.
 
 Making it takes `python3` and [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) at `.toolchain/mingw`, with the Rust target `x86_64-pc-windows-gnullvm`; `tools/msi.py` writes the file. `tools/icon.py` remakes the icon after the drawing changed.
@@ -141,17 +150,16 @@ On Windows the same come from Windows: kinds of files from the registry, languag
 
 ## What leaves the computer
 
-Nothing while you type. When you press Enter, a translation goes to MyMemory, which takes about 5,000 characters a day (short texts count twice), and a word to Wiktionary. Currency rates come from the European Central Bank, at most once a day. Tab in Web search asks the search service for results, and the page you rest on is read for its preview, without scripts or cookies. Covers of what is playing come from the address the player gives. Each of these can be switched off, and the services for translation, words and web results can be changed.
+Nothing while you type. When you press Enter, a translation goes to MyMemory, which takes about 5,000 characters a day (short texts count twice), and a word to Wiktionary. Currency rates come from the European Central Bank, at most once a day. Tab in Web search asks the search service for results, and the page you rest on is read for its preview, without scripts or cookies. Covers of what is playing come from the address the player gives. GitHub is asked for a newer version of Zeph when you press Check, and once a day if it updates by itself. Each of these can be switched off, and the services for translation, words and web results can be changed.
 
 Clipboard history and what it learns about your use stay in `~/.local/state/zeph`, or `%LOCALAPPDATA%\Zeph\State`, readable by you alone. Entries that a password manager marks as secret are not kept.
 
 ## Limits
 
 - English only, and no input methods (for Chinese or Japanese, for example).
-- Translations, meanings, web results and covers need `curl`, which Windows has.
+- Translations, meanings, web results, covers and updates need `curl`, which Windows has.
 - Sound from programs that are not media players, and its volume, need `pactl` on Linux.
 - On Windows, keys from anywhere don't reach Zeph while a program run as administrator is in front.
-- An installed copy does not fetch updates; you open the newer file.
 
 ## Code
 
@@ -184,3 +192,10 @@ target/release/zeph render out.png Ctrl+M '"sin(x), cos(x)'   # a picture, witho
 ZEPH_TIMES=1 zeph daemon                                  # prints how long frames take
 ZEPH_NO_LAYER=1 zeph daemon                               # the window GNOME gets
 ```
+
+GitHub tests every push to `main` and every pull request, and makes both packages (`.github/workflows/check.yml`). To publish a version:
+
+1. Set `version` in `Cargo.toml`, run `./dev cargo check` so that `Cargo.lock` follows, and commit both.
+2. Push that commit, then its tag: `git tag v1.2.3 && git push origin main v1.2.3`.
+
+`release.yml` then tests, makes the packages and publishes them, with the commits since the last tag as what is new. Keep the names of the files: installed copies look for them. To try updates without publishing, build with `ZEPH_RELEASES` set to an `https://` address that answers as GitHub's `releases/latest` does.

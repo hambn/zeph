@@ -59,6 +59,9 @@ pub fn run(first: Option<&str>) {
         if l.host.visible() && l.app.dirty && l.host.ready() {
             l.draw();
         }
+        // Nobody is to notice that a newer version takes its place.
+        let unseen = !l.host.visible() && !l.host.holds_copy() && l.app.want_show.is_none();
+        let update = l.app.keep_new(unseen);
         // Something copied from here lives only as long as this program does.
         let leaving = !l.host.visible() && !l.app.world.stays() && !l.host.holds_copy();
         closed = leaving.then(|| closed.unwrap_or_else(Instant::now));
@@ -78,6 +81,7 @@ pub fn run(first: Option<&str>) {
         } else {
             Some(l.app.idle())
         };
+        let wait = wait.into_iter().chain(update).min();
         l.host.no_pictures = !l.app.tools.clipboard.pictures || !l.app.world.has(Mode::Clipboard);
         l.host.events(wait, &mut events);
         if l.host.lost {

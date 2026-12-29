@@ -45,7 +45,7 @@ fn page_words(n: Nav, name: &str) -> &'static str {
         Nav::Extensions => "plugins addons add-ons scripts",
         Nav::Load => "memory ram processor cpu disk usage performance speed",
         Nav::Data => "privacy history clipboard cache forget clear delete backup settings file",
-        Nav::Update => "version upgrade network source",
+        Nav::Update => "version upgrade release automatic network source",
         Nav::Changed => "restore default undo",
         Nav::Prefs(_) => match name {
             "Style and colours" => "appearance look theme dark light accent",
@@ -299,6 +299,7 @@ impl ControlApp {
                 Do::Stay => "daemon memory",
                 Do::Login => "autostart startup boot",
                 Do::Install => "setup reinstall",
+                Do::Auto => "automatic auto-update background",
                 Do::Default => "replace krunner super windows meta",
                 Do::Ask(_, _, then) => match &**then {
                     Do::Remove | Do::RemoveAll => "uninstall delete",

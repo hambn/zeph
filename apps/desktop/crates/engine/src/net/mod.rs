@@ -4,6 +4,7 @@
 mod languages;
 mod markup;
 mod rates;
+pub mod releases;
 mod translate;
 pub use languages::{LANGUAGES, guess, language, language_name};
 pub use markup::plain;

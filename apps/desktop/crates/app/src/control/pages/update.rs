@@ -1,44 +1,61 @@
 //! Its version, and the way to a newer one.
 
-use crate::control::{ControlApp, News};
-use crate::control::parts::{Below, Do, Group, Row};
+use crate::control::{Commits, ControlApp, News};
+use crate::control::parts::{Below, Control, Do, Group, Nav, Row};
+use crate::item::Icon;
 use crate::ui::glyphs::Glyph;
-use engine::dirs;
+use crate::update;
+use engine::{dirs, files};
+use paint::canvas::Color;
 
-const NO_SOURCE: &str = if cfg!(windows) {
-    "Open the installer of a newer Zeph, and it takes the place of this one. Your settings and history stay."
-} else {
-    "It was not built on this computer, or its source has moved. Open a newer Zeph file to update to it, or run “zeph setup” from the source folder to update from there."
-};
+/// How many lines of what is new are shown.
+const LINES: usize = 8;
+
+/// How it stands with newer versions, where that is the same for each way to one.
+fn state<T>(news: &News<T>, unasked: &str, check: Do, newer: impl FnOnce(&T) -> Row) -> Row {
+    match news {
+        News::Unasked => Row::line(Glyph::Download, "Updates", unasked).button("Check", check),
+        News::Busy(t) => Row::line(Glyph::Clock, *t, "You can go on with other things"),
+        News::Same => Row::line(Glyph::Check, "Up to date", "There is nothing newer").button("Check", check),
+        News::Newer(n) => newer(n),
+        News::Failed(e) => {
+            let mut r = Row::line(Glyph::Download, "That did not work", "").button("Try again", check);
+            r.warn = e.clone();
+            r
+        }
+        News::Done => Row::line(Glyph::Check, "Updated", "The new version is in place. Open this window again to see its settings."),
+    }
+}
 
 impl ControlApp {
     pub(in crate::control) fn update(&self) -> Vec<Group> {
-        let version = Row::line(Glyph::Star, format!("Zeph {}", env!("CARGO_PKG_VERSION")), "One program, with nothing in it from others");
-        let Some(src) = &self.facts.source else {
-            let r = Row::line(Glyph::Download, "Updates", NO_SOURCE);
-            return vec![Group { title: String::new(), rows: vec![version, r] }];
-        };
-        let place = dirs::short(&src.to_string_lossy());
-        let mut r = match &self.news {
-            News::Unasked => Row::line(Glyph::Download, "Updates", "Asks the place the source came from. Nothing is asked before you press this.").button("Check", Do::Check),
-            News::Busy(t) => Row::line(Glyph::Clock, *t, "You can go on with other things"),
-            News::Same => Row::line(Glyph::Check, "Up to date", "There is nothing newer").button("Check", Do::Check),
-            News::Newer(_, n) => Row::line(Glyph::Download, if *n == 1 { "One change is waiting".into() } else { format!("{n} changes are waiting") }, "Builds the new version and puts it in place of this one").button("Update", Do::Update),
-            News::Failed(e) => {
-                let mut r = Row::line(Glyph::Download, "That did not work", "").button("Try again", Do::Check);
-                r.warn = e.clone();
-                r
-            }
-            News::Done => Row::line(Glyph::Check, "Updated", "The new version is waiting in the background. Open this window again to see its settings."),
-        };
-        if let News::Newer(v, _) = &self.news {
-            r.below = Below::Lines(v.clone());
+        let mine = env!("CARGO_PKG_VERSION");
+        let mut rows = vec![Row::line(Glyph::Star, format!("Zeph {mine}"), "One program, with nothing in it from others")];
+        if self.facts.installed {
+            rows.push(state(&self.news, "Asks GitHub, where Zeph is published, for a newer version", Do::Check, |r| {
+                let lines = r.notes.iter().take(LINES).cloned().collect::<Vec<_>>();
+                let row = Row::line(Glyph::Download, format!("Zeph {} is there", r.version), format!("Fetches {} and puts it in place. Your settings, keys and history stay.", files::size(r.size))).button("Update", Do::Update);
+                if lines.is_empty() { row } else { row.below(Below::Lines(lines)) }
+            }));
+            let on = update::on(&self.set);
+            let mut auto = Row::new("Update by itself", "Asks once a day, and puts a newer version in place while Zeph and this window are closed", Control::Turn(Do::Auto, on)).reset(on, Do::Auto);
+            auto.icon = Some(Icon::Line(Glyph::Restart, Color(0xc8f0f2f6)));
+            rows.push(auto);
+        } else {
+            rows.push(Row::line(Glyph::Download, "Updates", "Once Zeph is installed, it can fetch newer versions").button("Install", Do::Go(Nav::Setup)));
         }
-        let build = Row::line(Glyph::Folder, "Source", place).small(Glyph::Folder, Do::Open(src.to_string_lossy().into_owned()));
-        let mut v = vec![Group { title: String::new(), rows: vec![version, r, build] }];
+        let mut v = vec![Group { title: String::new(), rows }];
+        if let Some(src) = &self.facts.source {
+            let news = state(&self.built, "Asks the place the source came from, with git", Do::CheckSource, |Commits(said, n)| {
+                Row::line(Glyph::Download, if *n == 1 { "One change is waiting".into() } else { format!("{n} changes are waiting") }, "Builds the new version and puts it in place of this one").button("Build", Do::Build).below(Below::Lines(said.clone()))
+            });
+            let path = src.to_string_lossy();
+            let place = Row::line(Glyph::Folder, "Source", dirs::short(&path)).small(Glyph::Folder, Do::Open(path.into_owned()));
+            v.push(Group { title: "From the source".into(), rows: vec![news, place] });
+        }
         v.push(Group {
             title: "What goes over the network".into(),
-            rows: vec![Row::line(Glyph::Globe, "Only what you ask for", "Translations, words, web results, pages and covers are fetched when you use them, exchange rates once a day when you convert money. Each feature can be turned off, and nothing says who you are.")],
+            rows: vec![Row::line(Glyph::Globe, "Only what you ask for", "Translations, words, web results, pages and covers are fetched when you use them, exchange rates once a day when you convert money, and newer versions as chosen above. Each can be turned off, and nothing says who you are.")],
         });
         v
     }

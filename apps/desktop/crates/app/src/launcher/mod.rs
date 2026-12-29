@@ -32,6 +32,7 @@ use crate::ui::field::Field;
 use crate::ui::kit::Kit;
 use crate::ui::skin::{self, Skin};
 use crate::ui::spring::Spring;
+use crate::update::Auto;
 use crate::work::{Wake, Work};
 use engine::files::Facts;
 use filters::Filter;
@@ -47,6 +48,7 @@ pub struct App {
     pub world: World,
     pub tools: tools::State,
     pub extensions: extensions::State,
+    pub auto: Auto,
 
     // ---- what is asked ----
     pub mode: Mode,
@@ -110,6 +112,7 @@ impl App {
             world: World::load(),
             tools: tools::State::load(),
             extensions: extensions::State::default(),
+            auto: Auto::default(),
             mode: Mode::Home,
             field: Field::default(),
             filters: Vec::new(),

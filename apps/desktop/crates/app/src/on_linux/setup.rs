@@ -202,6 +202,14 @@ fn put(path: &Path, data: &[u8], mode: u32) -> std::io::Result<()> {
     std::fs::rename(&new, path)
 }
 
+/// Have a newer version that was fetched take the place of this one. It ends
+/// the launcher that waits and starts the new one; an open window stays.
+pub fn renew(file: &Path, _window: bool) -> Result<(), String> {
+    use std::os::unix::fs::PermissionsExt;
+    let ready = std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).is_ok();
+    if ready && sys::quietly(std::process::Command::new(file).arg("setup")) { Ok(()) } else { Err("The new version was fetched, but could not be installed".into()) }
+}
+
 /// Install, and give the program that should now wait in the background.
 pub fn setup() -> Option<PathBuf> {
     // Asked first, as the files of the old name go.

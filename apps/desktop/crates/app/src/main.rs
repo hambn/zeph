@@ -15,6 +15,7 @@ mod rivals;
 mod run;
 mod tools;
 mod ui;
+mod update;
 mod work;
 
 // What is its own on each system, under one name.

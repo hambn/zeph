@@ -4,7 +4,7 @@
 mod daemon;
 mod talk;
 mod window;
-pub use talk::{launch, tell, told, waits};
+pub use talk::{launch, open, tell, told, waits};
 
 use crate::here::{self, door, setup};
 use crate::item::MODES;
@@ -43,6 +43,7 @@ pub fn main(args: &[String]) {
         "settings" => window::open(&args.get(1..).unwrap_or_default().join(" ")),
         "setup" => {
             let Some(program) = setup::setup() else { std::process::exit(1) };
+            engine::net::releases::clear();
             // The new program takes the place of the one that waits.
             talk::quit();
             door::start(program, "daemon", "")();

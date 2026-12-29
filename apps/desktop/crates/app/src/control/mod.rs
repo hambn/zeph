@@ -21,7 +21,7 @@ mod text;
 pub mod view;
 pub mod watch;
 pub use find::Found;
-pub use newer::News;
+pub use newer::{Commits, News};
 pub use parts::{Anywhere, Below, Button, CMDS, Control, Do, Drag, Facts, Group, Hit, Menu, Nav, Record, Row, Scrolls, Wish};
 
 use crate::tools::session;
@@ -36,6 +36,7 @@ use crate::ui::kit::Kit;
 use crate::ui::skin::{self, Skin};
 use crate::ui::spring::Spring;
 use crate::work::{Wake, Work};
+use engine::net::releases::Release;
 use engine::{clips, dirs, usage};
 use engine::extend::{self, Extension};
 use engine::library::{self, Kept};
@@ -109,7 +110,9 @@ pub struct ControlApp {
     pub bad: Vec<(String, String)>,
     pub library: Vec<Kept>,
     pub facts: Facts,
-    pub news: News,
+    /// What was published, and what is new where the source came from.
+    pub news: News<Release>,
+    pub built: News<Commits>,
     pub watch: Watch,
     /// The other launchers that run, and what they take.
     others: Vec<(String, Figures)>,
@@ -220,6 +223,7 @@ impl ControlApp {
             library: Vec::new(),
             facts: Facts::default(),
             news: News::Unasked,
+            built: News::Unasked,
             watch: Watch::default(),
             others: Vec::new(),
             looked: None,
