@@ -47,6 +47,8 @@ pub fn main(args: &[String]) {
             }
             window::open(&args.get(1..).unwrap_or_default().join(" "));
         }
+        // Only a version before this one says that, in its own process.
+        "go-on" => window::resume(args.get(1).map_or("", String::as_str)),
         "setup" => {
             if !set_up() {
                 std::process::exit(1);
@@ -66,12 +68,14 @@ pub fn main(args: &[String]) {
     }
 }
 
-/// Install, and have the new program take the place of the one that waits.
+/// Install, and have the new program take the place of the one that waits, and
+/// an open window go on in it.
 fn set_up() -> bool {
     let Some(program) = setup::setup() else { return false };
     engine::net::releases::clear();
     talk::quit();
     door::start(program, "daemon", "")();
+    door::send(door::WINDOW, window::RENEWED, "");
     true
 }
 

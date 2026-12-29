@@ -5,11 +5,13 @@ mod as_host;
 mod clipboard;
 mod events;
 mod focus;
+mod handover;
 mod input;
 mod pixels;
 mod surface;
 mod toplevel;
 pub use clipboard::{decode_url, encode_url};
+pub use handover::HANDOVER;
 pub use host::Sizing;
 
 use crate::linux::keys::{Keymap, State};
@@ -56,6 +58,7 @@ pub enum Is {
 
 #[derive(Default)]
 pub struct Globals {
+    pub registry: u32,
     pub compositor: u32,
     pub shm: u32,
     pub layers: u32,
@@ -84,6 +87,8 @@ struct Panel {
     surface: u32,
     role: u32,
     top: u32,
+    /// What the role was asked of, and what asks whether we are still there.
+    base: u32,
     viewport: u32,
     fractional: u32,
     effect: u32,
@@ -155,6 +160,8 @@ pub struct Client {
     repeat: (u32, u32),
     held: Option<(u32, Instant)>,
     panel: Option<Panel>,
+    /// The pictures of the version before, one of them on screen until ours is.
+    former: Vec<u32>,
     catchers: Vec<Catcher>,
     /// Keeps the desktop from taking shortcuts, while one is chosen.
     inhibitor: u32,
@@ -189,11 +196,17 @@ pub struct Client {
 
 impl Client {
     pub fn connect() -> std::io::Result<Client> {
+        let mut c = Client::over(Wire::connect()?)?;
+        c.greet()?;
+        Ok(c)
+    }
+
+    fn over(w: Wire) -> std::io::Result<Client> {
         let (a, b) = UnixStream::pair()?;
         a.set_nonblocking(true)?;
         b.set_nonblocking(true)?;
-        let mut c = Client {
-            w: Wire::connect()?,
+        Ok(Client {
+            w,
             is: HashMap::new(),
             g: Globals::default(),
             outputs: Vec::new(),
@@ -210,6 +223,7 @@ impl Client {
             repeat: (30, 400),
             held: None,
             panel: None,
+            former: Vec::new(),
             catchers: Vec::new(),
             inhibitor: 0,
             over: 0,
@@ -232,8 +246,14 @@ impl Client {
             shifts_blur: std::env::var("XDG_CURRENT_DESKTOP").is_ok_and(|d| d.split(':').any(|d| d == "KDE")),
             also: Vec::new(),
             lost: false,
-        };
+        })
+    }
+
+    /// Learn what the desktop offers, and take of it what is needed here.
+    fn greet(&mut self) -> std::io::Result<()> {
+        let c = self;
         let r = c.new(Is::Registry);
+        c.g.registry = r;
         c.w.req(1, 1).u(r);
         c.round_trip();
         c.layered = c.g.layers != 0 && std::env::var_os("ZEPH_NO_LAYER").is_none();
@@ -254,7 +274,7 @@ impl Client {
             c.w.req(m, 1).u(d).u(s);
         }
         c.round_trip();
-        Ok(c)
+        Ok(())
     }
 
     pub fn waker(&self) -> Waker {

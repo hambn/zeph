@@ -11,8 +11,16 @@ use crate::run;
 use engine::library;
 
 impl ControlApp {
-    /// The page a word names: a tool, or one of the others.
+    /// To the page a word names: a tool, or one of the others.
     pub fn go_named(&mut self, word: &str) {
+        if let Some((n, guide)) = self.named(word) {
+            self.go(n);
+            self.guide = guide && self.tool().is_some();
+        }
+    }
+
+    /// That page, and whether its guide is meant.
+    pub(super) fn named(&self, word: &str) -> Option<(Nav, bool)> {
         let word = word.trim().to_lowercase();
         let (word, guide) = word.strip_suffix(" how").map_or((word.as_str(), false), |w| (w, true));
         let mode = item::named(word);
@@ -29,10 +37,7 @@ impl ControlApp {
             "about" => Some(Nav::About),
             _ => page.map(Nav::Prefs),
         };
-        if let Some(n) = nav {
-            self.go(n);
-            self.guide = guide && self.tool().is_some();
-        }
+        nav.map(|n| (n, guide))
     }
 
     /// Do what an example, or a link, in it says.

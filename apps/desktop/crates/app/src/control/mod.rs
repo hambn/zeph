@@ -3,6 +3,7 @@
 //! read it again.
 
 mod act;
+mod carry;
 mod change;
 mod find;
 mod jobs;
@@ -132,6 +133,8 @@ pub struct ControlApp {
     last_frame: Option<Instant>,
     pub dirty: bool,
     pub want_close: bool,
+    /// A newer version is in place, and the window is to go on in it.
+    pub renewed: bool,
     /// The launcher is to be opened.
     pub want_launcher: bool,
     /// Everything is to be removed once the window is gone.
@@ -240,6 +243,7 @@ impl ControlApp {
             last_frame: None,
             dirty: true,
             want_close: false,
+            renewed: false,
             want_launcher: false,
             want_erase: false,
             want_window: None,

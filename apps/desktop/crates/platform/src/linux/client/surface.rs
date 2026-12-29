@@ -24,6 +24,7 @@ impl Client {
             surface,
             role,
             top,
+            base: self.g.xdg,
             viewport,
             fractional,
             effect,

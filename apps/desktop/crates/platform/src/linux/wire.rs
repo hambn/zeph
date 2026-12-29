@@ -106,7 +106,27 @@ impl Wire {
             let path = if name.starts_with('/') { name.into() } else { std::path::Path::new(&std::env::var("XDG_RUNTIME_DIR").unwrap_or_default()).join(name) };
             UnixStream::connect(path)?
         };
-        Ok(Wire { sock, out: Vec::new(), out_fds: Vec::new(), buf: Vec::new(), at: 0, fds: VecDeque::new(), next: 2, free: Vec::new() })
+        Ok(Wire::over(sock, 2))
+    }
+
+    /// The connection of the program that ran here before, which used the ids
+    /// below `next`.
+    pub fn adopt(fd: RawFd, next: u32) -> io::Result<Wire> {
+        Ok(Wire::over(sys::take_over(fd)?.into(), next))
+    }
+
+    fn over(sock: UnixStream, next: u32) -> Wire {
+        Wire { sock, out: Vec::new(), out_fds: Vec::new(), buf: Vec::new(), at: 0, fds: VecDeque::new(), next, free: Vec::new() }
+    }
+
+    /// The first id that was never used.
+    pub fn next_id(&self) -> u32 {
+        self.next
+    }
+
+    /// Whether every event that has arrived was read to its end.
+    pub fn all_read(&self) -> bool {
+        self.at == self.buf.len() && self.fds.is_empty()
     }
 
     pub fn fd(&self) -> RawFd {

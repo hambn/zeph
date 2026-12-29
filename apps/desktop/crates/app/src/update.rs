@@ -1,7 +1,7 @@
 //! Newer versions that were published: looking for one, and the launcher
 //! putting it in place by itself, for who wants that.
 
-use crate::here::setup;
+use crate::here::{GOES_ON, setup};
 use crate::launcher::App;
 use crate::{desk, prefs, run};
 use engine::net::releases::{Release, numbers};
@@ -92,7 +92,7 @@ pub struct Auto {
 
 impl App {
     /// Look for a newer version when it is time, and put it in place while
-    /// nobody sees Zeph. Gives after how many milliseconds to come back.
+    /// nobody sees the launcher. Gives after how many milliseconds to come back.
     pub fn keep_new(&mut self, unseen: bool) -> Option<u32> {
         if !on(&self.world.set) || desk::pretending() {
             self.auto.next = None;
@@ -107,7 +107,7 @@ impl App {
             self.auto = Auto { nightly, ..Auto::default() };
         }
         if self.auto.ready.is_some() {
-            if !unseen || self.kit.work.busy() || run::open() {
+            if !unseen || self.kit.work.busy() || !GOES_ON && run::open() {
                 return Some(60_000);
             }
             if let Some(file) = self.auto.ready.take() {

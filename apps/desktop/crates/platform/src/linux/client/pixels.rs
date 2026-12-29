@@ -30,6 +30,9 @@ impl Client {
         self.w.req(surface, 9).i(0).i(rows.0 as i32).i(across as i32).i(rows.1 as i32);
         self.w.req(surface, 3).u(cb);
         self.w.req(surface, 6);
+        for b in std::mem::take(&mut self.former) {
+            self.destroy(b, 0);
+        }
         let _ = self.w.flush();
     }
 

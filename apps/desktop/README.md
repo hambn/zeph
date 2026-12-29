@@ -52,13 +52,13 @@ Making them takes `python3` and [llvm-mingw](https://github.com/mstorsjo/llvm-mi
 
 An installed Zeph fetches newer versions from [the releases](https://github.com/hambn/zeph/releases) itself. In the app, under **Updates**:
 
-- **Check** asks for a newer version and shows what is new; **Update** puts it in place. On Windows the app closes for a moment and opens again.
-- **Update by itself**, off until you turn it on, does that without you: the launcher asks every hour, and installs while neither it nor the app is open.
+- **Check** asks for a newer version and shows what is new; **Update** puts it in place. An open window goes on in the new version by itself, on the same page and without closing. On Windows it closes for a moment and opens again.
+- **Update by itself**, off until you turn it on, does that without you: the launcher asks every hour, and installs while it is closed. An open window of the app goes on in the new version once you leave it alone for a moment; on Windows, the update waits until that window is closed.
 - **Versions** chooses between **Stable**, which is normal, and **Nightly**: made from every change to the app, so there can be several in a day, but less tested and with bugs now and then. Going back to Stable keeps the version you have until a newer stable one is out.
 
 A `.deb` or `.rpm` is updated from the same page, through the package manager and with your password, so not by itself. A `.tar.gz` is replaced by hand.
 
-Keys, settings and history stay. What was fetched has to match the SHA-256 that GitHub gives for it, or it is thrown away. The files are not signed, so this trusts GitHub and the account that publishes there. Versions up to 0.7.1 cannot do this: open the newer file once.
+Keys, settings and history stay. What was fetched has to match the SHA-256 that GitHub gives for it, or it is thrown away. The files are not signed, so this trusts GitHub and the account that publishes there. Versions up to 0.7.1 cannot do this: open the newer file once. In versions up to 0.7.4 an open window stays in the old version until it is opened again.
 
 ## Commands
 

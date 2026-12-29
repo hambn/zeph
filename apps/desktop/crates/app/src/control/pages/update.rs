@@ -2,6 +2,7 @@
 
 use crate::control::{Commits, ControlApp, News};
 use crate::control::parts::{Below, Control, Do, Group, Nav, Row};
+use crate::here::GOES_ON;
 use crate::item::Icon;
 use crate::prefs;
 use crate::ui::glyphs::Glyph;
@@ -24,7 +25,7 @@ fn state<T>(news: &News<T>, unasked: &str, same: &str, check: Do, newer: impl Fn
             r.warn = e.clone();
             r
         }
-        News::Done => Row::line(Glyph::Check, "Updated", "The new version is in place. Open this window again to see its settings."),
+        News::Done => Row::line(Glyph::Check, "Updated", if GOES_ON { "The new version is in place. This window goes on in it as soon as nothing here is half done" } else { "The new version is in place" }),
     }
 }
 
@@ -54,7 +55,7 @@ impl ControlApp {
         }
         if self.facts.installed && self.facts.package.is_none() {
             let on = update::on(&self.set);
-            let mut auto = Row::new("Update by itself", "Asks every hour, and puts a newer version in place while Zeph and this window are closed", Control::Turn(Do::Auto, on)).reset(on, Do::Auto);
+            let mut auto = Row::new("Update by itself", if GOES_ON { "Asks every hour, and puts a newer version in place while the launcher is closed. This window goes on in it by itself" } else { "Asks every hour, and puts a newer version in place while Zeph and this window are closed" }, Control::Turn(Do::Auto, on)).reset(on, Do::Auto);
             auto.icon = Some(Icon::Line(Glyph::Restart, Color(0xc8f0f2f6)));
             rows.push(auto);
         }

@@ -20,6 +20,7 @@ unsafe extern "C" {
     fn pipe2(fds: *mut c_int, flags: c_int) -> c_int;
     fn setsid() -> c_int;
     fn getuid() -> u32;
+    fn fcntl(fd: c_int, cmd: c_int, ...) -> c_int;
     fn malloc_trim(pad: usize) -> c_int;
     fn mallopt(param: c_int, value: c_int) -> c_int;
     fn setpriority(which: c_int, who: u32, prio: c_int) -> c_int;
@@ -300,6 +301,21 @@ pub fn own_group(cmd: &mut Command) -> &mut Command {
 
 pub fn end_group(pid: u32) {
     unsafe { kill(-(pid as c_int), 9) };
+}
+
+/// Leave this open for the program that takes the place of this one.
+pub fn pass_on(fd: RawFd) -> io::Result<()> {
+    // F_SETFD
+    if unsafe { fcntl(fd, 2, 0 as c_int) } < 0 { Err(io::Error::last_os_error()) } else { Ok(()) }
+}
+
+/// Own what the program before left open, and keep it from any other.
+pub fn take_over(fd: RawFd) -> io::Result<OwnedFd> {
+    // F_SETFD, FD_CLOEXEC
+    if fd < 3 || unsafe { fcntl(fd, 2, 1 as c_int) } < 0 {
+        return Err(io::Error::other("nothing was left open"));
+    }
+    Ok(unsafe { OwnedFd::from_raw_fd(fd) })
 }
 
 /// Start a program that outlives this one. Returns its process id.

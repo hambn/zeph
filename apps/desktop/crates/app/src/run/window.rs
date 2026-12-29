@@ -4,9 +4,15 @@ use super::{fonts, launch, talk};
 use crate::here::{self, Client, setup};
 use crate::here::door::{self, Door};
 use crate::control::{ControlApp, Wish, view};
-use host::{Clip, Host, Place, Shape};
+use host::{Clip, Event, Host, Place, Shape};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// What the window hears once a newer version is in place.
+pub const RENEWED: &str = "renewed";
+/// How long nothing was pressed or moved before the window goes on in it.
+const QUIET: Duration = Duration::from_millis(300);
 
 /// Open it at a page, or bring the one that is open to the front.
 pub fn open(page: &str) {
@@ -16,22 +22,44 @@ pub fn open(page: &str) {
     }
     sys::tune_memory();
     let mut host = here::connect(true);
-    host.no_pictures = true;
     host.sizing = Some(view::sizing());
-    let door = Door::open(door::WINDOW, &mut host).ok();
-    let fonts = fonts();
-    let waker = host.waker();
-    let mut app = ControlApp::new(fonts, Arc::new(move || waker.wake()));
-    app.set_blurs(host.blurs());
-    host.no_blur = !app.skin.blur;
+    let mut app = app_for(&mut host);
     app.go_named(page);
     // Opened here, not come from another page.
     app.behind.clear();
     // Maximized only once it has been seen at its own size, so that the desktop
     // knows where to put it back.
-    let mut fill = show(&mut host, &mut app, &token);
+    let fill = show(&mut host, &mut app, &token);
+    stay(host, app, fill);
+}
+
+/// Go on with the window that the version before left in this process.
+pub fn resume(left: &str) {
+    sys::tune_memory();
+    let Some((mut host, state)) = here::resume(left, view::sizing()) else {
+        return open("");
+    };
+    let mut app = app_for(&mut host);
+    app.take_up(&state);
+    stay(host, app, false);
+}
+
+fn app_for(host: &mut Client) -> ControlApp {
+    host.no_pictures = true;
+    let waker = host.waker();
+    let mut app = ControlApp::new(fonts(), Arc::new(move || waker.wake()));
+    app.set_blurs(host.blurs());
+    host.no_blur = !app.skin.blur;
+    app
+}
+
+/// Until it is closed.
+fn stay(mut host: Client, mut app: ControlApp, mut fill: bool) {
+    let door = Door::open(door::WINDOW, &mut host).ok();
     let mut title = String::new();
     let mut events = Vec::new();
+    let mut used = Instant::now();
+    let mut again = false;
     while !app.want_close && !host.lost {
         if app.dirty && host.ready() {
             app.dirty = app.step();
@@ -44,9 +72,17 @@ pub fn open(page: &str) {
             }
         }
         let wait = if app.dirty && host.ready() { Some(0) } else { app.idle() };
-        host.events(wait, &mut events);
+        let quiet = app.renewed.then_some(QUIET.as_millis() as u32);
+        host.events(wait.into_iter().chain(quiet).min(), &mut events);
+        if events.iter().any(|e| !matches!(e, Event::Frame | Event::Ready)) {
+            used = Instant::now();
+        }
         events.drain(..).for_each(|e| app.handle(e));
         for (page, token) in door.iter().flat_map(Door::heard) {
+            if page == RENEWED {
+                app.renewed = here::GOES_ON && setup::at_home();
+                continue;
+            }
             app.want_close |= page == "quit";
             // Without a page, the one that is open stays.
             if !page.is_empty() {
@@ -63,10 +99,23 @@ pub fn open(page: &str) {
         }
         grant(&mut host, &mut app);
         sys::collect_children();
+        if app.renewed && !app.want_close && used.elapsed() >= QUIET && app.settled() && !host.holds_copy() {
+            app.renewed = false;
+            again = here::go_on(&mut host, &app.left());
+            if again {
+                break;
+            }
+        }
     }
     app.close();
     keep_size((app.floating.0, app.floating.1, app.maximized));
     drop(door);
+    if again {
+        // The new version could not take the window over, so it opens its own.
+        let token = host.focus_token().unwrap_or_default();
+        drop(host);
+        return launch("settings", &token);
+    }
     // Last, so that nothing here writes again what was just taken away.
     if app.want_erase {
         drop(host);

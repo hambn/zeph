@@ -142,3 +142,35 @@ fn the_choice_for_another_computer_is_kept() {
     let off = a.all_of("home.buttons", all, false);
     assert!(off.contains("Hibernate") && !off.contains("Sleep") && off.contains("Restart"), "{off}");
 }
+
+#[test]
+fn a_newer_version_goes_on_where_this_one_was() {
+    let (Some(mut a), Some(mut b)) = (app(), app()) else { return };
+    let pages = a.nav.clone();
+    pages.iter().for_each(|n| a.go(*n));
+    a.go(Nav::Prefs(a.pages.iter().position(|p| p.mode.is_some()).unwrap()));
+    a.guide = true;
+    a.travel(false);
+    a.travel(true);
+    a.travel(false);
+    a.scroll.jump(120.5);
+    a.floating = (900, 700);
+    a.drafts.insert("add.address".into(), "somewhere\nelse".into());
+    a.find.set("dark");
+    a.news = News::Done;
+    b.take_up(&a.left());
+    assert_eq!((b.at, b.guide, &b.behind, &b.ahead), (a.at, a.guide, &a.behind, &a.ahead));
+    assert!(b.ahead.iter().any(|p| p.1), "the guide too");
+    assert_eq!((b.scroll.at, b.floating, &b.drafts, b.sought()), (120.5, (900, 700), &a.drafts, "dark".into()));
+    assert!(matches!(b.news, News::Same) && b.say.is_none());
+}
+
+#[test]
+fn words_of_another_version_do_no_harm() {
+    let Some(mut a) = app() else { return };
+    let at = a.at;
+    for t in ["", "at", "at\x1fnowhere\x1escroll\x1fNaN\x1esize\x1e\x1fx\x1efind\x1edraft\x1fone", "size\x1f-4\x1f0"] {
+        a.take_up(t);
+    }
+    assert!(a.at == at && a.scroll.at == 0.0 && a.floating.0 > 0);
+}

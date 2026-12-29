@@ -7,7 +7,8 @@ use host::Event;
 impl Client {
     fn bind(&mut self, name: u32, iface: &str, version: u32, is: Is) -> u32 {
         let id = self.new(is);
-        self.w.req(2, 0).u(name).s(iface).u(version).u(id);
+        let registry = self.g.registry;
+        self.w.req(registry, 0).u(name).s(iface).u(version).u(id);
         id
     }
 

@@ -10,7 +10,7 @@ pub use platform::windows::Client;
 use crate::run::fail;
 use crate::rivals::{OPEN, ours};
 use door::Door;
-use host::Shape;
+use host::{Shape, Sizing};
 use sys::windows::{Handle, wide};
 use platform::windows::{client, shortcuts};
 
@@ -32,6 +32,10 @@ unsafe extern "system" {
     fn MessageBoxW(over: Handle, text: *const u16, title: *const u16, kind: u32) -> i32;
 }
 
+/// Whether an open window can go on in a newer version. Here a program that
+/// runs cannot be replaced, so the installer closes the window and opens it.
+pub const GOES_ON: bool = false;
+
 /// The desktop, for the launcher or for the window of the app.
 pub fn connect(window: bool) -> Client {
     client::call_it(if window { setup::APP } else { setup::LAUNCHER });
@@ -41,6 +45,14 @@ pub fn connect(window: bool) -> Client {
         setup::clear_old();
     }
     c
+}
+
+pub fn go_on(_: &mut Client, _state: &str) -> bool {
+    false
+}
+
+pub fn resume(_left: &str, _sizing: Sizing) -> Option<(Client, String)> {
+    None
 }
 
 /// What the desktop should know of the window before it is drawn: whether it
