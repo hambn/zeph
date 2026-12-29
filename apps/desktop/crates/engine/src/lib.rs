@@ -26,6 +26,7 @@ pub mod pages;
 pub mod panels;
 pub mod search;
 pub mod settings;
+pub mod sha256;
 pub mod time;
 pub mod usage;
 pub mod web;

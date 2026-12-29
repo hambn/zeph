@@ -4,7 +4,7 @@ use super::ControlApp;
 use super::newer::{News, look_for_news, renew};
 use super::parts::{Do, Menu, Record};
 use crate::{desk, item};
-use crate::{rivals, run};
+use crate::{rivals, run, update};
 use crate::here::setup;
 use crate::prefs::{self, Kind};
 use engine::{apps, clips, dirs, usage};
@@ -122,6 +122,15 @@ impl ControlApp {
             Do::Remove => self.remove(),
             Do::Check => self.check(),
             Do::Update => self.renew(),
+            Do::Auto => {
+                let on = !update::on(&self.set);
+                if on {
+                    update::soon();
+                }
+                self.put(update::AUTO, on.then_some("yes"));
+            }
+            Do::CheckSource => self.check_source(),
+            Do::Build => self.build(),
             Do::All(key, on) => {
                 let Some(Kind::Many(of)) = prefs::pref(key).map(|p| p.kind) else { return };
                 self.put(key, Some(&self.all_of(key, of, on)));
@@ -190,21 +199,59 @@ impl ControlApp {
     }
 
     fn check(&mut self) {
-        let Some(src) = self.facts.source.clone() else { return };
+        if self.busy.is_some() {
+            return self.tell("One thing at a time");
+        }
         self.news = News::Busy("Asking…");
-        self.later("Asking…", move || {
-            let n = look_for_news(&src);
+        self.later("Asking…", || {
+            let n = match update::look() {
+                Ok(Some(r)) => News::Newer(r),
+                Ok(None) => News::Same,
+                Err(e) => News::Failed(e),
+            };
             Box::new(move |a: &mut ControlApp| a.news = n)
         });
     }
 
     fn renew(&mut self) {
+        if self.busy.is_some() {
+            return self.tell("One thing at a time");
+        }
+        let News::Newer(r) = std::mem::replace(&mut self.news, News::Busy("Fetching and installing it…")) else { return };
+        self.later("Updating…", move || {
+            let r = r.download().and_then(|f| setup::renew(&f, true));
+            Box::new(move |a: &mut ControlApp| {
+                a.news = match r {
+                    Ok(()) => News::Done,
+                    Err(e) => News::Failed(e),
+                };
+                a.check_facts();
+            })
+        });
+    }
+
+    fn check_source(&mut self) {
         let Some(src) = self.facts.source.clone() else { return };
-        self.news = News::Busy("Building the new version…");
+        if self.busy.is_some() {
+            return self.tell("One thing at a time");
+        }
+        self.built = News::Busy("Asking…");
+        self.later("Asking…", move || {
+            let n = look_for_news(&src);
+            Box::new(move |a: &mut ControlApp| a.built = n)
+        });
+    }
+
+    fn build(&mut self) {
+        let Some(src) = self.facts.source.clone() else { return };
+        if self.busy.is_some() {
+            return self.tell("One thing at a time");
+        }
+        self.built = News::Busy("Building the new version…");
         self.later("Building…", move || {
             let r = renew(&src);
             Box::new(move |a: &mut ControlApp| {
-                a.news = match r {
+                a.built = match r {
                     Ok(()) => News::Done,
                     Err(e) => News::Failed(e),
                 };

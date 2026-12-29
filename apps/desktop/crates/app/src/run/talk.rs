@@ -2,7 +2,7 @@
 //! launcher that waits, or to the window that is open.
 
 use crate::desk;
-use crate::here::door::{self, FIGURES, LAUNCHER};
+use crate::here::door::{self, FIGURES, LAUNCHER, WINDOW};
 use crate::here::setup;
 
 /// Say something to the launcher that waits; whether there is one.
@@ -13,6 +13,11 @@ pub fn tell(command: &str) -> bool {
 /// Whether there is one that waits.
 pub fn waits() -> bool {
     !desk::pretending() && door::waits(LAUNCHER)
+}
+
+/// Whether the window of the app is open.
+pub fn open() -> bool {
+    !desk::pretending() && door::waits(WINDOW)
 }
 
 /// What it takes of the computer, in its own words.

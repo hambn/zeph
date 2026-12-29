@@ -68,8 +68,14 @@ pub enum Do {
     ForgetHabits,
     EmptyCache,
     Remove,
+    /// Ask for the version that was published last, and put it in place.
     Check,
     Update,
+    /// Whether the launcher does that by itself.
+    Auto,
+    /// The same from the source.
+    CheckSource,
+    Build,
     /// All of a list on or off.
     All(&'static str, bool),
     /// Back to what is normal, for these.

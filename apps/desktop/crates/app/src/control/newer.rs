@@ -1,22 +1,20 @@
-//! Newer versions: where the source came from is asked with git, and built here.
+//! What is known of newer versions, and the way to one from the source: where
+//! that came from is asked with git, and it is built here.
 
 use std::path::Path;
 use std::process::{Command, Stdio};
 
-pub enum News {
+pub enum News<T> {
     Unasked,
     Busy(&'static str),
     Same,
-    /// What was changed, newest first, and how many in all.
-    Newer(Vec<String>, usize),
+    Newer(T),
     Failed(String),
     Done,
 }
 
-/// A version by its parts, to compare.
-pub(super) fn numbers(version: &str) -> Vec<u32> {
-    version.split('.').filter_map(|n| n.parse().ok()).collect()
-}
+/// What was changed, newest first, and how many in all.
+pub struct Commits(pub Vec<String>, pub usize);
 
 fn git(src: &Path, args: &[&str]) -> Result<String, String> {
     let o = Command::new("git").arg("-C").arg(src).args(args).env("GIT_TERMINAL_PROMPT", "0").stdin(Stdio::null()).output().map_err(|_| "git is not installed".to_string())?;
@@ -33,7 +31,7 @@ fn last_line(b: &[u8]) -> String {
 }
 
 /// Commits that touch this folder; the repository holds other things too.
-pub(super) fn look_for_news(src: &Path) -> News {
+pub(super) fn look_for_news(src: &Path) -> News<Commits> {
     let r = (|| {
         git(src, &["fetch", "--quiet"])?;
         let n: usize = git(src, &["rev-list", "--count", "HEAD..@{upstream}", "--", "."])?.parse().unwrap_or(0);
@@ -41,7 +39,7 @@ pub(super) fn look_for_news(src: &Path) -> News {
     })();
     match r {
         Ok((0, _)) => News::Same,
-        Ok((n, t)) => News::Newer(t.lines().map(String::from).collect(), n),
+        Ok((n, t)) => News::Newer(Commits(t.lines().map(String::from).collect(), n)),
         Err(e) => News::Failed(e),
     }
 }

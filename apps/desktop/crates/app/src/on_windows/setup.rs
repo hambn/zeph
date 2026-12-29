@@ -172,6 +172,21 @@ pub fn setup() -> Option<PathBuf> {
     Some(p.program)
 }
 
+/// Have a newer version that was fetched take the place of this one. Its
+/// installer ends all of Zeph, this too, and starts the launcher again; the
+/// window is opened again if it asked. Whoever is still here after that was
+/// not replaced.
+pub fn renew(file: &Path, window: bool) -> Result<(), String> {
+    let (file, x) = (native(file), native(&places().program));
+    let open = if window { format!(" & start \"\" \"{x}\" settings update") } else { String::new() };
+    let line = format!("/d /s /c \"start \"\" /wait msiexec /i \"{file}\" /qn /norestart & (if errorlevel 1 start \"\" \"{x}\" daemon){open}\"");
+    let mut c = Command::new("cmd");
+    // Not from the folder of the program, which may have to go.
+    c.raw_arg(line).current_dir(slashes(&std::env::temp_dir().to_string_lossy()));
+    sys::quietly(&mut c);
+    Err("The new version was fetched, but could not be installed".into())
+}
+
 /// Stand among the applications that Windows can remove. The installer hides
 /// the entry it gets from Windows, as that one would not ask our question.
 fn list(program: &Path) -> io::Result<()> {
