@@ -12,7 +12,7 @@ const WHERE: &str = if cfg!(windows) {
 
 #[rustfmt::skip]
 pub const PAGE: Page = Page {
-    what: &[WHERE, "Next come files whose details fit: who made a song or a document, its title and album, when a photo was taken, and with which camera. Zeph reads them beforehand, when the computer has nothing else to do, and keeps them here.", "Last it looks for your words inside texts, PDFs, and documents of Word, Excel, PowerPoint and LibreOffice. That happens only while you search and stops when you type on or close. Folders of programs and the system are only read when you search in one of them. It can be turned off in the settings.", "A folder can be entered in the panel at the right, to select several things at once and open, copy or delete them together."],
+    what: &[WHERE, "Next come files whose details fit: who made a song or a document, its title and album, when a photo was taken, and with which camera. Zeph reads them beforehand, when the computer has nothing else to do, and keeps them here.", "Last it looks for your words inside texts, PDFs, and documents of Word, Excel, PowerPoint and LibreOffice. That happens only while you search and stops when you type on or close. The settings of the system are read as well, and here also programs when little was found. What you looked for is marked. It can be turned off in the settings.", "A folder can be entered in the panel at the right, to select several things at once and open, copy or delete them together."],
     tries: &[("report .pdf", "Only PDF files"), ("photo >10mb", "Larger than 10 MB"), ("~/", "Walk through folders"), ("invoice 2024", "Several words, in any order")],
     keys: &[("Enter", "Open with the usual application"), ("Right", "Choose another application, or enter the folder"), ("Tab", "Take the word as a filter, or enter the folder"), ("Space", "In a folder: select it as well"), ("Ctrl+A", "In a folder: select everything")],
     filters: "A type (.docx), a place (downloads), a time (today, week, month, year) or a size (>10mb). Types and sizes are taken as you type a space; the others with Tab. The button at the end of the field lists them all.",
@@ -21,7 +21,7 @@ pub const PAGE: Page = Page {
         ("By kind", &[("invoice .pdf", "One type"), ("holiday .jpg", "Pictures"), (".zip", "All archives")]),
         ("By time and size", &[("notes today", "Changed today"), ("report week", "In the last seven days"), ("video >500mb", "Large ones"), ("log <10kb", "Small ones")]),
         ("Details", &[("bowie heroes", "A song, whatever its file is called"), ("canon june 2023", "Photos by camera and by month"), ("photos paris 2022", "A folder and a detail, mixed as you like")]),
-        ("Inside files", &[("call the plumber", "Files with all these words in them"), ("\"pay the rent\"", "Exactly these words, one after the other"), ("total .xlsx", "Only in spreadsheets")]),
+        ("Inside files", &[("call the plumber", "Files with all these words in them"), ("\"pay the rent\"", "Exactly these words, one after the other"), ("port=4500", "Signs count too: = \" ' ? ! ; and all others"), ("total .xlsx", "Only in spreadsheets")]),
         ("By place", &[("trips rome", "What is in Trips/Rome"), ("setup downloads", "Then Tab: only in Downloads"), ("~/Documents/", "Walk through a folder"), (if cfg!(windows) { "C:/" } else { "/etc/" }, "Anywhere on the disk")]),
     ],
     at_home: false,

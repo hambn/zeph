@@ -7,7 +7,7 @@ mod read;
 mod simplify;
 mod write;
 pub use number::{fraction, number, plain, pretty, raised};
-pub use read::read;
+pub use read::{is_named, read};
 
 use std::f64::consts::{E, PI, TAU};
 

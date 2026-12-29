@@ -4,7 +4,7 @@ use super::{BAR, LIST, PAD, SIDE, TALL, TOP, WIDE};
 use crate::item::{Act, Action, Art, Details, Icon, What, action};
 use crate::launcher::{App, Browser, Hit, hero, rows};
 use crate::tools::playing;
-use crate::ui::{art, doc};
+use crate::ui::{art, doc, marks};
 use crate::ui::glyphs::Glyph;
 use crate::ui::kit::{CARD, FAINT, HOVER, MUTED, TEXT};
 use paint::canvas::{Canvas, Color, Fill, Rect, rect};
@@ -49,6 +49,7 @@ pub(super) fn details(a: &mut App, c: &mut Canvas) {
         return;
     }
     let files = matches!(d.art, Art::Files);
+    let sought = marks::sought(a);
     let mut y = if files {
         inside(a, c, &d, rect(p.x, p.y, p.w, 0.0));
         p.y + 58.0 + INSIDE_VIEW + 8.0
@@ -58,8 +59,10 @@ pub(super) fn details(a: &mut App, c: &mut Canvas) {
         art::draw(a, c, &d, p, p.y + 22.0)
     };
     if !files && !bare && !d.title.is_empty() {
-        for l in a.kit.fonts.wrap(&d.title, 19.0, Weight::Bold, w, 2) {
-            a.kit.middle(c, rect(x, y, w, 24.0), &l, 19.0, Weight::Bold, TEXT);
+        let lines = a.kit.fonts.wrap(&d.title, 19.0, Weight::Bold, w, 2);
+        for (l, m) in lines.iter().zip(marks::of(&sought, &lines)) {
+            let wide = a.kit.fonts.width(l, 19.0, Weight::Bold);
+            a.kit.put(c, x + (w - wide) / 2.0, y + 12.0, l, 19.0, Weight::Bold, TEXT, &m);
             y += 25.0;
         }
     }
@@ -69,8 +72,10 @@ pub(super) fn details(a: &mut App, c: &mut Canvas) {
     if !files && !d.about.is_empty() {
         let room = ((bottom - y - least - d.facts.len() as f32 * 26.0 - 50.0) / 19.0).clamp(1.0, 4.0) as usize;
         y += 2.0;
-        for l in a.kit.fonts.wrap(&d.about, 13.5, Weight::Regular, w - 20.0, room) {
-            a.kit.middle(c, rect(x, y, w, 19.0), &l, 13.5, Weight::Regular, MUTED);
+        let lines = a.kit.fonts.wrap(&d.about, 13.5, Weight::Regular, w - 20.0, room);
+        for (l, m) in lines.iter().zip(marks::of(&sought, &lines)) {
+            let wide = a.kit.fonts.width(l, 13.5, Weight::Regular);
+            a.kit.put(c, x + (w - wide) / 2.0, y + 9.5, l, 13.5, Weight::Regular, MUTED, &m);
             y += 19.0;
         }
     }
@@ -88,7 +93,9 @@ pub(super) fn details(a: &mut App, c: &mut Canvas) {
         }
         a.pointer.hits.push((r, Hit::Fact(i)));
         let kw = a.kit.line(c, x + 4.0, y + 13.0, 160.0, k, 13.0, Weight::Regular, FAINT);
-        a.kit.right(c, x + w - 4.0, y + 13.0, w - kw - 28.0, v, 13.0, Weight::Regular, Color(0xd8f4f5f7));
+        let v = [a.kit.fonts.fit(v, 13.0, Weight::Regular, w - kw - 28.0)];
+        let wide = a.kit.fonts.width(&v[0], 13.0, Weight::Regular);
+        a.kit.put(c, x + w - 4.0 - wide, y + 13.0, &v[0], 13.0, Weight::Regular, Color(0xd8f4f5f7), &marks::of(&sought, &v)[0]);
         y += 26.0;
     }
     if !d.tags.is_empty() && y + 34.0 < bottom - least {

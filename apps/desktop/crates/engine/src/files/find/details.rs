@@ -57,10 +57,11 @@ fn is(i: &Item, dir: &str, name: &str) -> bool {
 }
 
 /// How a word is in a text: as one of its own, at the beginning of one or
-/// anywhere. Short ones are in everything, so they have to stand alone.
+/// anywhere. Short ones are in everything, so they have to stand alone, unless
+/// there is a sign in them.
 fn has(text: &str, word: &(String, Word)) -> Option<bool> {
     let (w, find) = word;
-    if w.chars().count() > 2 {
+    if w.chars().count() > 2 || w.contains(|c: char| !c.is_alphanumeric()) {
         return begins(text.as_bytes(), find).filter(|b| *b || w.len() > 3);
     }
     text.split(|c: char| !c.is_alphanumeric()).any(|t| t.eq_ignore_ascii_case(w)).then_some(true)
@@ -143,6 +144,13 @@ mod tests {
         // In the middle of a word, when it is long enough.
         assert_eq!(find("tung"), ["Music/03.flac"]);
         assert_eq!(find("tun").len(), 0);
+        // Signs are looked for as they are, but one between words may be missing.
+        s.put("Music/04.mp3", &mp3("AC/DC", "What's Next? (Live!)", "\"Hits\" & More; #1"));
+        assert!(follow(&s));
+        for q in ["what's", "next?", "(live!)", "\"hits\"", "& more", "more;", "#1", "\"hits\" & more", "next - live!", "ac/dc", "ac/dc next"] {
+            assert_eq!(find(q), ["Music/04.mp3"], "{q}");
+        }
+        assert_eq!(find("next!").len(), 0);
         // A word may be that of the folder or of the file.
         assert_eq!(find("photos canon"), ["Photos/IMG_1.jpg"]);
         assert_eq!(find("img canon"), ["Photos/IMG_1.jpg"]);

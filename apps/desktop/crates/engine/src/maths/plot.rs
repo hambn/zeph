@@ -1,6 +1,6 @@
 //! Graphs: which curves a text asks for, and where they run.
 
-use crate::maths::expr::{X, read};
+use crate::maths::expr::{X, is_named, read};
 use crate::maths::zeros;
 
 #[derive(Clone, PartialEq, Debug)]
@@ -114,6 +114,9 @@ pub fn looks(text: &str) -> bool {
     let t = text.trim().to_lowercase();
     if ["graph ", "plot "].iter().any(|p| t.starts_with(p)) {
         return read_all(&t).is_some();
+    }
+    if t.contains('=') && is_named(&t) {
+        return false;
     }
     let part = t.contains(['^', '+', '*', '/', '(', '=', '²', '³', '|']) || t.contains(" - ") || t.starts_with("sin ") || t.starts_with("cos ") || t.starts_with("tan ");
     part && t.contains(['x', 'θ']) && read_all(&t).is_some_and(|c| c.iter().any(|c| match &c.kind {

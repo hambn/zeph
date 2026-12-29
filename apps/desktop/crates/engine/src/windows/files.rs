@@ -141,6 +141,14 @@ pub fn system_name(name: &str) -> bool {
     name == "AppData" || TOPS.iter().any(|t| t.eq_ignore_ascii_case(name))
 }
 
+/// Whether a folder of the system holds what people set there. Most of what
+/// Microsoft keeps among it is not.
+pub fn set(path: &str) -> bool {
+    let Some(low) = path.get(1..).filter(|p| p.starts_with(":/")).map(|p| p[2..].to_lowercase()) else { return false };
+    let below = |d: &str| low.strip_prefix(d).is_some_and(|r| r.is_empty() || r.starts_with('/'));
+    below("windows/system32/drivers/etc") || below("programdata") && !below("programdata/microsoft") && !below("programdata/package cache")
+}
+
 /// The files of a Linux inside this Windows are lists of their own.
 pub fn more_lists(base: &Path, which: &str) -> Vec<String> {
     guest::lists(base, which)

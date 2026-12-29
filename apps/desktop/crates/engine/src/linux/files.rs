@@ -1,7 +1,7 @@
 //! Where files are: the user's folders, bookmarks and drives, what was opened
 //! lately, and the trash.
 
-use crate::files::{Changed, Item, Mark, Place, Root, Roots, SYSTEM, Tells};
+use crate::files::{Changed, Item, Mark, Place, Root, Roots, SET, SYSTEM, Tells};
 use crate::{dirs, web};
 use std::fs::{DirEntry, File, Metadata};
 use std::io::Write;
@@ -135,6 +135,11 @@ pub fn system_name(name: &str) -> bool {
 /// Whether a folder is anywhere in the system.
 pub fn below_system(path: &str) -> bool {
     path.split('/').nth(1).is_some_and(|p| SYSTEM.contains(&p))
+}
+
+/// Whether a folder of the system holds what people set there.
+pub fn set(path: &str) -> bool {
+    path.strip_prefix('/').is_some_and(|p| SET.iter().any(|s| p.strip_prefix(s).is_some_and(|r| r.is_empty() || r.starts_with('/'))))
 }
 
 /// Systems inside this one, whose files are listed in another way.

@@ -359,4 +359,3 @@ fn words(b: &[u8], t: &mut Tags) -> Option<()> {
     }
     Some(())
 }
-

@@ -30,7 +30,21 @@ impl Word {
         Word { word: word.to_vec(), a, b: by.iter().copied().find(|i| word[*i] != word[a]).unwrap_or(word.len().max(1) - 1) }
     }
 
-    fn is_at(&self, text: &[u8], i: usize) -> bool {
+    pub fn len(&self) -> usize {
+        self.word.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.word.is_empty()
+    }
+
+    /// Whether it begins with a sign, as ".rs" or "=5". Such a word needs
+    /// nothing before it to stand on its own.
+    pub fn is_sign(&self) -> bool {
+        self.word.first().is_some_and(u8::is_ascii_punctuation)
+    }
+
+    pub fn is_at(&self, text: &[u8], i: usize) -> bool {
         text.get(i..i + self.word.len()).is_some_and(|t| t.eq_ignore_ascii_case(&self.word))
     }
 

@@ -1,9 +1,14 @@
-//! How well a name fits what was typed.
+//! How well a name fits what was typed, and where it does.
+
+use std::ops::Range;
 
 /// Lowercase, without accents, so "pokemon" finds "Pokémon".
 pub fn fold(s: &str) -> String {
-    s.chars()
-        .flat_map(char::to_lowercase)
+    s.chars().flat_map(folded).collect()
+}
+
+fn folded(c: char) -> impl Iterator<Item = char> {
+    c.to_lowercase()
         .map(|c| match c {
             'à'..='å' | 'ā' | 'ă' | 'ą' => 'a',
             'ç' | 'ć' | 'č' => 'c',
@@ -20,7 +25,102 @@ pub fn fold(s: &str) -> String {
             c => c,
         })
         .filter(|c| !matches!(c, '\u{300}'..='\u{36f}'))
-        .collect()
+}
+
+/// What was typed without the quotes around it, and whether there were any:
+/// then only all of it, just so, counts. The last one may still be missing.
+/// Other quotes are looked for like any letter.
+pub fn quoted(text: &str) -> (&str, bool) {
+    let t = text.trim();
+    let inner = t.strip_prefix('"').map(|r| r.strip_suffix('"').unwrap_or(r)).filter(|r| !r.contains('"') && !r.trim().is_empty());
+    (inner.unwrap_or(t).trim(), inner.is_some())
+}
+
+/// Each word of a text. The halves of a Persian one count as two.
+pub fn words(text: &str) -> impl Iterator<Item = &str> {
+    text.split(|c: char| c.is_whitespace() || c == '\u{200c}').filter(|w| !w.is_empty())
+}
+
+/// How many bytes from there on are space between words.
+fn space(t: &[u8], from: usize) -> usize {
+    let mut i = from;
+    loop {
+        i += match t.get(i..) {
+            Some([c, ..]) if c.is_ascii_whitespace() => 1,
+            Some([0xc2, 0xa0, ..]) => 2,
+            Some([0xe2, 0x80, 0x8c, ..]) => 3,
+            _ => return i - from,
+        };
+    }
+}
+
+/// Where the next word may begin when one ended at `i`. On a new line that may
+/// be after what makes it a comment or a list, too.
+pub fn next_word(t: &[u8], i: usize) -> [Option<usize>; 2] {
+    let n = space(t, i);
+    if n == 0 {
+        return [None; 2];
+    }
+    let next = i + n;
+    let signs = if t[i..next].contains(&b'\n') { t[next..].iter().take_while(|c| b"#/*;>-|%!".contains(c)).count() } else { 0 };
+    [Some(next), (signs > 0).then(|| next + signs + space(t, next + signs))]
+}
+
+/// Which parts of a text are what was looked for: all of it where it is there,
+/// or else each of its words. In their order, and none in another.
+pub fn marks(typed: &str, text: &str) -> Vec<Range<usize>> {
+    let alike = |c: char| match c {
+        '’' | '‘' => '\'',
+        '“' | '”' => '"',
+        c => c,
+    };
+    let (typed, exact) = quoted(typed);
+    let typed: String = fold(typed).chars().map(alike).collect();
+    if typed.is_empty() || text.is_empty() {
+        return Vec::new();
+    }
+    let (mut low, mut from) = (String::with_capacity(text.len()), Vec::with_capacity(text.len() + 1));
+    for (i, c) in text.char_indices() {
+        folded(c).map(alike).for_each(|c| low.push(c));
+        from.resize(low.len(), i);
+    }
+    from.push(text.len());
+    let (all, t) = (words(&typed).collect::<Vec<_>>(), low.as_bytes());
+    let mut out: Vec<Range<usize>> = Vec::new();
+    // Where the words that come next end.
+    let follow = |at: usize| all[1..].iter().try_fold(at, |at, w| next_word(t, at).into_iter().flatten().find(|i| t[*i..].starts_with(w.as_bytes())).map(|i| i + w.len()));
+    let alone = |r: &Range<usize>| [low[..r.start].chars().next_back(), low[r.end..].chars().next()].map(|c| !c.is_some_and(char::is_alphanumeric));
+    if all.len() > 1 || exact {
+        out.extend(low.match_indices(all[0]).filter_map(|(i, w)| Some(i..follow(i + w.len())?)));
+    }
+    if out.is_empty() && !exact {
+        let mut each = |w: &str| {
+            let (n, sign) = (w.chars().count(), !w.contains(char::is_alphanumeric));
+            if sign && n == 1 && all.len() > 1 {
+                return;
+            }
+            // Short ones are in the middle of everything.
+            let fits = |r: &Range<usize>| match alone(r) {
+                _ if sign || n > 3 => true,
+                [before, after] => before && (n > 2 || after),
+            };
+            out.extend(low.match_indices(w).map(|(i, w)| i..i + w.len()).filter(fits));
+        };
+        for w in &all {
+            each(w);
+            // "music/live" is a name in a folder.
+            w.split('/').filter(|p| p.len() < w.len() && !p.is_empty()).for_each(&mut each);
+        }
+    }
+    out.sort_by_key(|r| (r.start, r.end));
+    let mut one: Vec<Range<usize>> = Vec::new();
+    for r in out.into_iter().map(|r| from[r.start]..from[r.end]) {
+        match one.last_mut() {
+            Some(l) if r.start <= l.end => l.end = l.end.max(r.end),
+            _ => one.push(r),
+        }
+    }
+    one
 }
 
 fn boundary(b: &[u8], i: usize) -> bool {
@@ -42,7 +142,7 @@ pub fn score(q: &str, name: &str) -> f32 {
     }
     let mut inside = false;
     for (i, _) in name.match_indices(q) {
-        if boundary(nb, i) {
+        if boundary(nb, i) || qb[0].is_ascii_punctuation() {
             return 76.0 + short;
         }
         inside = true;
@@ -146,5 +246,40 @@ mod tests {
         assert!(s("studio visual", "Visual Studio Code") > 60.0);
         assert!(s("pokemon", "Pokémon") == 100.0);
         assert_eq!(to_latin("بهقثبخط").unwrap(), "firefox");
+    }
+
+    #[test]
+    fn quotes_are_only_those_around_it() {
+        assert_eq!(quoted(" \"a b\" "), ("a b", true));
+        assert_eq!(quoted("\"a b"), ("a b", true));
+        for t in ["\"", "\"\"", "\"tmi\" is (!)", "x=\"base\"", "say \"hi\"", "\"a\" or \"b\""] {
+            assert_eq!(quoted(t), (t, false));
+        }
+    }
+
+    #[test]
+    fn marks_what_was_looked_for() {
+        let m = |q: &str, t: &str| marks(q, t).into_iter().map(|r| t[r].to_string()).collect::<Vec<_>>();
+        assert_eq!(m("\"version\"", "ADD VERSION NUMBER(10); version"), ["VERSION", "version"]);
+        assert_eq!(m("pokemon", "The Poke\u{301}mon, Pokémon"), ["Poke\u{301}mon", "Pokémon"]);
+        // All of it, or else each.
+        assert_eq!(m("deep sea", "Sea, deep. The deep\tSea"), ["deep\tSea"]);
+        assert_eq!(m("deep sea", "Sea, deep"), ["Sea", "deep"]);
+        assert_eq!(m("\"deep sea\"", "Sea, deep"), Vec::<String>::new());
+        // Over two lines of a comment.
+        assert_eq!(m("accurate timing", "# getting accurate\n    # timing now"), ["accurate\n    # timing"]);
+        assert_eq!(m("a - b", "a\n- b"), ["a\n- b"]);
+        // Signs are what they are.
+        for q in ["=\"base\"", "(!)", "tcp-remote-port=4500", "it's", "a?b", "`x`", "c:\\d", "\"tmi\" is", "!="] {
+            assert_eq!(m(q, &format!("so {q}, then")), [q]);
+        }
+        assert_eq!(m("?", "what? yes?"), ["?", "?"]);
+        assert_eq!(m("it's \"so\"", "It’s “so”"), ["It’s “so”"]);
+        // Short words alone, or where one begins.
+        assert_eq!(m("u2 one", "U2, one; u20 bone"), ["U2, one".split_at(2).0, "one"]);
+        assert_eq!(m("music/live", "Live at Music"), ["Live", "Music"]);
+        assert_eq!(m("کتاب", "می\u{200c}خواهم كتاب"), ["كتاب"]);
+        assert_eq!(m("می خواهم", "می\u{200c}خواهم كتاب"), ["می\u{200c}خواهم"]);
+        assert_eq!((m("", "x"), m("x", ""), m("  ", "a b")), (vec![], vec![], vec![]));
     }
 }

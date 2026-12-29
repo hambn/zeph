@@ -5,7 +5,7 @@ use super::details::{INSIDE_CELL, INSIDE_COLUMNS, INSIDE_VIEW};
 use crate::item::{Icon, Mode, What};
 use crate::launcher::{App, Hit, hero, home};
 use crate::tools;
-use crate::ui::doc;
+use crate::ui::{doc, marks};
 use crate::ui::glyphs::Glyph;
 use crate::ui::kit::{CHOSEN, FAINT, HOVER, MUTED, TEXT, scroll_bar};
 use paint::canvas::{Canvas, Color, Rect, rect};
@@ -236,6 +236,8 @@ pub fn row(a: &mut App, c: &mut Canvas, i: usize, r: Rect, view: Rect) {
         a.kit.line(c, x, y, max, &a.list.rows[i].title, 14.5, Weight::Medium, TEXT);
     } else {
         a.kit.line(c, x, y - 8.5, max, &a.list.rows[i].title, 14.0, Weight::Medium, TEXT);
-        a.kit.line(c, x, y + 9.5, max, &a.list.rows[i].note, 12.0, Weight::Regular, FAINT);
+        let r = &a.list.rows[i];
+        let marks = if matches!(r.what, What::File(_)) { marks::of(a.field.text.trim(), std::slice::from_ref(&r.note)).remove(0) } else { Vec::new() };
+        a.kit.marked(c, x, y + 9.5, max, &r.note, 12.0, Weight::Regular, FAINT, &marks);
     }
 }

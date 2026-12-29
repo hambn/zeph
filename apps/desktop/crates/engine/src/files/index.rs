@@ -27,6 +27,8 @@ pub const FILLED: [&str; 8] = ["node_modules", "target", "__pycache__", "site-pa
 /// What only one program can make sense of: many thousands of pieces with
 /// numbers for names. These are in no list.
 pub const PIECES: [&str; 4] = ["/.git/objects", "/.git/lfs", "/repo/objects", "/.snapshots"];
+/// Folders with what is set on this computer, which people do write.
+pub const SET: [&str; 2] = ["etc", "usr/local/etc"];
 /// Folders at the top of a Linux that belong to it or to programs.
 pub const SYSTEM: [&str; 17] = ["usr", "etc", "var", "opt", "lib", "lib64", "lib32", "libx32", "bin", "sbin", "boot", "efi", "root", "nix", "gnu", "snap", "tmp"];
 /// What the user leaves out as well: names, or whole paths.

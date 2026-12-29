@@ -19,7 +19,7 @@ pub use details::{has_details, keep_details, read_details};
 pub use facts::{Facts, facts};
 pub use find::{Ask, Found, Want, find};
 pub use inside::{Hit, inside, renew};
-pub use index::{Root, Roots, SYSTEM, Tells, build_index, endings, leave_out};
+pub use index::{Root, Roots, SET, SYSTEM, Tells, build_index, endings, leave_out};
 pub use news::{Changed, Mark, catch_up, due, stale};
 pub use places::{Place, newest};
 pub use tags::{Tag, Tags};

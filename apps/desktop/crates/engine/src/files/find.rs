@@ -162,13 +162,21 @@ struct Query<'a> {
 
 impl<'a> Query<'a> {
     fn new(a: &Ask<'a>) -> Query<'a> {
-        let quoted = a.text.trim().strip_prefix('"').map(|t| t.trim_end_matches('"'));
-        let q = search::fold(&dirs::ours(quoted.unwrap_or(a.text).trim()));
+        Query::of(a, true)
+    }
+
+    /// `parts` is whether a slash is one between folders.
+    fn of(a: &Ask<'a>, parts: bool) -> Query<'a> {
+        let (typed, exact) = search::quoted(a.text);
+        let q = search::fold(&dirs::ours(typed));
         // A slash asks for the folder as well: "music/live".
-        let (in_dir, text) = match q.rsplit_once('/') {
+        let (in_dir, text) = match q.rsplit_once('/').filter(|_| parts) {
             Some((d, n)) => (Some(d.trim_start_matches('~').to_string()).filter(|d| !d.is_empty()), n.trim().to_string()),
             None => (None, q),
         };
+        // A sign between words, as in "artist - title", may be missing there.
+        let alone = |w: &str| w.chars().count() == 1 && !w.contains(char::is_alphanumeric);
+        let text = if !exact && text.split(' ').any(alone) && text.contains(char::is_alphanumeric) { text.split(' ').filter(|w| !alone(w)).collect::<Vec<_>>().join(" ") } else { text };
         let mut words: Vec<(String, Word)> = text.split(' ').filter(|w| !w.is_empty()).take(16).map(|w| (w.into(), Word::new(w.as_bytes()))).collect();
         // The longest is the rarest.
         words.sort_by_key(|w| std::cmp::Reverse(w.0.len()));
@@ -183,7 +191,7 @@ impl<'a> Query<'a> {
             bits: bits(text.replace(' ', "").as_bytes()),
             newest: text.is_empty() && in_dir.is_none(),
             hidden: text.starts_with('.') || a.want.under.as_deref().is_some_and(index::is_rest),
-            exact: quoted.is_some(),
+            exact,
             in_dir: in_dir.map(|d| (d.clone(), Word::new(d.as_bytes()))),
             home: dirs::text(&dirs::home()),
             now: SystemTime::now(),
@@ -299,7 +307,7 @@ fn lately(days: f32) -> f32 {
 fn begins(text: &[u8], w: &Word) -> Option<bool> {
     let (mut at, mut found) = (0, None);
     while let Some(i) = w.find(text, at) {
-        if i == 0 || !text[i - 1].is_ascii_alphanumeric() {
+        if i == 0 || w.is_sign() || !text[i - 1].is_ascii_alphanumeric() {
             return Some(true);
         }
         found = Some(false);
@@ -356,7 +364,11 @@ pub fn find_in(base: &Path, a: &Ask, early: impl FnOnce(Found)) -> Found {
     let sure = |o: &(f32, Item)| q.newest || o.0 > FITS - 20.0;
     // Not when there is no room for them.
     let placed = if own.iter().take_while(|o| sure(o)).count() < a.limit { placed(&q, folders, if a.brief { 3 } else { a.limit / 3 }) } else { Vec::new() };
-    let details = details::look(&q, base, a.limit);
+    let mut details = details::look(&q, base, a.limit);
+    if details.is_empty() && q.in_dir.is_some() {
+        // "AC/DC" is no folder.
+        details = details::look(&Query::of(a, false), base, a.limit);
+    }
     if !details.is_empty() {
         // Then nobody has to guess.
         own.retain(sure);
@@ -682,7 +694,6 @@ impl Scan<'_> {
 fn item(dir: &str, name: &str, is_dir: bool) -> Item {
     Item { path: format!("{}/{name}", dir.trim_end_matches('/')), name: name.into(), dir: is_dir }
 }
-
 
 #[cfg(test)]
 mod tests {

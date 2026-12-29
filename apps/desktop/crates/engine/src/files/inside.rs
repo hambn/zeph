@@ -35,6 +35,12 @@ const FULL: (Duration, u64) = (Duration::from_secs(10), 2 << 30);
 /// Found files are told about this often.
 const STEP: Duration = Duration::from_millis(250);
 const THREADS: usize = 4;
+/// With fewer than this the files of programs and the system are read too, but
+/// not more of them than so many.
+const LITTLE: usize = 5;
+const MANY: usize = 200_000;
+/// As many of those at once, as each takes room in memory.
+const ROUND: usize = 40_000;
 /// Past so many times what is wanted the words are common, and the best ones
 /// were read first.
 const ENOUGH: usize = 4;
@@ -51,9 +57,17 @@ impl Forms {
     fn new(w: &str) -> Forms {
         let low = w.to_lowercase();
         let mut v = vec![low.clone(), w.to_uppercase(), search::fold(w), low.replace('ی', "ي").replace('ک', "ك")];
-        // Halves of a Persian word are kept apart by something unseen.
-        if !low.is_ascii() {
-            v.push(low.replace(' ', "\u{200c}"));
+        // Documents have quotes that are bent.
+        if low.contains(['\'', '"']) {
+            let mut before = None;
+            v.push(low.chars().map(|c| {
+                let opens = !before.replace(c).is_some_and(char::is_alphanumeric);
+                match c {
+                    '\'' => '’',
+                    '"' => if opens { '“' } else { '”' },
+                    c => c,
+                }
+            }).collect());
         }
         let mut c = low.chars();
         v.extend(c.next().map(|f| f.to_uppercase().collect::<String>() + c.as_str()));
@@ -62,67 +76,128 @@ impl Forms {
         Forms(v.into_iter().filter(|w| !w.is_empty() && had.insert(w.clone())).map(|w| Word::new(w.as_bytes())).collect())
     }
 
-    fn find(&self, text: &[u8], from: usize) -> Option<usize> {
-        self.0.iter().filter_map(|w| w.find(text, from)).min()
+    fn is_in(&self, text: &[u8]) -> bool {
+        self.0.iter().any(|w| w.is_in(text))
+    }
+
+    /// Every place it is at, in their order.
+    fn places<'a>(&'a self, text: &'a [u8]) -> impl Iterator<Item = usize> + 'a {
+        // Where each form is next, so that one which is nowhere is looked for once.
+        let mut next: Vec<Option<usize>> = self.0.iter().map(|w| w.find(text, 0)).collect();
+        std::iter::from_fn(move || {
+            let at = next.iter().flatten().min().copied()?;
+            for (n, w) in next.iter_mut().zip(&self.0) {
+                if *n == Some(at) {
+                    *n = w.find(text, at + 1);
+                }
+            }
+            Some(at)
+        })
+    }
+
+    /// Where it ends when it is just there.
+    fn end(&self, text: &[u8], at: usize) -> Option<usize> {
+        self.0.iter().find(|w| w.is_at(text, at)).map(|w| at + w.len())
+    }
+
+    fn is_sign(&self) -> bool {
+        self.0.iter().any(Word::is_sign)
     }
 }
 
+/// Words that follow each other, with any space between them.
+struct Phrase {
+    words: Vec<Forms>,
+    /// The longest, as that is the rarest.
+    longest: usize,
+}
+
+impl Phrase {
+    fn new(text: &str) -> Phrase {
+        let words: Vec<&str> = search::words(text).take(16).collect();
+        let longest = (0..words.len()).rev().max_by_key(|i| words[*i].len()).unwrap_or(0);
+        Phrase { words: words.into_iter().map(Forms::new).collect(), longest }
+    }
+
+    fn find(&self, text: &[u8]) -> Option<usize> {
+        self.words.get(self.longest)?.places(text).find_map(|at| self.around(text, at))
+    }
+
+    /// Where it begins, when its longest word is there.
+    fn around(&self, text: &[u8], at: usize) -> Option<usize> {
+        let (before, rest) = self.words.split_at(self.longest);
+        let end = rest[0].end(text, at)?;
+        rest[1..].iter().try_fold(end, |end, w| search::next_word(text, end).into_iter().flatten().find_map(|i| w.end(text, i)))?;
+        before.iter().rev().try_fold(at, |at, w| {
+            // A word, and no more than this between the two.
+            let ends = (at.saturating_sub(WIDE)..at).rev().filter(|i| search::next_word(text, *i).contains(&Some(at)));
+            ends.flat_map(|e| w.0.iter().filter_map(move |w| e.checked_sub(w.len()).filter(|i| w.is_at(text, *i)))).next()
+        })
+    }
+}
+
+/// So much space may be between two words, as lines begin far to the right.
+const WIDE: usize = 60;
+
 struct Words {
-    /// All of it as one, when it is several.
-    whole: Option<Forms>,
-    /// Each, the longest first, as that is the rarest.
-    each: Vec<Forms>,
-    /// It was put in quotes: only the whole counts.
-    exact: bool,
+    all: Phrase,
+    /// It was put in quotes: only the whole counts, best with the quotes.
+    exact: Option<Phrase>,
 }
 
 impl Words {
     fn new(text: &str) -> Option<Words> {
-        let quoted = text.trim().strip_prefix('"').map(|t| t.trim_end_matches('"'));
-        let mut each: Vec<&str> = quoted.unwrap_or(text).split(|c: char| c.is_whitespace() || c == '\u{200c}').filter(|w| !w.is_empty()).take(16).collect();
-        let whole = each.join(" ");
-        if whole.chars().count() < 3 {
+        let (inner, exact) = search::quoted(text);
+        let n = search::words(inner).map(|w| w.chars().count()).sum::<usize>();
+        // Two signs say as much as three letters.
+        if n < if inner.contains(|c: char| c.is_ascii_punctuation()) { 2 } else { 3 } {
             return None;
         }
-        each.sort_by_key(|w| std::cmp::Reverse(w.len()));
-        Some(Words { whole: (each.len() > 1).then(|| Forms::new(&whole)), each: each.into_iter().map(Forms::new).collect(), exact: quoted.is_some() })
+        Some(Words { all: Phrase::new(inner), exact: exact.then(|| Phrase::new(&format!("\"{inner}\""))) })
     }
 
     /// Where they are best, and how good that is: 3 for just what was typed, 2
     /// for a whole line with all of them, 1 for anywhere.
     fn find(&self, text: &[u8]) -> Option<(f32, usize)> {
-        let (longest, others) = self.each.split_first()?;
-        let first = longest.find(text, 0)?;
-        let Some(whole) = &self.whole else {
-            // One that begins with it, among the first of them.
-            let mut at = first;
-            for _ in 0..50 {
-                if at == 0 || !text[at - 1].is_ascii_alphanumeric() {
-                    return Some((3.0, at));
-                }
-                let Some(next) = longest.find(text, at + 1) else { break };
-                at = next;
-            }
-            return Some((1.5, first));
-        };
-        if let Some(at) = whole.find(text, 0) {
-            return Some((3.0, at));
+        let longest = &self.all.words[self.all.longest];
+        let first = longest.places(text).next()?;
+        if let Some(at) = self.exact.as_ref().and_then(|e| e.find(text)) {
+            return Some((4.0, at));
         }
-        if self.exact || others.iter().any(|w| w.find(text, 0).is_none()) {
+        if self.all.words.len() == 1 {
+            // One that begins with it, among the first of them.
+            let begins = longest.places(text).take(50).find(|at| *at == 0 || longest.is_sign() || !text[at - 1].is_ascii_alphanumeric());
+            return Some(begins.map_or((1.5, first), |at| (3.0, at)));
+        }
+        // For what has all of them only.
+        let others = || self.all.words.iter().enumerate().filter(|(i, _)| *i != self.all.longest).map(|w| w.1);
+        if others().any(|w| !w.is_in(text)) {
             return None;
         }
-        let mut at = first;
-        for _ in 0..200 {
-            let (from, to) = line(text, at);
-            if others.iter().all(|w| w.find(&text[from..to], 0).is_some()) {
+        if let Some(at) = self.all.find(text) {
+            return Some((3.0, at));
+        }
+        if self.exact.is_some() {
+            return None;
+        }
+        let mut to = 0;
+        for at in longest.places(text).take(2000) {
+            // Once for each line.
+            if at < to {
+                continue;
+            }
+            let from;
+            (from, to) = line(text, at);
+            if others().all(|w| w.is_in(&text[from..to])) {
                 return Some((2.0, at));
             }
-            let Some(next) = longest.find(text, to) else { break };
-            at = next;
         }
-        Some((1.0, first))
+        Some((LOOSE, first))
     }
 }
+
+/// How good a file is that has the words anywhere.
+const LOOSE: f32 = 1.0;
 
 /// The line that a place is in.
 fn line(text: &[u8], at: usize) -> (usize, usize) {
@@ -183,11 +258,31 @@ impl Tries {
     }
 }
 
-/// Whether there may be something for people in one of the other folders.
-fn worth(dir: &str, home: &str) -> bool {
-    let Some(inner) = dir.strip_prefix(home) else { return false };
-    let mut parts = inner.split('/');
-    !inner.contains("/AppData/Local") && !parts.any(|p| FILLED.contains(&p) || [".git", "Trash", ".cargo", ".rustup", ".npm", ".steam", "Steam"].contains(&p) || p.to_ascii_lowercase().contains("cache"))
+/// Which files a search goes on with.
+#[derive(Clone, Copy, PartialEq)]
+enum Turn {
+    /// The user's own.
+    Own,
+    /// What is set on this computer.
+    Set,
+    /// That, and hidden files.
+    Near,
+    /// Those of programs and the system.
+    Last,
+}
+
+/// When one of the other folders is read, if ever.
+fn turn(dir: &str, home: &str) -> Option<Turn> {
+    if os::files::set(dir) {
+        return Some(Turn::Set);
+    }
+    // Copies, and what was thrown away.
+    if dir.split('/').any(|p| [".git", "Trash"].contains(&p) || p.to_ascii_lowercase().contains("cache")) {
+        return None;
+    }
+    let inner = dir.strip_prefix(home).filter(|i| !i.contains("/AppData/Local"));
+    let near = inner.is_some_and(|i| !i.split('/').any(|p| FILLED.contains(&p) || [".cargo", ".rustup", ".npm", ".steam", "Steam"].contains(&p)));
+    Some(if near { Turn::Near } else { Turn::Last })
 }
 
 struct Collect<'a> {
@@ -196,8 +291,12 @@ struct Collect<'a> {
     warm: HashMap<&'a str, f32>,
     /// Folders that take long to read from.
     far: Vec<String>,
+    /// Our own, where everything is that was ever copied.
+    ours: [String; 2],
     home: String,
     now: SystemTime,
+    /// So many of the last ones were read already.
+    skip: usize,
     /// What is known of each ending.
     ends: HashMap<String, Option<Sort>>,
 }
@@ -215,8 +314,10 @@ impl<'a> Collect<'a> {
             used: a.used.iter().map(|u| (u.0.as_str(), u.1)).collect(),
             warm,
             far: os::files::roots().all.into_iter().filter(|r| r.tells == Tells::Far).map(|r| r.path).collect(),
+            ours: [dirs::state(), dirs::cache()].map(|p| dirs::text(&p)),
             home: dirs::text(&dirs::home()),
             now: SystemTime::now(),
+            skip: 0,
             ends: HashMap::new(),
         }
     }
@@ -231,10 +332,10 @@ impl<'a> Collect<'a> {
         s
     }
 
-    fn part(&mut self, p: &Part, rest: bool, out: &mut Tries) {
+    fn part(&mut self, p: &Part, when: Turn, out: &mut Tries) {
         let fits = match &self.want.under {
             Some(u) => within(p.dir, u),
-            None => !(rest && !worth(p.dir, &self.home)) && !self.far.iter().any(|f| within(p.dir, f)),
+            None => (when == Turn::Own || turn(p.dir, &self.home).is_some_and(|t| t == when || t == Turn::Set && when == Turn::Near)) && !self.far.iter().chain(&self.ours).any(|f| within(p.dir, f)),
         };
         if !fits || os::files::asleep(p.dir) {
             return;
@@ -248,7 +349,14 @@ impl<'a> Collect<'a> {
         for Line { dir, name, .. } in lines(p.names) {
             let Some(name) = std::str::from_utf8(name).ok().filter(|_| !dir) else { continue };
             let Some(sort) = self.sort(name) else { continue };
+            if when == Turn::Last && out.all.len() >= ROUND {
+                return;
+            }
             if self.want.any() && !self.want.name(false, &name.to_lowercase()) {
+                continue;
+            }
+            if when == Turn::Last && self.skip > 0 {
+                self.skip -= 1;
                 continue;
             }
             // Only a folder with a used file in it is worth asking.
@@ -265,14 +373,14 @@ impl<'a> Collect<'a> {
     }
 
     /// Every file of a list that may have words in it, the likely ones first.
-    fn all(&mut self, base: &Path, list: &str) -> Tries {
+    fn all(&mut self, base: &Path, when: Turn) -> Tries {
         let mut out = Tries::default();
-        for Open { list: all, news, .. } in open(base, list) {
+        for Open { list: all, news, .. } in open(base, if when == Turn::Own { OWN } else { REST }) {
             let told = Told::by(&news);
-            parts(&news).filter(|p| p.sort != PartSort::Gone).for_each(|p| self.part(&p, list == REST, &mut out));
+            parts(&news).filter(|p| p.sort != PartSort::Gone).for_each(|p| self.part(&p, when, &mut out));
             let _ = all.each(|p| {
                 if !told.has(p.dir) {
-                    self.part(&p, list == REST, &mut out);
+                    self.part(&p, when, &mut out);
                 }
             });
         }
@@ -302,7 +410,7 @@ pub fn renew() {
 fn before(a: &Ask) -> Option<HashSet<String>> {
     let last = LAST.lock().unwrap();
     let l = last.as_ref().filter(|l| l.at.elapsed() < FRESH && l.want == *a.want && (a.brief || !l.brief))?;
-    (a.text.len() > l.text.len() && a.text.starts_with(&l.text) && !l.text.contains('"') && !a.text.contains('"')).then(|| l.paths.clone())
+    (a.text.len() > l.text.len() && a.text.starts_with(&l.text) && !search::quoted(&l.text).1 && !search::quoted(a.text).1).then(|| l.paths.clone())
 }
 
 /// Files with the words in them, the best first. `tell` is handed those found
@@ -319,20 +427,39 @@ pub fn inside_in(base: &Path, a: &Ask, mut tell: impl FnMut(Vec<Hit>)) -> Vec<Hi
     let (time, bytes) = if a.brief { BRIEF } else { FULL };
     let mut run = Run { a, words, now: collect.now, begun: Instant::now(), time, bytes, read: AtomicU64::new(0), cut: AtomicBool::new(false), found: Mutex::new(Vec::new()), count: AtomicUsize::new(0) };
     let mut out = Vec::new();
-    for list in [OWN, REST] {
-        // Hidden files and those of programs only when somebody looks for more.
-        if list == REST && a.brief && a.want.under.is_none() || run.over() {
-            continue;
+    // Hidden files and those of programs only when somebody looks for more.
+    let turns: &[Turn] = match a.want.under {
+        Some(_) => &[Turn::Own, Turn::Near],
+        None if a.brief => &[Turn::Own, Turn::Set],
+        None => &[Turn::Own, Turn::Near, Turn::Last],
+    };
+    for when in turns {
+        if run.over() {
+            break;
         }
-        let mut all = collect.all(base, list);
-        if let Some(old) = &old {
-            let mut v = std::mem::take(&mut all.all);
-            v.retain(|t| old.contains(&all.path(t)));
-            all.all = v;
+        if *when == Turn::Last && run.count.load(Relaxed) >= LITTLE {
+            // The next one can't rely on these being all.
+            run.cut.store(true, Relaxed);
+            break;
         }
-        run.go(&all, &mut out, &mut tell);
-        run.settle(&mut out);
+        for round in 0.. {
+            collect.skip = round * ROUND;
+            let mut all = collect.all(base, *when);
+            let more = *when == Turn::Last && all.all.len() == ROUND;
+            if let Some(old) = &old {
+                let mut v = std::mem::take(&mut all.all);
+                v.retain(|t| old.contains(&all.path(t)));
+                all.all = v;
+            }
+            run.go(&all, &mut out, &mut tell);
+            run.settle(&mut out, false);
+            if !more || run.over() || run.count.load(Relaxed) >= LITTLE || round + 1 == MANY / ROUND {
+                run.cut.fetch_or(more, Relaxed);
+                break;
+            }
+        }
     }
+    run.settle(&mut out, true);
     if run.stopped() {
         return Vec::new();
     }
@@ -399,7 +526,7 @@ impl Run<'_> {
                 if last.elapsed() > STEP && !self.stopped() {
                     last = Instant::now();
                     let had = out.len();
-                    self.settle(out);
+                    self.settle(out, false);
                     if out.len() > had {
                         tell(out.clone());
                     }
@@ -408,10 +535,11 @@ impl Run<'_> {
         });
     }
 
-    /// Add the best of what is new.
-    fn settle(&self, out: &mut Vec<Hit>) {
-        let mut v: Vec<(f32, Hit)> = self.found.lock().unwrap().iter().filter(|f| !out.iter().any(|o| o.item.path == f.1.item.path)).cloned().collect();
-        v.sort_by(|a, b| b.0.total_cmp(&a.0));
+    /// Add the best of what is new. Those with the words here and there wait
+    /// for the end, as the very text may be in a file that is read last.
+    fn settle(&self, out: &mut Vec<Hit>, all: bool) {
+        let mut v: Vec<(f32, Hit)> = self.found.lock().unwrap().iter().filter(|f| (all || f.0 >= 0.0) && !out.iter().any(|o| o.item.path == f.1.item.path)).cloned().collect();
+        v.sort_by(|a, b| b.0.total_cmp(&a.0).then_with(|| a.1.item.path.cmp(&b.1.item.path)));
         let room = self.a.limit.saturating_sub(out.len());
         out.extend(v.into_iter().take(room).map(|f| f.1));
     }
@@ -427,9 +555,14 @@ impl Run<'_> {
         self.read.fetch_add(b.len() as u64, Relaxed);
         let Some((good, at)) = self.words.find(b) else { return };
         let days = m.modified().ok().and_then(|t| self.now.duration_since(t).ok()).map_or(0.0, |d| d.as_secs_f32() / 86400.0);
+        // What was put aside comes after what is in use.
+        let aside = [".pacsave", ".pacnew", ".rpmsave", ".rpmnew", ".dpkg-old", ".dpkg-dist", ".bak", ".old", ".orig", "~"].iter().any(|e| path.ends_with(e));
         let hit = Hit { item: Item::new(path, false), line: shown(b, at), at };
-        self.count.fetch_add(1, Relaxed);
-        self.found.lock().unwrap().push((good * 4.0 + t.much + 4.0 / (1.0 + days / 30.0), hit));
+        let much = good * 4.0 + t.much + 4.0 / (1.0 + days / 30.0) - if aside { 5.0 } else { 0.0 };
+        if good > LOOSE {
+            self.count.fetch_add(1, Relaxed);
+        }
+        self.found.lock().unwrap().push((if good > LOOSE { much } else { much - 1000.0 }, hit));
     }
 }
 
@@ -472,17 +605,53 @@ mod tests {
         let v = names("plumber sink");
         assert_eq!((v.len(), v[0].as_str()), (3, "notes/sink.txt"));
         assert_eq!(names("\"the plumber\"").len(), 4);
+        assert_eq!(names("\"plumber the\"").len(), 0);
         assert_eq!(names("über"), ["code/main.rs"]);
         assert_eq!(names("GRÖSSE").len() + names("pl").len() + names("zebra").len(), 0);
         assert_eq!(names("GRÖßE"), ["code/main.rs"]);
         put(&s, "notes/fa.txt", "من می\u{200c}خواهم كتاب".as_bytes());
         s.list();
         assert_eq!([names("می خواهم"), names("می\u{200c}خواهم"), names("کتاب من")], [["notes/fa.txt"]; 3]);
-        assert_eq!(names("plumber").len(), 4);
+        // Hidden ones too, after the others.
+        let v = names("plumber");
+        assert_eq!((v.len(), v[4].as_str()), (5, ".hidden/conf"));
         let only = |w: Want| found(&s, "plumber", w).into_iter().map(|f| f.0).collect::<Vec<_>>();
         assert_eq!(only(Want { ends: vec!["md".into()], ..Want::default() }), ["notes/other.md"]);
         assert_eq!(only(Want { under: Some(s.at(".hidden")), ..Want::default() }), [".hidden/conf"]);
         assert_eq!(only(Want { over: Some(1 << 20), ..Want::default() }).len(), 0);
+    }
+
+    #[test]
+    fn signs_are_found_as_they_are() {
+        let s = Scene::new("inside-signs", Tells::Time);
+        put(&s, "set.conf", b"# debug options as it will defeat getting\n\t# accurate timing information.\n# \"base\" regular debug, \"tmi\" is excessive (!) and\n#   tcp-remote-port=4500 in the client's conn\n# plutodebug=\"base\"\nif (a != b && c?.d) { `x`; } // <ip or hostname>, [1]\n");
+        put(&s, "other.conf", b"base tcp remote port 4500, options that defeat debug: the timing is accurate as information gets it will\n\nas getting");
+        put(&s, "bent.txt", "Say \u{201c}base\u{201d}, it\u{2019}s so".as_bytes());
+        s.list();
+        let names = |q: &str| found(&s, q, Want::default()).into_iter().map(|f| f.0).collect::<Vec<_>>();
+        for q in ["tcp-remote-port=4500", "client's", "(!)", "plutodebug=\"base\"", "=\"base\"", "\"tmi\" is excessive (!) and", "!=", "&&", "`x`", "`x`; }", "c?.d", "<ip or hostname>,", "[1]", "=4500", "//", "\"base\" regular"] {
+            assert_eq!(names(q), ["set.conf"], "{q}");
+        }
+        // Over two lines, and before one that has the words only.
+        assert_eq!(names("options as it will defeat getting accurate timing information"), ["set.conf", "other.conf"]);
+        assert_eq!(names("\"getting accurate timing\""), ["set.conf"]);
+        // Quotes around it ask for just that, best with quotes there too.
+        let v = names("\"base\"");
+        assert_eq!((v.len(), v[2].as_str()), (3, "other.conf"));
+        assert_eq!(names("\"tmi\"")[0], "set.conf");
+        assert_eq!(names("it's so"), ["bent.txt"]);
+        assert_eq!(names("?").len() + names("\"\"").len() + names("(?)").len(), 0);
+    }
+
+    #[test]
+    fn some_folders_come_first() {
+        let t = |d: &str| turn(d, "/home/me");
+        assert!(t("/home/me/.config/app") == Some(Turn::Near) && t("/home/me/x/node_modules/y") == Some(Turn::Last));
+        assert!(t("/home/me/.cache/app").is_none() && t("/home/me/x/.git").is_none());
+        #[cfg(not(windows))]
+        assert!(t("/etc") == Some(Turn::Set) && t("/etc/ssh") == Some(Turn::Set) && t("/etcetera") == Some(Turn::Last) && t("/usr/share") == Some(Turn::Last));
+        #[cfg(windows)]
+        assert!(t("C:/Windows/System32/drivers/etc") == Some(Turn::Set) && t("C:/ProgramData/ssh") == Some(Turn::Set) && t("C:/ProgramData/Microsoft/x") == Some(Turn::Last) && t("C:/Windows") == Some(Turn::Last));
     }
 
     #[test]

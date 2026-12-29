@@ -247,6 +247,14 @@ impl Reader {
     }
 }
 
+/// Whether an equation has names in it, as "tcp-port=80", that only make sense
+/// as maths letter by letter.
+pub fn is_named(text: &str) -> bool {
+    let letters = |w: &str| tokens(w).map_or(0, |t| t.iter().filter(|t| matches!(t, T::Var(_) | T::Const('e'))).count());
+    let (left, _) = text.split_once('=').unwrap_or((text, ""));
+    letters(left.trim()) == 3 && left.trim().chars().all(char::is_alphabetic) && left.contains(|c: char| !"abcxyz ".contains(c)) || text.split(|c: char| !c.is_alphabetic()).any(|w| letters(w) > 3)
+}
+
 fn tokens(text: &str) -> Option<Vec<T>> {
     let mut s = format!(" {} ", text.to_lowercase());
     for (from, to) in WORDS {

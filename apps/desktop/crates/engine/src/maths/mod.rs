@@ -18,7 +18,7 @@ use algebra::{factor, rewrite, series};
 use big::big;
 use calculus::{derivative, integral, limit};
 use equations::equation;
-use expr::{X, number, plain, pretty, raised, read};
+use expr::{X, is_named, number, plain, pretty, raised, read};
 use forms::{closed, prime, share};
 
 #[derive(Clone, PartialEq, Debug, Default)]
@@ -107,6 +107,9 @@ pub fn looks(text: &str) -> bool {
     let op = t.contains(['+', '*', '/', '^', '×', '÷', '!', '%', '=', '√', '−', '-', '(', '°', '<', '>']);
     let word = [" of ", " mod ", " off ", " on ", " plus ", " minus ", " times ", " choose ", " divided ", " xor ", " and ", " or ", " squared", " cubed", " out ", " as "].iter().any(|w| low.contains(w)) || low.starts_with("0x") || low.starts_with("0b") || low.starts_with("0o");
     let call = t.contains('(') && t.contains(')') && ["pi", "π", "e"].iter().any(|k| low.contains(k));
+    if low.contains('=') && is_named(&low) && topics::answer(&low).is_none() {
+        return false;
+    }
     if t.contains(['(', '^']) && low.split_once('=').is_some_and(|(l, r)| [l, r].iter().filter_map(|s| read(s)).map(|x| x.vars().len()).collect::<Vec<_>>() == [1, 1]) {
         return true;
     }
@@ -244,11 +247,15 @@ mod tests {
 
     #[test]
     fn tells_sums_from_words() {
-        for s in ["2+2", "sqrt 16", "5!", "15% of 80", "sin(30°)", "x^2 = 4", "0xff", "2 pi", "derivative of x^2"] {
+        for s in ["2+2", "sqrt 16", "5!", "15% of 80", "sin(30°)", "x^2 = 4", "0xff", "2 pi", "derivative of x^2", "y = 2x + 1", "2x + 3 = 7", "v = 3u + 2at", "ab = 12", "x + y = 5, x - y = 1", "sin(x) = 0.5", "max(3, x) = 5", "xyz = 6"] {
             assert!(looks(s), "{s}");
         }
         for s in ["firefox", "2048", "7-zip", "2024-05-01", "e-mail", "c++", "pi", "note 3", "1password", "mp3", "a-b"] {
             assert!(!looks(s) || answer(s, 0.0).is_none(), "{s}");
+        }
+        // Settings of programs are no equations.
+        for s in ["tcp-remote-port=4500", "port=4500", "ttl = 64", "log_level=3", "plutodebug=\"base\"", "index=5", "box=x", "max-age=3600", "size=2x"] {
+            assert!((!looks(s) || answer(s, 0.0).is_none()) && !plot::looks(s), "{s}");
         }
     }
 }

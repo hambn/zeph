@@ -5,6 +5,7 @@ use crate::item::*;
 use crate::launcher::{App, Hit};
 use crate::tools::{colours, emoji, maths, playing};
 use crate::ui::kit::{MUTED, TEXT};
+use crate::ui::marks;
 use paint::canvas::{Canvas, Color, Rect, rect};
 use paint::text::Weight;
 
@@ -100,11 +101,13 @@ pub fn draw(a: &mut App, c: &mut Canvas, d: &Details, p: Rect, y: f32) -> f32 {
             let r = rect(x, y - 6.0, w, 196.0);
             c.fill_round(r, 9.0, Color(0x38000000));
             let (weight, size, step) = if *code { (Weight::Mono, 11.5, 16.5) } else { (Weight::Regular, 14.0, 21.0) };
+            let sought = marks::sought(a);
             c.scrolled(r, 0.0, 30.0, |c| {
                 let n = (r.h / step) as usize + 1;
                 let lines = if *code { t.lines().take(n).map(String::from).collect() } else { a.kit.fonts.wrap(t, size, weight, w - 24.0, n) };
-                for (i, l) in lines.iter().enumerate() {
-                    a.kit.line(c, r.x + 12.0, r.y + 16.0 + i as f32 * step, w - 24.0, l, size, weight, Color(0xd0f4f5f7));
+                let marks = marks::of(&sought, &lines);
+                for (i, (l, m)) in lines.iter().zip(&marks).enumerate() {
+                    a.kit.marked(c, r.x + 12.0, r.y + 16.0 + i as f32 * step, w - 24.0, l, size, weight, Color(0xd0f4f5f7), m);
                 }
             });
             y + 204.0
