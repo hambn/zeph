@@ -227,11 +227,17 @@ fn frame(a: &mut App, h: &mut Paper) {
     a.step();
     let g = view::glass(a);
     h.draw(&g, &mut |f| view::draw(a, f));
-    if h.check.is_some() {
-        let kept = std::mem::take(&mut a.kit.painted);
-        h.compare(&mut |f| _ = view::draw(a, f));
-        a.kit.painted = kept;
+    if h.check.is_none() {
+        return;
     }
+    if a.kit.pics.more {
+        // Painting again would show icons that this frame had no time for.
+        h.check = Some(h.px.clone());
+        return;
+    }
+    let kept = std::mem::take(&mut a.kit.painted);
+    h.compare(&mut |f| _ = view::draw(a, f));
+    a.kit.painted = kept;
 }
 
 fn keep(h: &Paper, out: &str, back: Option<&str>) {
