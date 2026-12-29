@@ -1,5 +1,6 @@
 //! The pages, and the rows they share.
 
+mod about;
 mod data;
 mod extensions;
 pub(super) mod load;
@@ -129,6 +130,7 @@ impl ControlApp {
             Nav::Changed => self.changed(),
             Nav::Data => self.data(),
             Nav::Update => self.update(),
+            Nav::About => self.about(),
         }
     }
 }

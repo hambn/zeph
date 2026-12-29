@@ -141,7 +141,7 @@ fn entry(program: &Path) -> String {
 
 /// The entry that the AppImage carries for the tools that look inside: the app's.
 pub fn entry_inside() -> String {
-    settings(Path::new("zeph")).replacen("\nIcon=zeph\n", concat!("\nIcon=zeph\nX-AppImage-Version=", env!("CARGO_PKG_VERSION"), "\n"), 1)
+    settings(Path::new("zeph")).replacen("\nIcon=zeph\n", &format!("\nIcon=zeph\nX-AppImage-Version={}\n", crate::update::VERSION), 1)
 }
 
 /// The two entries and the icon as a package has them, below this folder.

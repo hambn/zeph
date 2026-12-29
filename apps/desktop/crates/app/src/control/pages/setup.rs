@@ -19,7 +19,7 @@ impl ControlApp {
         first.push(match (&f.other, f.installed) {
             (_, false) => Row::line(Glyph::Download, "Not installed yet", "Adds Zeph to your applications, for you alone, and starts it at login").button("Install", Do::Install),
             (Some(v), _) => {
-                let mine = env!("CARGO_PKG_VERSION");
+                let mine = crate::update::VERSION;
                 let t = if v == mine { format!("Another build of {v} is installed") } else { format!("Version {v} is installed") };
                 Row::line(Glyph::Download, t, format!("This file holds {mine}, and can take its place. Your settings and history stay.")).button(if numbers(v) < numbers(mine) { "Update" } else { "Use this one" }, Do::Install)
             }

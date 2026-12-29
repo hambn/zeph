@@ -94,6 +94,11 @@ impl ControlApp {
                 v.push(Group { title: page.name.into(), rows });
             }
         }
+        let rows: Vec<Row> = self.update().into_iter().flat_map(|g| g.rows).filter(|r| r.reset.is_some()).collect();
+        n += rows.len();
+        if !rows.is_empty() {
+            v.push(Group { title: "Updates".into(), rows });
+        }
         if self.keys.known && self.facts.installed && self.keys.desk != Desk::Other {
             // Not the key that opens Zeph: resetting must not lock anyone out.
             let rows: Vec<Row> = item::MODES.iter().map(|m| self.key_row(&m.id(), m.name, "Opens it from anywhere".into(), None)).filter(|r| r.reset.is_some()).collect();

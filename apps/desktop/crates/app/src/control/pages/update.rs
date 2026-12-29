@@ -1,8 +1,9 @@
-//! Its version, and the way to a newer one.
+//! The way to a newer version.
 
 use crate::control::{Commits, ControlApp, News};
 use crate::control::parts::{Below, Control, Do, Group, Nav, Row};
 use crate::item::Icon;
+use crate::prefs;
 use crate::ui::glyphs::Glyph;
 use crate::update::{self, Package};
 use engine::{dirs, files};
@@ -12,11 +13,11 @@ use paint::canvas::Color;
 const LINES: usize = 8;
 
 /// How it stands with newer versions, where that is the same for each way to one.
-fn state<T>(news: &News<T>, unasked: &str, check: Do, newer: impl FnOnce(&T) -> Row) -> Row {
+fn state<T>(news: &News<T>, unasked: &str, same: &str, check: Do, newer: impl FnOnce(&T) -> Row) -> Row {
     match news {
         News::Unasked => Row::line(Glyph::Download, "Updates", unasked).button("Check", check),
         News::Busy(t) => Row::line(Glyph::Clock, *t, "You can go on with other things"),
-        News::Same => Row::line(Glyph::Check, "Up to date", "There is nothing newer").button("Check", check),
+        News::Same => Row::line(Glyph::Check, "Up to date", same).button("Check", check),
         News::Newer(n) => newer(n),
         News::Failed(e) => {
             let mut r = Row::line(Glyph::Download, "That did not work", "").button("Try again", check);
@@ -29,12 +30,11 @@ fn state<T>(news: &News<T>, unasked: &str, check: Do, newer: impl FnOnce(&T) -> 
 
 impl ControlApp {
     pub(in crate::control) fn update(&self) -> Vec<Group> {
-        let mine = env!("CARGO_PKG_VERSION");
-        let mut rows = vec![Row::line(Glyph::Star, format!("Zeph {mine}"), "One program, with nothing in it from others")];
+        let mut rows = Vec::new();
         if self.facts.package == Some(Package::Other) {
             rows.push(Row::line(Glyph::Download, "Updates", "A package of your system holds Zeph, and newer versions come the same way"));
         } else if self.facts.installed {
-            rows.push(state(&self.news, "Asks GitHub, where Zeph is published, for a newer version", Do::Check, |r| {
+            rows.push(state(&self.news, &format!("You have {}. Check asks GitHub, where Zeph is published, for a newer one", update::VERSION), &format!("There is nothing newer than {}", update::VERSION), Do::Check, |r| {
                 let lines = r.notes.iter().take(LINES).cloned().collect::<Vec<_>>();
                 let row = Row::line(Glyph::Download, format!("Zeph {} is there", r.version), format!("Fetches {} and puts it in place{}. Your settings, keys and history stay.", files::size(r.size), if self.facts.package.is_some() { ", for which your system asks for a password" } else { "" })).button("Update", Do::Update);
                 if lines.is_empty() { row } else { row.below(Below::Lines(lines)) }
@@ -44,23 +44,29 @@ impl ControlApp {
         }
         if self.facts.installed && self.facts.package.is_none() {
             let on = update::on(&self.set);
-            let mut auto = Row::new("Update by itself", "Asks once a day, and puts a newer version in place while Zeph and this window are closed", Control::Turn(Do::Auto, on)).reset(on, Do::Auto);
+            let mut auto = Row::new("Update by itself", "Asks every hour, and puts a newer version in place while Zeph and this window are closed", Control::Turn(Do::Auto, on)).reset(on, Do::Auto);
             auto.icon = Some(Icon::Line(Glyph::Restart, Color(0xc8f0f2f6)));
             rows.push(auto);
         }
+        if self.facts.installed && self.facts.package != Some(Package::Other) {
+            if let Some(p) = prefs::pref(update::CHANNEL) {
+                let mut r = self.row_of(p);
+                r.icon = Some(Icon::Line(Glyph::Stack, Color(0xc8f0f2f6)));
+                if update::is_nightly() && !update::nightly(&self.set) {
+                    r.note = "You have a nightly version now, and keep it until a newer stable one is out".into();
+                }
+                rows.push(r);
+            }
+        }
         let mut v = vec![Group { title: String::new(), rows }];
         if let Some(src) = &self.facts.source {
-            let news = state(&self.built, "Asks the place the source came from, with git", Do::CheckSource, |Commits(said, n)| {
+            let news = state(&self.built, "Asks the place the source came from, with git", "There is nothing newer", Do::CheckSource, |Commits(said, n)| {
                 Row::line(Glyph::Download, if *n == 1 { "One change is waiting".into() } else { format!("{n} changes are waiting") }, "Builds the new version and puts it in place of this one").button("Build", Do::Build).below(Below::Lines(said.clone()))
             });
             let path = src.to_string_lossy();
             let place = Row::line(Glyph::Folder, "Source", dirs::short(&path)).small(Glyph::Folder, Do::Open(path.into_owned()));
             v.push(Group { title: "From the source".into(), rows: vec![news, place] });
         }
-        v.push(Group {
-            title: "What goes over the network".into(),
-            rows: vec![Row::line(Glyph::Globe, "Only what you ask for", "Translations, words, web results, pages and covers are fetched when you use them, exchange rates once a day when you convert money, and newer versions as chosen above. Each can be turned off, and nothing says who you are.")],
-        });
         v
     }
 }

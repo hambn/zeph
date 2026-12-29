@@ -200,7 +200,7 @@ fn list(program: &Path) -> io::Result<()> {
     let size = std::fs::metadata(program).map_or(0, |m| m.len() / 1024) as u32;
     for (name, value) in [
         ("DisplayName", "Zeph".to_string()),
-        ("DisplayVersion", env!("CARGO_PKG_VERSION").to_string()),
+        ("DisplayVersion", crate::update::VERSION.to_string()),
         ("Publisher", "Zeph".to_string()),
         ("DisplayIcon", format!("{x},0")),
         ("InstallLocation", native(program.parent().unwrap_or(program))),

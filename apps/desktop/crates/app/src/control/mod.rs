@@ -180,7 +180,7 @@ impl ControlApp {
         let mut nav = vec![Nav::Setup, Nav::Prefs(0), Nav::Shortcuts];
         nav.extend((1..pages.len()).map(Nav::Prefs));
         let parts = vec![(3, "Appearance"), (tools + 2, "Features"), (nav.len(), "More")];
-        nav.extend([Nav::Extensions, Nav::Load, Nav::Data, Nav::Update, Nav::Changed]);
+        nav.extend([Nav::Extensions, Nav::Load, Nav::Data, Nav::Update, Nav::Changed, Nav::About]);
         let _ = prefs::FAMILIES.set(fonts.families());
         let mut a = ControlApp {
             kit: Kit::new(fonts, Work::new(wake.clone())),

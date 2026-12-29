@@ -50,10 +50,11 @@ Making them takes `python3` and [llvm-mingw](https://github.com/mstorsjo/llvm-mi
 
 ## Updates
 
-An installed Zeph fetches newer versions from [the releases](https://github.com/hambn/zeph/releases) itself. In the app, under **Updates and about**:
+An installed Zeph fetches newer versions from [the releases](https://github.com/hambn/zeph/releases) itself. In the app, under **Updates**:
 
 - **Check** asks for a newer version and shows what is new; **Update** puts it in place. On Windows the app closes for a moment and opens again.
-- **Update by itself**, off until you turn it on, does that without you: the launcher asks once a day, and installs while neither it nor the app is open.
+- **Update by itself**, off until you turn it on, does that without you: the launcher asks every hour, and installs while neither it nor the app is open.
+- **Versions** chooses between **Stable**, which is normal, and **Nightly**: made from every change to the app, so there can be several in a day, but less tested and with bugs now and then. Going back to Stable keeps the version you have until a newer stable one is out.
 
 A `.deb` or `.rpm` is updated from the same page, through the package manager and with your password, so not by itself. A `.tar.gz` is replaced by hand.
 
@@ -169,7 +170,7 @@ On Windows the same come from Windows: kinds of files from the registry, languag
 
 ## What leaves the computer
 
-Nothing while you type. When you press Enter, a translation goes to MyMemory, which takes about 5,000 characters a day (short texts count twice), and a word to Wiktionary. Currency rates come from the European Central Bank, at most once a day. Tab in Web search asks the search service for results, and the page you rest on is read for its preview, without scripts or cookies. Covers of what is playing come from the address the player gives. GitHub is asked for a newer version of Zeph when you press Check, and once a day if it updates by itself. Each of these can be switched off, and the services for translation, words and web results can be changed.
+Nothing while you type. When you press Enter, a translation goes to MyMemory, which takes about 5,000 characters a day (short texts count twice), and a word to Wiktionary. Currency rates come from the European Central Bank, at most once a day. Tab in Web search asks the search service for results, and the page you rest on is read for its preview, without scripts or cookies. Covers of what is playing come from the address the player gives. GitHub is asked for a newer version of Zeph when you press Check, and every hour if it updates by itself. Each of these can be switched off, and the services for translation, words and web results can be changed.
 
 Clipboard history and what it learns about your use stay in `~/.local/state/zeph`, or `%LOCALAPPDATA%\Zeph\State`, readable by you alone. Entries that a password manager marks as secret are not kept.
 
@@ -212,9 +213,9 @@ ZEPH_TIMES=1 zeph daemon                                  # prints how long fram
 ZEPH_NO_LAYER=1 zeph daemon                               # the window GNOME gets
 ```
 
-GitHub does the rest, in `.github/workflows/build.yml`: every push to `main` and every pull request is tested, made into all packages, and those are installed and removed again on Debian, Fedora, openSUSE and Windows. The packages can be downloaded from the page of the run. To publish a version:
+GitHub does the rest, in `.github/workflows/build.yml`: every push to `main` and every pull request is tested, made into all packages, and those are installed and removed again on Debian, Fedora, openSUSE and Windows. The packages can be downloaded from the page of the run. A push to `main` that changes the app is published as a nightly version too, a pre-release named after the last stable one and the number of commits since: `nightly-0.7.3.12`. The newest five are kept. To publish a stable version:
 
 1. Set `version` in `Cargo.toml`, run `./dev cargo check` so that `Cargo.lock` follows, and commit both.
 2. Push that commit, then its tag: `git tag v1.2.3 && git push origin main v1.2.3`.
 
-The same workflow then goes one step further and publishes the packages, a `.sha256` beside each, with the commits since the last tag as what is new and `.github/release-notes.md` below them. Keep the names of the files: installed copies look for them. `gh attestation verify FILE --repo hambn/zeph` shows that a file was built there. To try updates without publishing, build with `ZEPH_RELEASES` set to an `https://` address that answers as GitHub's `releases/latest` does.
+The same workflow then publishes the packages, a `.sha256` beside each, with the commits since the last tag as what is new and `.github/release-notes.md` below them. Keep the names of the files: installed copies look for them. `gh attestation verify FILE --repo hambn/zeph` shows that a file was built there. To try updates without publishing, build with `ZEPH_RELEASES` set to an `https://` address that stands for `https://api.github.com/repos/hambn/zeph/releases`: the app asks it for `/latest`, or for the list itself on Nightly. `ZEPH_VERSION=0.7.3.12 ./pack` makes packages with a version of their own.

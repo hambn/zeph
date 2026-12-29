@@ -26,7 +26,8 @@ pub fn nav_face(a: &ControlApp, n: Nav) -> (&'static str, Glyph, Color, bool) {
         Nav::Load => ("Resources", Glyph::Pulse, Color::rgb(0xff8a65), true),
         Nav::Changed => ("Reset", Glyph::Restart, quiet, true),
         Nav::Data => ("Data and files", Glyph::Stack, quiet, true),
-        Nav::Update => ("Updates and about", Glyph::Download, Color::rgb(0x5aa9ff), true),
+        Nav::About => ("About", Glyph::Help, quiet, true),
+        Nav::Update => ("Updates", Glyph::Download, Color::rgb(0x5aa9ff), true),
     }
 }
 

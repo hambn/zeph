@@ -45,7 +45,8 @@ fn page_words(n: Nav, name: &str) -> &'static str {
         Nav::Extensions => "plugins addons add-ons scripts",
         Nav::Load => "memory ram processor cpu disk usage performance speed",
         Nav::Data => "privacy history clipboard cache forget clear delete backup settings file",
-        Nav::Update => "version upgrade release automatic network source",
+        Nav::Update => "version upgrade release automatic channel beta nightly stable",
+        Nav::About => "version license licence network privacy source code github bug issue report",
         Nav::Changed => "restore default undo",
         Nav::Prefs(_) => match name {
             "Style and colours" => "appearance look theme dark light accent",
@@ -62,6 +63,7 @@ fn setting_words(key: &str) -> &'static str {
     match key {
         "home.layout" => "left right side column panel move position place order swap actions",
         "home.suggest" => "actions",
+        "update.channel" => "channel beta stable nightly early preview",
         "home.power" | "home.buttons" => "actions power session",
         _ => "",
     }
@@ -259,6 +261,7 @@ impl ControlApp {
             Nav::Extensions => all(self.extensions()).collect(),
             Nav::Data => all(self.data()).collect(),
             Nav::Update => all(self.update()).collect(),
+            Nav::About => all(self.about()).collect(),
             // Figures that move, and settings that are found already.
             Nav::Load | Nav::Changed => Vec::new(),
         }
