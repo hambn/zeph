@@ -29,7 +29,7 @@ Installed, there are two entries in your menu, both the same program:
 
 Making them takes `python3`; `tools/appimage.py` and `tools/packages.py` write the files.
 
-Installing from the AppImage puts it in `~/Applications`, a link to it at `~/.local/bin/zeph`, plus the two menu entries, an icon and a login entry, for you alone. `zeph setup` and `zeph remove` do the same from a terminal. Installing over an older version keeps the keys, the settings and the history; removing gives the keys back. Remove in the app keeps your settings and history; Remove everything deletes the history and caches and puts the settings and extensions in the trash.
+Installing from the AppImage puts it in `~/Applications`, a link to it at `~/.local/bin/zeph`, plus the two menu entries, an icon and a login entry, for you alone. `zeph setup` and `zeph remove` do the same from a terminal. Installing over an older version keeps the keys, the settings and the history. If you swap the file in `~/Applications` by hand, open the new one once: it takes the place of the one that is gone, so menus and keys work again. Removing gives the keys back. Remove in the app keeps your settings and history; Remove everything deletes the history and caches and puts the settings and extensions in the trash.
 
 A `.deb` or `.rpm` puts the program at `/usr/bin/zeph`. Its keys and settings are still your own, and `zeph remove`, or Remove in the app, takes the package away after asking for your password.
 
