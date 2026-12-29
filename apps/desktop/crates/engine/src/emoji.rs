@@ -5,6 +5,7 @@
 //! the system's updates, and what its font cannot draw is left out.
 
 use crate::search::fold;
+use host::system::Known;
 use std::collections::{HashMap, HashSet};
 use std::sync::OnceLock;
 
@@ -20,16 +21,6 @@ pub struct Emoji {
 pub struct Set {
     pub groups: Vec<&'static str>,
     pub all: Vec<Emoji>,
-}
-
-/// One entry of the system's own list, which is in Unicode's order.
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Known {
-    pub text: String,
-    pub name: String,
-    pub words: String,
-    /// Its place among [`Set::groups`].
-    pub group: u8,
 }
 
 /// Every emoji there is to use. The first call lets `fit` make the built-in

@@ -12,8 +12,7 @@ sys = { path = "crates/sys" }
 host = { path = "crates/host" }
 paint = { path = "crates/paint" }
 engine = { path = "crates/engine" }
-linux = { path = "crates/linux" }
-windows = { path = "crates/windows" }
+platform = { path = "crates/platform" }
 
 [profile.release]
 opt-level = 3

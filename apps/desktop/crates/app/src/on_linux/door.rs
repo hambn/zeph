@@ -1,7 +1,7 @@
 //! How the processes of Zeph reach each other here: through a socket of each.
 
 use crate::desk;
-use linux::client::Client;
+use platform::linux::client::Client;
 use std::io::{Read, Write};
 use std::os::fd::AsRawFd;
 use std::os::unix::net::{UnixListener, UnixStream};

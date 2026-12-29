@@ -5,9 +5,6 @@
 //! can begin with none of them and add them one at a time.
 
 use crate::keys::Shortcuts;
-use engine::emoji::Known;
-use engine::panels::Panel;
-use engine::web::Site;
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -75,6 +72,44 @@ pub struct Figures {
 
 /// One entry for each name: the processes and the memory they use together.
 pub type Processes = Vec<(String, Vec<i32>, u64)>;
+
+/// One entry of the system's own list of emoji, which is in Unicode's order.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Known {
+    pub text: String,
+    pub name: String,
+    pub words: String,
+    /// Its place among the groups that `engine::emoji` lists.
+    pub group: u8,
+}
+
+/// A site someone else set up to be searched by a short word.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Site {
+    pub name: String,
+    pub keys: Vec<String>,
+    /// With `%s` where the words go.
+    pub url: String,
+}
+
+/// One page of the desktop's own settings.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Panel {
+    pub id: String,
+    pub name: String,
+    pub about: String,
+    pub icon: String,
+    /// Where System Settings shows it.
+    pub group: String,
+    /// What opens it.
+    pub line: Vec<String>,
+    /// Folded, to compare with.
+    pub title: String,
+    pub other: Vec<String>,
+    pub text: String,
+    /// Where it comes in the order of the settings.
+    pub place: (u32, String),
+}
 
 /// Calls here may wait for an answer, so none belongs on the thread that draws.
 pub trait System: Sync {

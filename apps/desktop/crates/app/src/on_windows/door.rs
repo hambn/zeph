@@ -4,12 +4,12 @@
 use std::path::PathBuf;
 use std::process::Command;
 use std::time::Duration;
-use windows::client::{Client, door};
-pub use windows::client::door::{end, told, waits};
-use windows::from_folder;
+use platform::windows::client::{Client, door};
+pub use platform::windows::client::door::{end, told, waits};
+use platform::windows::from_folder;
 
 /// The launcher listens for commands here.
-pub const LAUNCHER: &str = windows::system::LAUNCHER;
+pub const LAUNCHER: &str = platform::windows::system::LAUNCHER;
 /// It tells here what it takes of the computer, to whoever asks.
 pub const FIGURES: &str = "Zeph.Figures";
 /// The window listens here.

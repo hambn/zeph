@@ -47,7 +47,7 @@ dealings in these Data Files or Software without prior written
 authorization of the copyright holder.
 
 ================================================================================
-The names of keys (apps/desktop/crates/linux/data/keysyms.txt)
+The names of keys (apps/desktop/crates/platform/data/keysyms.txt)
 From keysymdef.h of X11
 ================================================================================
 
@@ -98,7 +98,7 @@ SOFTWARE.
 
 
 ================================================================================
-The keyboard layout used in a test (apps/desktop/crates/linux/data/test-keymap.txt)
+The keyboard layout used in a test (apps/desktop/crates/platform/data/test-keymap.txt)
 From xkeyboard-config
 ================================================================================
 

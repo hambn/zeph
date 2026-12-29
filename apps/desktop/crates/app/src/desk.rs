@@ -32,12 +32,12 @@ pub fn system() -> &'static dyn System {
 
 #[cfg(target_os = "linux")]
 fn real() -> &'static dyn System {
-    &linux::Linux
+    &platform::linux::Linux
 }
 
 #[cfg(windows)]
 fn real() -> &'static dyn System {
-    &windows::Windows
+    &platform::windows::Windows
 }
 
 /// Players and answers for pictures. It only reads from the real one, apart
@@ -105,11 +105,11 @@ impl System for Pretend {
         Ok(Some(0x2dd4bf))
     }
 
-    fn emoji(&self) -> Vec<engine::emoji::Known> {
+    fn emoji(&self) -> Vec<host::system::Known> {
         real().emoji()
     }
 
-    fn sites(&self) -> Vec<engine::web::Site> {
+    fn sites(&self) -> Vec<host::system::Site> {
         real().sites()
     }
 
@@ -133,7 +133,7 @@ impl System for Pretend {
         real().panels_stamp()
     }
 
-    fn panels(&self) -> Vec<engine::panels::Panel> {
+    fn panels(&self) -> Vec<host::system::Panel> {
         real().panels()
     }
 }

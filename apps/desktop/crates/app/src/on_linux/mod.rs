@@ -5,7 +5,7 @@ mod before;
 pub mod door;
 pub mod rivals;
 pub mod setup;
-pub use linux::client::Client;
+pub use platform::linux::client::Client;
 
 use crate::run::fail;
 use door::Door;

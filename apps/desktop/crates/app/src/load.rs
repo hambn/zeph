@@ -100,7 +100,7 @@ heap! {
     engine::apps::App: id name generic comment keywords icon exec dir mimes actions wm_class;
     engine::apps::Action: name exec;
     engine::files::Item: path name;
-    engine::panels::Panel: id name about icon group line;
+    host::system::Panel: id name about icon group line;
     engine::clips::Clip: text;
     engine::library::Kept: word text;
     engine::pages::Found: title url text;

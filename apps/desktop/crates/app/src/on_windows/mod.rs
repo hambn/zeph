@@ -5,14 +5,14 @@ pub mod door;
 mod farewell;
 pub mod rivals;
 pub mod setup;
-pub use windows::Client;
+pub use platform::windows::Client;
 
 use crate::run::fail;
 use crate::rivals::{OPEN, ours};
 use door::Door;
 use host::Shape;
 use sys::windows::{Handle, wide};
-use windows::{client, shortcuts};
+use platform::windows::{client, shortcuts};
 
 /// Whether windows get their edges, corners and shadow from the desktop.
 pub const FRAMED: bool = true;

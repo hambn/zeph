@@ -9,7 +9,7 @@ use std::path::PathBuf;
 use std::time::Duration;
 use sys::windows::registry::{self, Root};
 use sys::windows::slashes;
-use windows::shortcuts::theirs;
+use platform::windows::shortcuts::theirs;
 
 /// What the switch for the default launcher takes over.
 pub const DEFAULT: &str = "Opens with the Windows key, and with the keys of Windows Search.";

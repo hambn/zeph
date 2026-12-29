@@ -109,7 +109,7 @@ An extension is a folder in `extensions`, beside the settings, with a program in
 | GNOME | Uses an ordinary window; that path was tested in KWin, not in GNOME. No blur, so the glass is denser. No window list. Clipboard history sees only what is copied while Zeph has the focus |
 | Windows 11 | Tested in a virtual machine, without a real graphics card. Not tested: sleep, brightness, logging out, shutting down, switching user |
 | Windows 10 | Not tested |
-| macOS | Not started. A port fills the interfaces in `crates/host`, and has its own folder in `sys`, `engine` and `app`, as Linux and Windows do |
+| macOS | Not started. A port fills the interfaces in `crates/host`, and has its own folder in `platform`, `sys`, `engine` and `app`, as Linux and Windows do |
 
 Hyprland blurs by rule. The way to write rules changed between versions, so check yours:
 
@@ -161,8 +161,7 @@ Clipboard history and what it learns about your use stay in `~/.local/state/zeph
 | `paint` | Shapes, glass, fonts, text, SVG, PNG and JPEG. |
 | `engine` | Search, files, maths, conversion, colours, emoji, clipboard history: everything that needs no window |
 | `host` | What the app asks of a desktop (windows, input) and of a system (players, sound, power, keys) |
-| `windows` | The same as `linux`, for Windows, with `client/` and `services/` |
-| `linux` | Wayland and D-Bus. `client/` is the window and its input, `bus/` is D-Bus, `services/` is what Linux desktops share, `desktops/` what KDE, GNOME or Hyprland does its own way |
+| `platform` | Those answers, a folder for each system. `linux/` is Wayland and D-Bus: `client/` is the window and its input, `bus/` is D-Bus, `services/` is what Linux desktops share, `desktops/` what KDE, GNOME or Hyprland does its own way. `windows/` has `client/` and `services/` too |
 | `app` | The features and how they look, in the folders below |
 
 | Folder of `app/src` | Holds |

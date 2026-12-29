@@ -10,7 +10,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use sys::windows::registry::{self, Root::User};
 use sys::windows::{backslashes, slashes};
-use windows::links::{self, Link};
+use platform::windows::links::{self, Link};
 
 pub const ICON: &str = include_str!("../zeph.svg");
 /// What the taskbar and the Start menu know the two applications by.

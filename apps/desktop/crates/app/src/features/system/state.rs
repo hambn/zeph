@@ -4,7 +4,7 @@ use crate::desk;
 use crate::item::Mode;
 use crate::launcher::App;
 use crate::work::{Done, Lane};
-use engine::panels::Panel;
+use host::system::Panel;
 use std::time::{Duration, Instant, SystemTime};
 
 #[derive(Default)]

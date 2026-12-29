@@ -18,7 +18,7 @@ pub fn panel_row(a: &App, i: usize) -> Row {
 pub fn panels(a: &App, q: &str) -> Vec<(f32, Row)> {
     let now = time::now();
     let mut v: Vec<(f32, Row)> = a.features.system.panels.iter().enumerate().filter_map(|(i, p)| {
-        let s = p.score(q);
+        let s = engine::panels::score(p, q);
         (s > 0.0).then(|| (s + a.usage.boost(&format!("panel:{}", p.id), now) * 16.0, panel_row(a, i)))
     }).collect();
     v.sort_by(|a, b| b.0.total_cmp(&a.0));

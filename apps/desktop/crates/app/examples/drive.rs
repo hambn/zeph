@@ -5,8 +5,8 @@
 //! `drive STEP…` where a step is `wall:FILE`, `key:Ctrl+K`, `type:TEXT`,
 //! `move:X,Y`, `click`, `wait:MS`, `shot:FILE` or `sh:COMMAND`.
 
-use linux::bus::{Bus, V, options};
-use linux::wire::Wire;
+use platform::linux::bus::{Bus, V, options};
+use platform::linux::wire::Wire;
 use std::io::Read;
 use std::os::fd::AsRawFd;
 use std::time::{Duration, Instant};
@@ -67,7 +67,7 @@ fn main() {
     }
 }
 
-fn pump(w: &mut Wire, ms: u64, mut f: impl FnMut(&mut Wire, u32, u16, linux::wire::Args)) {
+fn pump(w: &mut Wire, ms: u64, mut f: impl FnMut(&mut Wire, u32, u16, platform::linux::wire::Args)) {
     let end = Instant::now() + Duration::from_millis(ms);
     loop {
         w.flush().expect("the compositor");

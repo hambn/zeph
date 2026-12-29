@@ -1,9 +1,0 @@
-[package]
-name = "linux"
-version.workspace = true
-edition.workspace = true
-
-[dependencies]
-sys.workspace = true
-host.workspace = true
-engine.workspace = true

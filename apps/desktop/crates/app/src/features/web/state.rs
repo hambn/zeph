@@ -7,7 +7,7 @@ use crate::launcher::App;
 use crate::launcher::filters::{self, Filter};
 use crate::work::{Done, Lane};
 use engine::pages::{self, Found, Page};
-use engine::web::Site;
+use host::system::Site;
 use std::cell::OnceCell;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};

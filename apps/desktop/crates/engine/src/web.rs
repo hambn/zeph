@@ -126,15 +126,6 @@ pub fn prefixed(text: &str) -> Option<(usize, &str, bool)> {
     Some((e, t[i + 1..].trim_start(), t.as_bytes()[i] == b':'))
 }
 
-/// A site someone else set up to be searched by a short word.
-#[derive(Clone, Debug, PartialEq)]
-pub struct Site {
-    pub name: String,
-    pub keys: Vec<String>,
-    /// With `%s` where the words go.
-    pub url: String,
-}
-
 /// Whether an address may end so. Every country has an ending, but those that
 /// files have too are left to them: "notes.md" is no address in Moldova.
 fn is_top(site: &str, end: &str) -> bool {
