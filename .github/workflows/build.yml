@@ -311,8 +311,8 @@ jobs:
         run: |
           before=$(git describe --tags --abbrev=0 --match 'v*' "$GITHUB_REF_NAME^" 2>/dev/null || true)
           {
-            # The app shows the lines that begin with a dash.
-            git log --no-merges --format='- %s' "${before:+$before..}$GITHUB_REF_NAME" -- apps/desktop
+            # The app shows the lines that begin with a dash. The commit that sets the version says nothing new.
+            git log --no-merges --invert-grep --grep='^Zeph [0-9.]*$' --format='- %s' "${before:+$before..}$GITHUB_REF_NAME" -- apps/desktop
             cat .github/release-notes.md
           } > notes.md
           cat notes.md
