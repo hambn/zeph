@@ -40,13 +40,17 @@ pub fn main(args: &[String]) {
             let text = args.get(2..).unwrap_or_default().join(" ").replace('\n', " ");
             launcher(format!("show {} {text}", args.get(1).map(|s| s.to_lowercase()).unwrap_or_default()).trim_end());
         }
-        "settings" => window::open(&args.get(1..).unwrap_or_default().join(" ")),
+        "settings" => {
+            if setup::lost() {
+                // If it fails, the window offers to install.
+                set_up();
+            }
+            window::open(&args.get(1..).unwrap_or_default().join(" "));
+        }
         "setup" => {
-            let Some(program) = setup::setup() else { std::process::exit(1) };
-            engine::net::releases::clear();
-            // The new program takes the place of the one that waits.
-            talk::quit();
-            door::start(program, "daemon", "")();
+            if !set_up() {
+                std::process::exit(1);
+            }
         }
         "remove" => {
             talk::quit();
@@ -60,6 +64,15 @@ pub fn main(args: &[String]) {
             std::process::exit(if matches!(first, "help" | "--help" | "-h") { 0 } else { 2 });
         }
     }
+}
+
+/// Install, and have the new program take the place of the one that waits.
+fn set_up() -> bool {
+    let Some(program) = setup::setup() else { return false };
+    engine::net::releases::clear();
+    talk::quit();
+    door::start(program, "daemon", "")();
+    true
 }
 
 /// Have the launcher that waits do this, or become the one that does.

@@ -117,6 +117,12 @@ pub fn installed() -> bool {
     p.program.is_file() && p.app.is_file()
 }
 
+/// Whether the installed program is gone and this one can take its place.
+/// Here the installer puts it back.
+pub fn lost() -> bool {
+    false
+}
+
 pub fn at_login() -> bool {
     // Turned off there, the first byte is odd.
     let off = registry::bytes(User, APPROVED, APP).and_then(|b| b.first().copied()).is_some_and(|b| b & 1 != 0);

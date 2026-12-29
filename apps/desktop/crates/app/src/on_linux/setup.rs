@@ -112,6 +112,19 @@ fn quoted(p: &Path) -> String {
     format!("\"{}\"", s.replace('\\', "\\\\").replace('%', "%%"))
 }
 
+/// The program that an entry of ours starts: `quoted`, undone.
+fn named(entry: &str) -> Option<PathBuf> {
+    let x = entry.lines().find_map(|l| l.strip_prefix("Exec="))?.rsplit_once(' ')?.0;
+    let Some(x) = x.strip_prefix('"').and_then(|x| x.strip_suffix('"')) else { return Some(x.into()) };
+    let x = x.replace("%%", "%").replace("\\\\", "\\");
+    let mut chars = x.chars();
+    let mut s = String::new();
+    while let Some(c) = chars.next() {
+        s.push(if c == '\\' { chars.next()? } else { c });
+    }
+    Some(s.into())
+}
+
 fn entry(program: &Path) -> String {
     let x = quoted(program);
     let modes: Vec<_> = MODES.iter().filter(|m| !matches!(m.mode, Mode::Home | Mode::Help)).collect();
@@ -224,6 +237,14 @@ pub fn installed() -> bool {
     p.program.is_file() && p.entry.is_file()
 }
 
+/// Whether Zeph was installed, but its program is gone, and this AppImage can
+/// take its place. So it is when someone puts a newer one there by hand, under
+/// the name it was fetched with: menus, keys and the login name the old one.
+pub fn lost() -> bool {
+    let gone = |t: String| named(&t).is_some_and(|p| !p.is_file());
+    appimage() && std::fs::read_to_string(places().entry).is_ok_and(gone)
+}
+
 pub fn at_login() -> bool {
     places().login.is_file()
 }
@@ -287,13 +308,14 @@ pub fn setup() -> Option<PathBuf> {
     let done = (|| {
         // Someone who turned the start at login off keeps it off.
         let stays = engine::settings::Settings::load().get("launcher.stay") != Some("no");
-        let new = !(p.program.is_file() || p.word.is_file());
+        let new = ![&p.program, &p.word, &p.entry].iter().any(|f| f.is_file());
         if package().is_some() {
             // The rest is in its place, and not ours to change.
             return if stays && (p.login.is_file() || started == Some(true)) { put(&p.login, login(&p.program).as_bytes(), 0o644) } else { Ok(()) };
         }
         let login_too = stays && (p.login.is_file() || started.unwrap_or(new));
-        if own_file().as_ref() != Some(&p.program) || !p.program.is_file() {
+        let copied = own_file().as_ref() != Some(&p.program) || !p.program.is_file();
+        if copied {
             put(&p.program, &std::fs::read("/proc/self/exe")?, 0o755)?;
         }
         if p.word != p.program {
@@ -307,10 +329,12 @@ pub fn setup() -> Option<PathBuf> {
         put(&p.icon, ICON.as_bytes(), 0o644)?;
         put(&p.entry, entry(&p.program).as_bytes(), 0o644)?;
         put(&p.settings, settings(&p.program).as_bytes(), 0o644)?;
-        if let Some(s) = source() {
-            // So that the settings window can update it from there.
-            let mut set = engine::settings::Settings::load();
-            set.set("update.source", Some(&s.to_string_lossy()));
+        // The settings window can update it from the folder it was built in.
+        // One that was fetched has none, whatever was installed before.
+        let from = source().map(|s| s.to_string_lossy().into_owned());
+        let mut set = engine::settings::Settings::load();
+        if (copied || from.is_some()) && set.get("update.source") != from.as_deref() {
+            set.set("update.source", from.as_deref());
             set.save()?;
         }
         if login_too { put(&p.login, login(&p.program).as_bytes(), 0o644) } else { Ok(()) }
@@ -405,5 +429,13 @@ mod tests {
         let s = settings(Path::new("/usr/bin/zeph"));
         assert!(s.contains("Exec=/usr/bin/zeph settings\n") && s.contains("Exec=/usr/bin/zeph settings extensions\n"), "{s}");
         assert!(e.contains("Actions=apps;files;clipboard;"), "{e}");
+    }
+
+    #[test]
+    fn finds_the_program_of_an_entry() {
+        for p in ["/usr/bin/zeph", "/home/a b/50%/zeph", "/home/a\"b`c$d\\e/%%/zeph"] {
+            assert_eq!(named(&entry(Path::new(p))), Some(p.into()));
+        }
+        assert_eq!(named("[Desktop Entry]\nName=Zeph\n"), None);
     }
 }
