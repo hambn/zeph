@@ -1,8 +1,7 @@
 # Everything GitHub does with Zeph, from left to right:
 #
-#   plan ─┬─ linux ───┬─ try-linux ────┬─ publish
-#         ├─ test ────┘                │
-#         └─ windows ─── try-windows ──┘
+#   plan ─┬─ linux ───── try-linux ─────┬─ publish
+#         └─ windows ─── try-windows ───┘
 #
 # Each job names only those right before it in `needs`: GitHub draws a line for
 # every name, and one that skips a column runs behind the boxes in between.
@@ -74,11 +73,13 @@ jobs:
           printf '%s\n' "version=$version" "build=$build" | tee -a "$GITHUB_OUTPUT"
           printf '## Plan\n\n%s\n' "$why" >> "$GITHUB_STEP_SUMMARY"
 
-  test:
-    name: Test · Linux ${{ matrix.arch }}
+  linux:
+    name: Build · Linux ${{ matrix.arch }}
     needs: plan
     if: needs.plan.outputs.build == 'true'
     runs-on: ${{ matrix.runner }}
+    outputs:
+      version: ${{ needs.plan.outputs.version }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -86,6 +87,9 @@ jobs:
         include: &linux
           - { arch: x86_64, runner: ubuntu-26.04 }
           - { arch: arm64, runner: ubuntu-26.04-arm }
+    defaults:
+      run:
+        working-directory: apps/desktop
     steps:
       - &code
         name: Get the code
@@ -107,26 +111,6 @@ jobs:
             run: dpkg -s shared-mime-info > /dev/null 2>&1 || { sudo apt-get update -qq && sudo apt-get install -y -qq shared-mime-info; }
       - name: Test
         run: cargo test --workspace --locked
-        working-directory: apps/desktop
-
-  linux:
-    name: Build · Linux ${{ matrix.arch }}
-    needs: plan
-    if: needs.plan.outputs.build == 'true'
-    runs-on: ${{ matrix.runner }}
-    outputs:
-      version: ${{ needs.plan.outputs.version }}
-    timeout-minutes: 20
-    strategy:
-      fail-fast: false
-      matrix:
-        include: *linux
-    defaults:
-      run:
-        working-directory: apps/desktop
-    steps:
-      - *code
-      - *rust
       - name: Make the .AppImage, .deb, .rpm and .tar.gz
         run: ./pack
       - name: Try the two that need no installing
@@ -207,7 +191,7 @@ jobs:
 
   try-linux:
     name: Try · ${{ matrix.system.name }} ${{ matrix.on.arch }}
-    needs: [linux, test]
+    needs: linux
     runs-on: ${{ matrix.on.runner }}
     timeout-minutes: 10
     strategy:
