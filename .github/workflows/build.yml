@@ -286,7 +286,7 @@ jobs:
           $file = "Zeph-Windows-$env:ARCH.msi"
           Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/$file" -OutFile last.msi
           Run /i last.msi
-          "Before: $(& $exe version)"
+          "Before: $(& $exe version | Out-String)"
           Run /i $file
           $is = (& $exe version | Out-String).Trim()
           if ($is -ne "zeph $env:VERSION") { throw "It says $is" }
