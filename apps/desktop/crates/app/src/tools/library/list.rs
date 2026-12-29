@@ -28,7 +28,7 @@ pub fn library(a: &App, q: &str) -> List {
     }
     let (word, rest) = q.split_once(' ').map_or((q, ""), |(w, r)| (w, r.trim()));
     let mut v: Vec<(f32, Row)> = a.tools.library.kept.iter().filter_map(|k| {
-        let s = if q.is_empty() { a.usage.boost(&format!("kept:{}", k.word), time::now()) } else { score(&fold(q), &k.word).max(score(&fold(q), &fold(&k.text)) - 10.0) };
+        let s = if q.is_empty() { a.world.usage.boost(&format!("kept:{}", k.word), time::now()) } else { score(&fold(q), &k.word).max(score(&fold(q), &fold(&k.text)) - 10.0) };
         (q.is_empty() || s > 40.0).then(|| (s, kept_row(k, "")))
     }).collect();
     v.sort_by(|a, b| b.0.total_cmp(&a.0));

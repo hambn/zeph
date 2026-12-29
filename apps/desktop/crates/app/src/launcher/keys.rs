@@ -10,14 +10,14 @@ use host::{Clip, Host, Key, Mods};
 
 impl App {
     pub(super) fn key(&mut self, key: Key, letter: char, mods: Mods, host: &mut dyn Host) {
-        if !matches!(self.over, Over::None) {
+        if !matches!(self.menu.over, Over::None) {
             return self.menu_key(key, mods, host);
         }
         if self.browser.as_ref().is_some_and(|b| b.focus) && self.browser_key(key, mods, host) {
             return;
         }
         if mods.ctrl && !mods.alt {
-            if let Some(m) = self.modes.iter().find(|m| m.key == letter && !mods.shift).map(|m| m.mode) {
+            if let Some(m) = self.world.modes.iter().find(|m| m.key == letter && !mods.shift).map(|m| m.mode) {
                 return self.enter(if self.mode == m { Mode::Home } else { m });
             }
             if tools::ALL.iter().any(|f| f.chord(self, letter, mods)) {
@@ -33,7 +33,7 @@ impl App {
                     return self.changed();
                 }
                 'v' => {
-                    if let Some(Clip::Text(t)) = &self.clip {
+                    if let Some(Clip::Text(t)) = &self.world.clip {
                         self.field.insert(t.trim());
                         self.changed();
                     }
@@ -46,7 +46,7 @@ impl App {
         }
         if mods.alt
             && let Some(d) = letter.to_digit(10).filter(|d| *d > 0) {
-                if (d as usize) <= self.rows.len() {
+                if (d as usize) <= self.list.rows.len() {
                     self.select(d as usize - 1);
                     self.run(0, host);
                 }
@@ -63,7 +63,7 @@ impl App {
             return;
         }
         let grid = view::grid(self);
-        let n = self.rows.len();
+        let n = self.list.rows.len();
         match key {
             Key::Escape => self.back(),
             Key::Enter => self.run(mods.ctrl as usize, host),
@@ -76,12 +76,12 @@ impl App {
             }
             Key::Backspace if self.field.text.is_empty() && self.mode != Mode::Home => self.leave(),
             Key::Tab => self.tab_key(mods.shift),
-            Key::Up if n > 0 => match self.beside(self.sel, 0, -1) {
+            Key::Up if n > 0 => match self.beside(self.list.sel, 0, -1) {
                 Some(i) => self.select(i),
                 None if !grid => self.select(n - 1),
                 None => {}
             },
-            Key::Down if n > 0 => match self.beside(self.sel, 0, 1) {
+            Key::Down if n > 0 => match self.beside(self.list.sel, 0, 1) {
                 Some(i) => self.select(i),
                 None if !grid => self.select(0),
                 None => {}
@@ -92,17 +92,17 @@ impl App {
                 self.dirty = true;
             }
             Key::PageUp | Key::PageDown => {
-                let i = (0..8).fold(self.sel, |i, _| self.beside(i, 0, if key == Key::PageDown { 1 } else { -1 }).unwrap_or(i));
+                let i = (0..8).fold(self.list.sel, |i, _| self.beside(i, 0, if key == Key::PageDown { 1 } else { -1 }).unwrap_or(i));
                 self.select(i);
             }
-            Key::Left if grid && !mods.shift => match self.beside(self.sel, -1, 0) {
+            Key::Left if grid && !mods.shift => match self.beside(self.list.sel, -1, 0) {
                 Some(i) => self.select(i),
-                None if !self.is_home() => self.select(self.sel.saturating_sub(1)),
+                None if !self.is_home() => self.select(self.list.sel.saturating_sub(1)),
                 None => {}
             },
-            Key::Right if grid && !mods.shift => match self.beside(self.sel, 1, 0) {
+            Key::Right if grid && !mods.shift => match self.beside(self.list.sel, 1, 0) {
                 Some(i) => self.select(i),
-                None if !self.is_home() => self.select((self.sel + 1).min(n.max(1) - 1)),
+                None if !self.is_home() => self.select((self.list.sel + 1).min(n.max(1) - 1)),
                 None => {}
             },
             Key::Right if self.opener.is_some() || (self.field.at_end() && self.openers.len() > 1) => {
@@ -124,10 +124,10 @@ impl App {
 
     /// The nearest row in one direction, by where they are.
     fn beside(&self, from: usize, dx: i32, dy: i32) -> Option<usize> {
-        let at = self.spots.get(from)?.r;
+        let at = self.list.spots.get(from)?.r;
         let (cx, cy) = at.center();
         let gap = |a0: f32, a1: f32, b0: f32, b1: f32| (b0 - a1).max(a0 - b1).max(0.0);
-        let far = self.spots.iter().enumerate().filter_map(|(i, s)| {
+        let far = self.list.spots.iter().enumerate().filter_map(|(i, s)| {
             let (x, y) = s.r.center();
             let (gx, gy) = (gap(at.x, at.right(), s.r.x, s.r.right()), gap(at.y, at.bottom(), s.r.y, s.r.bottom()));
             // First what lies straight ahead, then what is a little aside.
@@ -155,7 +155,7 @@ impl App {
                 return self.set_tab(i);
             }
         }
-        let on = self.rows.get(self.sel).map(|r| r.what.clone());
+        let on = self.list.rows.get(self.list.sel).map(|r| r.what.clone());
         if !back && on.as_ref().is_some_and(|w| tools::ALL.iter().any(|f| f.tab(self, w))) {
             return;
         }
@@ -172,9 +172,9 @@ impl App {
             self.go_in = true;
             return;
         }
-        let n = self.rows.len();
+        let n = self.list.rows.len();
         if n > 0 {
-            self.select((self.sel + if back { n - 1 } else { 1 }) % n);
+            self.select((self.list.sel + if back { n - 1 } else { 1 }) % n);
         }
     }
 }

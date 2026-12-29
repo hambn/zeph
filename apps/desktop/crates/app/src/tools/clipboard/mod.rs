@@ -73,8 +73,8 @@ impl Tool for Clipboard {
     }
 
     fn settle(&self, a: &mut App) {
-        a.tools.clipboard.pictures = prefs::on(&a.set, "clipboard.images");
-        a.tools.clipboard.clips.keep = prefs::get(&a.set, "clipboard.keep").parse().unwrap_or(500);
+        a.tools.clipboard.pictures = prefs::on(&a.world.set, "clipboard.images");
+        a.tools.clipboard.clips.keep = prefs::get(&a.world.set, "clipboard.keep").parse().unwrap_or(500);
     }
 
     fn filtered(&self) -> bool {

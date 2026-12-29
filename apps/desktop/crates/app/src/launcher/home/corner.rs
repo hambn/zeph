@@ -22,7 +22,7 @@ pub(super) fn corner(a: &App) -> Vec<Row> {
         let act = Act::Session(s);
         action(p.glyph, p.name, "Enter", if p.ask.is_empty() { act } else { Act::Confirm { ask: p.ask.into(), yes: p.name, act: Box::new(act) } })
     };
-    buttons().into_iter().filter(|n| !prefs::off(&a.set, "home.buttons", n) && !a.tools.session.cannot(n)).filter_map(|n| {
+    buttons().into_iter().filter(|n| !prefs::off(&a.world.set, "home.buttons", n) && !a.tools.session.cannot(n)).filter_map(|n| {
         let act = match &*n {
             "Account" => {
                 let mut all = vec![does(Session::Lock), does(Session::SwitchUser), does(Session::LogOut)];
@@ -35,7 +35,7 @@ pub(super) fn corner(a: &App) -> Vec<Row> {
             "Restart" => does(Session::Restart),
             "Shut down" => does(Session::ShutDown),
             "Log out" => does(Session::LogOut),
-            "Clipboard" if a.has(Mode::Clipboard) => action(Glyph::Clipboard, "Clipboard", "Enter", Act::Enter(Mode::Clipboard)),
+            "Clipboard" if a.world.has(Mode::Clipboard) => action(Glyph::Clipboard, "Clipboard", "Enter", Act::Enter(Mode::Clipboard)),
             "Settings" => action(Glyph::Gear, "Settings", "Enter", Act::Settings(String::new())),
             "Help" => action(Glyph::Help, "Help", "Enter", Act::Enter(Mode::Help)),
             _ => return None,

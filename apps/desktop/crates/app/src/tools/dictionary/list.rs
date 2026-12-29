@@ -28,7 +28,7 @@ pub fn meanings(a: &App, w: &str) -> List {
         }
         return (rows, heads);
     }
-    let from = prefs::get(&a.set, "dictionary.source");
+    let from = prefs::get(&a.world.set, "dictionary.source");
     let from = if from == "Both" { "Wiktionary and Free Dictionary" } else { from };
     let mut r = book(w, format!("From {from}, when you press Enter"));
     r.title = format!("Look up “{w}”");
@@ -46,7 +46,7 @@ pub fn dictionary(a: &App, q: &str) -> List {
     if !q.is_empty() {
         return meanings(a, q);
     }
-    let mut words: Vec<(u64, &str)> = a.usage.keys("word:").map(|w| (a.usage.last(&format!("word:{w}")), w)).collect();
+    let mut words: Vec<(u64, &str)> = a.world.usage.keys("word:").map(|w| (a.world.usage.last(&format!("word:{w}")), w)).collect();
     words.sort_by(|a, b| b.0.cmp(&a.0));
     if words.is_empty() {
         return (examples(Mode::Dictionary, &[("serendipity", "A word to try"), ("petrichor", "Another"), ("set", "The one with the most meanings")]), vec![(0, "Try".into())]);
@@ -56,7 +56,7 @@ pub fn dictionary(a: &App, q: &str) -> List {
 
 /// “define monarch”, typed on the first page.
 pub fn answer(a: &App, text: &str, out: &mut Vec<Row>) {
-    if !a.has(Mode::Dictionary) {
+    if !a.world.has(Mode::Dictionary) {
         return;
     }
     let low = text.to_lowercase();

@@ -32,7 +32,7 @@ pub fn address(u: &str, d: &mut Details) {
 
 /// What to type in Web to get the results of this engine in the list.
 pub fn here(a: &App, engine: usize, q: &str) -> Option<String> {
-    if q.is_empty() || prefs::get(&a.set, "web.results") == "Off" {
+    if q.is_empty() || prefs::get(&a.world.set, "web.results") == "Off" {
         return None;
     }
     let e = &web::ENGINES[engine];
@@ -65,7 +65,7 @@ pub fn page(a: &App, f: &engine::pages::Found, d: &mut Details) {
         v.push(Block::Text(f.text.clone()));
         match read {
             Some(Err(e)) => v.push(Block::Note(e.clone())),
-            _ if prefs::on(&a.set, "web.preview") => v.push(Block::Note("Reading the page…".into())),
+            _ if prefs::on(&a.world.set, "web.preview") => v.push(Block::Note("Reading the page…".into())),
             _ => {}
         }
     }

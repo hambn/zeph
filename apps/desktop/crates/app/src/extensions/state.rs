@@ -20,9 +20,9 @@ pub struct State {
 
 /// The settings were read.
 pub fn settle(a: &mut App) {
-    let ours = |e: &Extension| prefs::on(&a.set, &prefs::extension(&e.id));
+    let ours = |e: &Extension| prefs::on(&a.world.set, &prefs::extension(&e.id));
     // The folder is only looked at when one of them is turned on.
-    a.extensions.on = if a.set.any("ext.") { extend::all().0.into_iter().filter(ours).collect() } else { Vec::new() };
+    a.extensions.on = if a.world.set.any("ext.") { extend::all().0.into_iter().filter(ours).collect() } else { Vec::new() };
 }
 
 impl App {

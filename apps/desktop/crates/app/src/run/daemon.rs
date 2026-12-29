@@ -60,7 +60,7 @@ pub fn run(first: Option<&str>) {
             l.draw();
         }
         // Something copied from here lives only as long as this program does.
-        let leaving = !l.host.visible() && !l.app.stays() && !l.host.holds_copy();
+        let leaving = !l.host.visible() && !l.app.world.stays() && !l.host.holds_copy();
         closed = leaving.then(|| closed.unwrap_or_else(Instant::now));
         // A moment for what the last key press set going.
         if closed.is_some_and(|t| t.elapsed() >= LINGER) && !l.app.kit.work.busy() && l.app.want_show.is_none() {
@@ -78,7 +78,7 @@ pub fn run(first: Option<&str>) {
         } else {
             Some(l.app.idle())
         };
-        l.host.no_pictures = !l.app.tools.clipboard.pictures || !l.app.has(Mode::Clipboard);
+        l.host.no_pictures = !l.app.tools.clipboard.pictures || !l.app.world.has(Mode::Clipboard);
         l.host.events(wait, &mut events);
         if l.host.lost {
             here::restart(&l.door);

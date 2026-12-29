@@ -11,7 +11,7 @@ use host::Clip;
 fn openers(a: &App, items: &[Item]) -> Vec<usize> {
     let mut common: Option<Vec<usize>> = None;
     for i in items.iter().take(20) {
-        let v: Vec<usize> = mime::openers(&a.apps, &i.path, i.dir).iter().filter_map(|p| a.apps.iter().position(|x| x.id == p.id)).collect();
+        let v: Vec<usize> = mime::openers(&a.world.apps, &i.path, i.dir).iter().filter_map(|p| a.world.apps.iter().position(|x| x.id == p.id)).collect();
         common = Some(match common {
             None => v,
             Some(c) => c.into_iter().filter(|x| v.contains(x)).collect(),
@@ -53,7 +53,7 @@ pub fn details(a: &mut App, i: &Item, r: &Row, d: &mut Details) {
             if f.lines > 0 {
                 d.facts.push(("Lines".into(), f.lines.to_string()));
             }
-            d.facts.push(("Changed".into(), time::ago(f.modified, &a.zone)));
+            d.facts.push(("Changed".into(), time::ago(f.modified, &a.world.zone)));
             d.facts.push(("Where".into(), i.place()));
             d.tags.push((Glyph::File, f.kind.clone(), None));
             // These narrow the search down to others like it.
@@ -75,8 +75,8 @@ pub fn details(a: &mut App, i: &Item, r: &Row, d: &mut Details) {
     let first = a.opener.and_then(|o| a.openers.get(o)).copied();
     match first.or(apps.first().copied()) {
         Some(p) => {
-            let mut x = action(Glyph::Open, format!("{} with {}", label("Open"), a.apps[p].name), "Enter", if first.is_some() { Act::OpenWith(p, paths.clone()) } else { Act::Open(paths.clone()) });
-            x.icon = Some(Icon::Theme(vec![a.apps[p].icon.clone()]));
+            let mut x = action(Glyph::Open, format!("{} with {}", label("Open"), a.world.apps[p].name), "Enter", if first.is_some() { Act::OpenWith(p, paths.clone()) } else { Act::Open(paths.clone()) });
+            x.icon = Some(Icon::Theme(vec![a.world.apps[p].icon.clone()]));
             d.acts.push(x);
         }
         None => d.acts.push(action(Glyph::Open, label("Open"), "Enter", Act::Open(paths.clone()))),
@@ -91,7 +91,7 @@ pub fn details(a: &mut App, i: &Item, r: &Row, d: &mut Details) {
         let dir = if one.dir { one.path.clone() } else { dirs::above(&one.path) };
         d.acts.push(action(Glyph::Terminal, "Open terminal here", "", Act::Terminal(dir)));
     }
-    if i.dir && !many && a.places.iter().any(|p| p.icon == "user-trash" && p.path == one.path) {
+    if i.dir && !many && a.tools.files.places.iter().any(|p| p.icon == "user-trash" && p.path == one.path) {
         d.acts.push(action(Glyph::Trash, format!("Empty the {BIN}"), "", Act::Confirm { ask: format!("Delete everything in the {BIN} for good?"), yes: "Empty it", act: Box::new(Act::EmptyTrash) }));
         return;
     }
@@ -99,11 +99,11 @@ pub fn details(a: &mut App, i: &Item, r: &Row, d: &mut Details) {
     d.acts.push(action(Glyph::Trash, format!("Move to {BIN}"), "Ctrl+Delete", Act::Confirm { ask, yes: "Move it", act: Box::new(Act::Trash(paths.clone())) }));
     let used = first.or(apps.first().copied());
     for p in apps.iter().filter(|p| Some(**p) != used).take(8) {
-        let mut x = action(Glyph::Open, format!("Open with {}", a.apps[*p].name), "", Act::OpenWith(*p, paths.clone()));
-        x.icon = Some(Icon::Theme(vec![a.apps[*p].icon.clone()]));
+        let mut x = action(Glyph::Open, format!("Open with {}", a.world.apps[*p].name), "", Act::OpenWith(*p, paths.clone()));
+        x.icon = Some(Icon::Theme(vec![a.world.apps[*p].icon.clone()]));
         d.acts.push(x);
     }
-    if a.usage.last(&r.id) > 0 {
+    if a.world.usage.last(&r.id) > 0 {
         d.acts.push(action(Glyph::Close, "Forget how often it is used", "", Act::Forget(r.id.clone())));
     }
 }

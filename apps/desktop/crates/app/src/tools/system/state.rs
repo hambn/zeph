@@ -19,7 +19,7 @@ pub struct State {
 impl App {
     /// Read the pages of the desktop's settings, if they are not known or changed.
     pub fn load_panels(&mut self) {
-        let s = if self.has(Mode::System) { desk::system().panels_stamp() } else { None };
+        let s = if self.world.has(Mode::System) { desk::system().panels_stamp() } else { None };
         if s.is_none() || s == self.tools.system.panels_stamp {
             return;
         }

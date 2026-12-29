@@ -57,8 +57,8 @@ fn commands(a: &App, line: &str) -> Vec<Row> {
     if !line.is_empty() {
         v.push(row(line, "Run in your terminal"));
     }
-    let mut old: Vec<&str> = a.usage.keys("run:").map(|k| k.trim_start_matches("run:")).filter(|l| *l != line && l.contains(line)).collect();
-    old.sort_by_key(|l| std::cmp::Reverse(a.usage.last(&format!("run:{l}"))));
+    let mut old: Vec<&str> = a.world.usage.keys("run:").map(|k| k.trim_start_matches("run:")).filter(|l| *l != line && l.contains(line)).collect();
+    old.sort_by_key(|l| std::cmp::Reverse(a.world.usage.last(&format!("run:{l}"))));
     v.extend(old.into_iter().take(20).map(|l| row(l, "Ran before")));
     v
 }
@@ -71,7 +71,7 @@ fn settings(a: &App, q: &str) -> Vec<(f32, Row)> {
         ("extensions", "Zeph extensions", "extensions plugins addons", "Add, write and remove them"),
         ("update", "Update Zeph", "update upgrade version", "This version, and newer ones"),
     ];
-    let own = a.apps.iter().any(|p| p.id.starts_with("zeph-settings"));
+    let own = a.world.apps.iter().any(|p| p.id.starts_with("zeph-settings"));
     PAGES
         .iter()
         .filter(|p| !own || !p.0.is_empty())
@@ -112,7 +112,7 @@ fn own(a: &App, q: &str) -> Vec<(f32, Row)> {
         (score(q, &fold(&e.name)).max(score(q, &e.keyword)), row)
     }));
     v.extend(a.tools.library.kept.iter().filter(|k| k.word != q).map(|k| (score(q, &k.word), kept_row(k, ""))));
-    v.extend(a.modes.iter().map(|m| (score(q, &fold(m.name)).max(worded(m.words, q)) - 1.0, mode_row(m))));
+    v.extend(a.world.modes.iter().map(|m| (score(q, &fold(m.name)).max(worded(m.words, q)) - 1.0, mode_row(m))));
     if q.len() > 2 {
         v.extend(settings(a, q));
     }
@@ -126,7 +126,7 @@ fn direct(a: &App, text: &str) -> Vec<Row> {
     if let Some(k) = a.kept(word).filter(|k| rest.is_empty() || k.asks()) {
         out.push(kept_row(k, rest.trim()));
     }
-    if a.has(Mode::Web) {
+    if a.world.has(Mode::Web) {
         out.extend(web::prefixed(text).filter(|(_, rest, colon)| *colon || !rest.is_empty()).map(|(e, rest, _)| web_row(e, rest)));
         out.extend(desktops_own(a, text));
     }
@@ -139,7 +139,7 @@ pub fn all(a: &App, text: &str) -> List {
     if let Some((e, rest)) = a.extension(&a.field.text) {
         return flat(extended(a, e, rest));
     }
-    if let Some(line) = text.strip_prefix('$').filter(|_| prefs::on(&a.set, "home.commands")) {
+    if let Some(line) = text.strip_prefix('$').filter(|_| prefs::on(&a.world.set, "home.commands")) {
         return flat(commands(a, line.trim()));
     }
     let mut out = direct(a, text);
@@ -154,11 +154,11 @@ pub fn all(a: &App, text: &str) -> List {
     let q = fold(text);
     let fits = |v: Vec<(f32, Row)>| v.into_iter().filter(|r| r.0 >= 54.0).collect::<Vec<_>>();
     let mut apps = applications(a, text, &q);
-    let panels = if a.has(Mode::System) && prefs::on(&a.set, "system.home") { panels(a, &q) } else { Vec::new() };
+    let panels = if a.world.has(Mode::System) && prefs::on(&a.world.set, "system.home") { panels(a, &q) } else { Vec::new() };
     // The settings program lists some of its pages as actions of its own.
     apps.retain(|r| !matches!(r.1.what, What::AppAction(..)) || !panels.iter().any(|p| p.1.title == r.1.title));
-    let places = a.places.iter().map(|p| (score(&q, &fold(&p.name)), place_row(p))).collect();
-    let power = power_rows(a).filter(|_| a.has(Mode::Session)).map(|(p, r)| (score(&q, &fold(p.name)).max(worded(p.words, &q)), r)).collect();
+    let places = a.tools.files.places.iter().map(|p| (score(&q, &fold(&p.name)), place_row(p))).collect();
+    let power = power_rows(a).filter(|_| a.world.has(Mode::Session)).map(|(p, r)| (score(&q, &fold(p.name)).max(worded(p.words, &q)), r)).collect();
     let mut groups = vec![
         Group::of("Applications", apps, 7),
         Group::of("System Settings", panels, 5),
@@ -173,14 +173,14 @@ pub fn all(a: &App, text: &str) -> List {
         b if b >= 58.0 => 2,
         _ => 3,
     });
-    let known = |p: &str| a.places.iter().any(|x| x.path.trim_end_matches('/') == p);
-    let files = a.found.iter().filter(|i| !known(&i.path)).filter(|i| a.found_for == text || score(&q, &fold(&i.name)) > 45.0);
+    let known = |p: &str| a.tools.files.places.iter().any(|x| x.path.trim_end_matches('/') == p);
+    let files = a.tools.files.found.iter().filter(|i| !known(&i.path)).filter(|i| a.tools.files.found_for == text || score(&q, &fold(&i.name)) > 45.0);
     groups.push(Group::last("Files", files.take(9).cloned().map(file_row).collect()));
-    if q.len() > 2 && a.has(Mode::Windows) && prefs::on(&a.set, "windows.home") {
+    if q.len() > 2 && a.world.has(Mode::Windows) && prefs::on(&a.world.set, "windows.home") {
         groups.push(Group::of("Windows", windows(a, text).into_iter().filter(|r| r.0 >= 60.0).collect(), 3));
     }
-    groups.push(Group::last("Colours", colors_named(text).filter(|_| a.has(Mode::Colors)).into_iter().collect()));
-    if a.has(Mode::Web) && !out.iter().any(|r| matches!(r.what, What::Web { .. })) {
+    groups.push(Group::last("Colours", colors_named(text).filter(|_| a.world.has(Mode::Colors)).into_iter().collect()));
+    if a.world.has(Mode::Web) && !out.iter().any(|r| matches!(r.what, What::Web { .. })) {
         groups.push(Group::last("Web", vec![web_row(preferred(a), text)]));
     }
     let mut heads = Vec::new();

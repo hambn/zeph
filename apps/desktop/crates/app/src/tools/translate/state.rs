@@ -56,13 +56,13 @@ impl App {
             return;
         }
         let id = format!("to:{to}");
-        self.usage.add(&id, time::now(), 0);
-        self.usage.save();
-        if let Some(i) = self.rows.iter().position(|r| r.id == id) {
+        self.world.usage.add(&id, time::now(), 0);
+        self.world.usage.save();
+        if let Some(i) = self.list.rows.iter().position(|r| r.id == id) {
             self.select(i);
         }
         self.waits = Some("Translating…".into());
-        let server = (prefs::get(&self.set, "translate.service") == "LibreTranslate").then(|| prefs::get(&self.set, "translate.server").to_string());
+        let server = (prefs::get(&self.world.set, "translate.service") == "LibreTranslate").then(|| prefs::get(&self.world.set, "translate.server").to_string());
         self.kit.work.run(Lane::Slow, move || {
             let r = net::translate(&text, real, to, server.as_deref());
             Some(Box::new(move |a: &mut App| {

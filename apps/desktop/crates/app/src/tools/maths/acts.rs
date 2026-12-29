@@ -56,7 +56,7 @@ fn copy_graph(a: &mut App, host: &mut dyn Host, q: String) {
 
 /// Ctrl+G: what is typed in maths is drawn, or worked out again.
 pub fn chord(a: &mut App, letter: char, mods: Mods) -> bool {
-    if letter != 'g' || mods.shift || !a.has(Mode::Maths) {
+    if letter != 'g' || mods.shift || !a.world.has(Mode::Maths) {
         return false;
     }
     if a.mode == Mode::Maths {

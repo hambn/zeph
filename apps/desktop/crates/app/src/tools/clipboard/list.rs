@@ -18,11 +18,11 @@ pub fn clips(a: &App, q: &str) -> List {
     let (q, today) = (q.to_lowercase(), time::Local::now().date.days());
     let want = [None, Some(Kind::Text), Some(Kind::Link), Some(Kind::Image), Some(Kind::Color), Some(Kind::Files)][a.tab.min(5)];
     let since = filters::days(a).map(|d| today - d as i64);
-    let fits = |c: &&engine::clips::Clip| since.is_none_or(|s| time::Local::at(&a.zone, c.time as i64).date.days() > s) && want.is_none_or(|k| k == c.kind) && (q.is_empty() || if c.kind == Kind::Image { "image picture".contains(&q) } else { c.text.to_lowercase().contains(&q) });
+    let fits = |c: &&engine::clips::Clip| since.is_none_or(|s| time::Local::at(&a.world.zone, c.time as i64).date.days() > s) && want.is_none_or(|k| k == c.kind) && (q.is_empty() || if c.kind == Kind::Image { "image picture".contains(&q) } else { c.text.to_lowercase().contains(&q) });
     let (mut rows, mut heads): List = Default::default();
     for pinned in [true, false] {
         for c in a.tools.clipboard.clips.list.iter().filter(|c| c.pinned == pinned).filter(fits) {
-            let at = time::Local::at(&a.zone, c.time as i64);
+            let at = time::Local::at(&a.world.zone, c.time as i64);
             let head = match today - at.date.days() {
                 _ if pinned => "Pinned".to_string(),
                 0 => "Today".into(),

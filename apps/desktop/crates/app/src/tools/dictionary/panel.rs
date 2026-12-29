@@ -18,7 +18,7 @@ pub fn ask(text: &str, d: &mut Details) {
 pub fn details(a: &App, w: &str, d: &mut Details) {
     let Some(x) = a.tools.dictionary.word(w) else { return };
     let mut v = Vec::new();
-    let sound = if !x.audio.is_empty() { Some(Act::Play(x.audio.clone(), x.word.clone())) } else { a.speaks.then(|| Act::Speak("en", x.word.clone())) };
+    let sound = if !x.audio.is_empty() { Some(Act::Play(x.audio.clone(), x.word.clone())) } else { a.world.speaks.then(|| Act::Speak("en", x.word.clone())) };
     v.push(Block::Title(if x.syllables.is_empty() { x.word.clone() } else { x.syllables.clone() }, sound.clone().map(|s| (Glyph::Volume, s))));
     if !x.sounds.is_empty() {
         v.push(Block::Note(x.sounds.iter().take(3).map(|(p, s)| if p.is_empty() { s.clone() } else { format!("{p} {s}") }).collect::<Vec<_>>().join("   ")));

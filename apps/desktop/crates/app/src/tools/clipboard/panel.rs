@@ -54,9 +54,9 @@ pub fn details(a: &mut App, id: u64, d: &mut Details) {
             d.acts.push(action(Glyph::Folder, "Show in folder", "", Act::Reveal(v[0].clone())));
         }
     }
-    d.facts.push(("Copied".into(), time::ago(c.time, &a.zone)));
+    d.facts.push(("Copied".into(), time::ago(c.time, &a.world.zone)));
     d.acts.insert(0, action(Glyph::Copy, copy, "Enter", Act::Clip(ClipAct::Copy(id))));
-    if matches!(c.kind, Kind::Text | Kind::Link) && a.has(Mode::Library) {
+    if matches!(c.kind, Kind::Text | Kind::Link) && a.world.has(Mode::Library) {
         let t = a.tools.clipboard.clips.full(&c);
         d.acts.push(action(Glyph::Star, "Keep in Library", "Ctrl+Shift+L", Act::Name(t)));
     }

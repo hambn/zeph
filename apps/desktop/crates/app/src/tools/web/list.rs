@@ -25,11 +25,11 @@ pub fn desktops_own(a: &App, text: &str) -> Option<Row> {
 
 /// The search site used most, or the one that was chosen.
 pub fn preferred(a: &App) -> usize {
-    if let Some(i) = web::ENGINES.iter().position(|e| e.name == prefs::get(&a.set, "web.engine")) {
+    if let Some(i) = web::ENGINES.iter().position(|e| e.name == prefs::get(&a.world.set, "web.engine")) {
         return i;
     }
     let now = time::now();
-    let used = |i: &usize| a.usage.boost(&format!("web:{}", web::ENGINES[*i].name), now);
+    let used = |i: &usize| a.world.usage.boost(&format!("web:{}", web::ENGINES[*i].name), now);
     (0..web::ENGINES.len()).filter(|i| web::ENGINES[*i].everywhere()).max_by(|x, y| used(x).total_cmp(&used(y)).then(y.cmp(x))).unwrap_or(0)
 }
 
@@ -78,7 +78,7 @@ pub fn engines(a: &App, text: &str) -> Vec<Row> {
     };
     let mut out = Vec::from_iter(desktops_own(a, text));
     out.push(web_row(first, q));
-    out.extend((0..web::ENGINES.len()).filter(|i| *i != first && !prefs::list(&a.set, "web.off").contains(&web::ENGINES[*i].name)).map(|i| web_row(i, q)));
+    out.extend((0..web::ENGINES.len()).filter(|i| *i != first && !prefs::list(&a.world.set, "web.off").contains(&web::ENGINES[*i].name)).map(|i| web_row(i, q)));
     for r in &mut out {
         if let What::Web { engine, .. } = r.what {
             r.side = web::ENGINES[engine].keys[0].into();

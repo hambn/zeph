@@ -44,7 +44,7 @@ pub fn run(a: &mut App, act: Act, host: &mut dyn Host) {
             host.copy(&c);
             // The desktop does not tell us of our own copies.
             a.copied(&c);
-            a.clip = Some(c);
+            a.world.clip = Some(c);
             a.want_hide = true;
         }
         Act::CopyStay(t) => {
@@ -60,8 +60,8 @@ pub fn run(a: &mut App, act: Act, host: &mut dyn Host) {
         Act::Menu(v) => a.popup(v),
         Act::Trash(v) => files::acts::trash(a, v),
         Act::Forget(k) => {
-            a.usage.forget(&k);
-            a.usage.save();
+            a.world.usage.forget(&k);
+            a.world.usage.save();
             a.rebuild(true);
         }
         Act::Listed(key, name, add) => list(a, key, &name, add),
@@ -111,12 +111,12 @@ pub fn run(a: &mut App, act: Act, host: &mut dyn Host) {
 
 /// Put a name on one of the lists in the settings, or take it off.
 fn list(a: &mut App, key: &'static str, name: &str, add: bool) {
-    a.set = Settings::load();
-    let mut names: Vec<&str> = prefs::list(&a.set, key).into_iter().filter(|n| !n.eq_ignore_ascii_case(name)).collect();
+    a.world.set = Settings::load();
+    let mut names: Vec<&str> = prefs::list(&a.world.set, key).into_iter().filter(|n| !n.eq_ignore_ascii_case(name)).collect();
     names.extend(add.then_some(name));
     let names = names.join(", ");
-    a.set.set(key, Some(names.as_str()).filter(|v| !v.is_empty()));
-    let kept = a.set.save();
+    a.world.set.set(key, Some(names.as_str()).filter(|v| !v.is_empty()));
+    let kept = a.world.set.save();
     a.rebuild(true);
     a.tell(match kept {
         Err(e) => format!("The settings could not be kept: {e}"),
@@ -145,7 +145,7 @@ impl App {
     /// Do the selected thing's action number `i`.
     pub fn run(&mut self, i: usize, host: &mut dyn Host) {
         let Some(a) = self.details.as_ref().and_then(|d| d.acts.get(i)).cloned() else { return };
-        let row = self.rows.get(self.sel);
+        let row = self.list.rows.get(self.list.sel);
         let opens = matches!(a.act, Act::Launch(..) | Act::Open(_) | Act::OpenWith(..) | Act::Url(_) | Act::Enter(_) | Act::Browse(_) | Act::Panel(_));
         let emoji = i == 0 && matches!(row.map(|r| &r.what), Some(What::Emoji(_)));
         let inside = self.browser.as_ref().is_some_and(|b| b.focus);
@@ -159,11 +159,11 @@ impl App {
     /// Remember that something was used, and what it was used after.
     fn used(&mut self, id: String) {
         let (now, hour) = (time::now(), time::Local::now().hour);
-        self.usage.add(&id, now, hour);
-        if let Some((before, at)) = self.last_used.replace((id.clone(), now))
+        self.world.usage.add(&id, now, hour);
+        if let Some((before, at)) = self.world.last_used.replace((id.clone(), now))
             && before != id && now.saturating_sub(at) < 900 {
-                self.usage.add(&format!("next:{before}\u{1}{id}"), now, hour);
+                self.world.usage.add(&format!("next:{before}\u{1}{id}"), now, hour);
             }
-        self.usage.save();
+        self.world.usage.save();
     }
 }

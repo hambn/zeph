@@ -18,7 +18,7 @@ pub fn clock(a: &App, k: convert::Clocks) -> Row {
 
 /// Before a graph, but not where Maths has an answer.
 pub fn answer(a: &App, text: &str, out: &mut Vec<Row>) {
-    if a.has(Mode::Convert) && !out.iter().any(|r| matches!(r.what, What::Answer(_))) {
+    if a.world.has(Mode::Convert) && !out.iter().any(|r| matches!(r.what, What::Answer(_))) {
         out.splice(0..0, converted(a, text));
     }
 }

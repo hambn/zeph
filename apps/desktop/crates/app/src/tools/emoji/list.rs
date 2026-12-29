@@ -28,7 +28,7 @@ pub fn emojis(a: &App, q: &str) -> List {
     let (mut rows, mut heads): List = Default::default();
     if a.tab == 0 {
         let now = time::now();
-        let mut used: Vec<(f32, &str)> = a.usage.keys("emoji:").map(|k| (a.usage.count(&format!("emoji:{k}"), now), k)).collect();
+        let mut used: Vec<(f32, &str)> = a.world.usage.keys("emoji:").map(|k| (a.world.usage.count(&format!("emoji:{k}"), now), k)).collect();
         used.sort_by(|a, b| b.0.total_cmp(&a.0));
         rows.extend(used.iter().take(14).filter_map(|u| set.all.iter().position(|e| e.text == u.1)).map(|i| {
             // These appear again below, where they must not be taken for this.

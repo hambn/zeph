@@ -47,9 +47,9 @@ fn copy(a: &mut App, host: &mut dyn Host, id: u64) {
 fn delete(a: &mut App, id: u64) {
     a.tools.clipboard.clips.remove(id);
     a.tools.clipboard.clips.save();
-    let at = a.sel;
+    let at = a.list.sel;
     a.rebuild(true);
-    a.select(at.min(a.rows.len().max(1) - 1));
+    a.select(at.min(a.list.rows.len().max(1) - 1));
 }
 
 /// Keep it at the top, or no longer.

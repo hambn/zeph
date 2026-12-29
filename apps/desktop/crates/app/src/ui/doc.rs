@@ -201,14 +201,14 @@ impl Lay<'_> {
 
 /// Draw what is to be read into `r`, scrolled as far as it is.
 pub fn draw(a: &mut App, c: &mut Canvas, doc: &Rc<Vec<Block>>, r: Rect) {
-    let id = a.rows.get(a.sel).map(|r| r.id.clone()).unwrap_or_default();
+    let id = a.list.rows.get(a.list.sel).map(|r| r.id.clone()).unwrap_or_default();
     let skin = a.skin.clone();
-    for (r, act) in paint(&mut a.kit, &skin, a.animate, &mut a.reader, c, &id, doc, r, a.mouse) {
-        a.hits.push((r, Hit::Do(a.doings.len())));
-        a.doings.push(act);
+    for (r, act) in paint(&mut a.kit, &skin, a.animate, &mut a.reader, c, &id, doc, r, a.pointer.at) {
+        a.pointer.hits.push((r, Hit::Do(a.pointer.doings.len())));
+        a.pointer.doings.push(act);
     }
     if a.reader.scroll.moving() {
-        a.bar_until = Some(Instant::now() + Duration::from_millis(900));
+        a.list.bar_until = Some(Instant::now() + Duration::from_millis(900));
     }
 }
 

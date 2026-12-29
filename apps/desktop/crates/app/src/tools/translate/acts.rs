@@ -86,7 +86,7 @@ fn swap(a: &mut App) {
 /// Count a language as used, and have it in the list even if it is not among
 /// those offered.
 fn used(a: &mut App, l: &'static str) {
-    a.usage.add(&format!("to:{l}"), engine::time::now(), 0);
+    a.world.usage.add(&format!("to:{l}"), engine::time::now(), 0);
     let mut v = by_use(a);
     if !v.iter().any(|x| x.1 == l) {
         v.insert(0, (language_name(l), l));
@@ -97,14 +97,14 @@ fn used(a: &mut App, l: &'static str) {
 /// Choose a language in the list. The one used most is first, which need not
 /// be the one just asked for.
 fn show(a: &mut App, l: &str) {
-    if let Some(i) = a.rows.iter().position(|r| r.id == format!("to:{l}")) {
+    if let Some(i) = a.list.rows.iter().position(|r| r.id == format!("to:{l}")) {
         a.select(i);
     }
 }
 
 /// Paste a text with its lines.
 pub fn paste(a: &mut App) -> bool {
-    let Some(Clip::Text(t)) = a.clip.clone() else { return false };
+    let Some(Clip::Text(t)) = a.world.clip.clone() else { return false };
     a.field.insert_lines(t.trim());
     a.changed();
     true
@@ -127,10 +127,10 @@ mod tests {
     fn app(text: &str) -> Option<App> {
         crate::desk::pretend();
         let mut a = App::new(paint::text::Fonts::load(None)?, std::sync::Arc::new(|| {}));
-        a.usage = Default::default();
+        a.world.usage = Default::default();
         // Others are used more than the two at hand.
         for _ in 0..9 {
-            a.usage.add("to:es", engine::time::now(), 0);
+            a.world.usage.add("to:es", engine::time::now(), 0);
         }
         a.show_text(Mode::Translate, text);
         Some(a)
@@ -173,12 +173,12 @@ mod tests {
     #[test]
     fn keeps_the_lines_of_a_text() {
         let Some(mut a) = app("") else { return };
-        a.clip = Some(Clip::Text("Good morning.\r\nHow are you?\n".into()));
+        a.world.clip = Some(Clip::Text("Good morning.\r\nHow are you?\n".into()));
         assert!(paste(&mut a));
         assert_eq!(sides(&a).2, "Good morning.\nHow are you?");
         // A sentence about a language is not a wish for it.
         a.show_text(Mode::Translate, "how do you say this in English");
         assert_eq!(sides(&a).2, "how do you say this in English");
-        assert!(a.rows.len() > 1);
+        assert!(a.list.rows.len() > 1);
     }
 }

@@ -64,7 +64,7 @@ impl Tool for Library {
     }
 
     fn settle(&self, a: &mut App) {
-        a.tools.library.kept = if a.has(Mode::Library) { engine::library::load() } else { Vec::new() };
+        a.tools.library.kept = if a.world.has(Mode::Library) { engine::library::load() } else { Vec::new() };
     }
 
     fn empty(&self, _: &App, typed: bool) -> Option<&'static str> {

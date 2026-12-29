@@ -32,12 +32,12 @@ impl App {
     pub fn find_files(&mut self) {
         let q = self.field.text.trim().to_string();
         let want = wanted(self);
-        let here = self.mode == Mode::Files || (self.mode == Mode::Home && self.has(Mode::Files) && prefs::on(&self.set, "files.home"));
+        let here = self.mode == Mode::Files || (self.mode == Mode::Home && self.world.has(Mode::Files) && prefs::on(&self.world.set, "files.home"));
         let wants = here && (q.chars().count() >= 2 || want.any());
-        let mine = self.turn.fetch_add(1, Ordering::Relaxed) + 1;
+        let mine = self.tools.files.turn.fetch_add(1, Ordering::Relaxed) + 1;
         if !wants {
-            self.found.clear();
-            self.found_for.clear();
+            self.tools.files.found.clear();
+            self.tools.files.found_for.clear();
             return;
         }
         // What came while the launcher is open. Searches again only when
@@ -45,7 +45,7 @@ impl App {
         if files::due() {
             self.follow();
         }
-        let turn = self.turn.clone();
+        let turn = self.tools.files.turn.clone();
         let limit = if self.mode == Mode::Files { 60 } else { 12 };
         self.kit.work.run(Lane::Find, move || {
             if turn.load(Ordering::Relaxed) != mine {
@@ -53,9 +53,9 @@ impl App {
             }
             let v = files::find(&q, &want, limit, &turn, mine);
             Some(Box::new(move |a: &mut App| {
-                if a.turn.load(Ordering::Relaxed) == mine {
-                    a.found = v;
-                    a.found_for = q;
+                if a.tools.files.turn.load(Ordering::Relaxed) == mine {
+                    a.tools.files.found = v;
+                    a.tools.files.found_for = q;
                     a.rebuild(true);
                 }
             }) as Done)

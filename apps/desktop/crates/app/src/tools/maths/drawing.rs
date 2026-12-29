@@ -36,24 +36,24 @@ pub fn typed(a: &mut App, text: &str) {
 pub fn draw(a: &mut App, c: &mut Canvas) -> bool {
     let Some(p) = seen(a).cloned() else { return false };
     c.fill_round(PAGE, 13.0, Color(0x30000000));
-    a.hits.push((PAGE, Hit::Plot));
+    a.pointer.hits.push((PAGE, Hit::Plot));
     let (w, n) = (38.0, 4.0);
     let pill = rect(PAGE.right() - 14.0 - w * n - 8.0, PAGE.bottom() - 14.0 - 38.0, w * n + 8.0, 38.0);
-    let mouse = a.mouse.filter(|m| !pill.contains(m.0, m.1) && matches!(a.over, Over::None));
+    let mouse = a.pointer.at.filter(|m| !pill.contains(m.0, m.1) && matches!(a.menu.over, Over::None));
     graph::draw(&mut a.kit, c, PAGE, &p, mouse, false);
     graph::legend(&mut a.kit, c, PAGE.x + 14.0, PAGE.y + 14.0, &p);
     c.stroke_round(PAGE, 13.0, 1.0, Fill::Down(Color(0x1cffffff), Color(0x0affffff)));
     c.glass(pill, &Glass { shadow: 10.0, ..Glass::PILL });
-    a.hits.push((pill, Hit::Solid));
+    a.pointer.hits.push((pill, Hit::Solid));
     for (i, (g, act)) in [(Glyph::Minimize, MathsAct::Zoom(-1)), (Glyph::Plus, MathsAct::Zoom(1)), (Glyph::Restart, MathsAct::Zoom(0)), (Glyph::Copy, MathsAct::CopyGraph(p.text.clone()))].into_iter().enumerate() {
         let r = rect(pill.x + 4.0 + i as f32 * w, pill.y, w, 38.0);
-        let on = a.mouse.is_some_and(|m| r.contains(m.0, m.1));
+        let on = a.pointer.at.is_some_and(|m| r.contains(m.0, m.1));
         if on {
             c.fill_round(rect(r.x + 3.0, r.y + 3.0, 32.0, 32.0), 16.0, Color(0x20ffffff));
         }
         a.kit.glyphs.center(c, g, r, 17.0, if on { TEXT } else { Color(0xd0f0f2f6) });
-        a.hits.push((r, Hit::Do(a.doings.len())));
-        a.doings.push(Act::Maths(act));
+        a.pointer.hits.push((r, Hit::Do(a.pointer.doings.len())));
+        a.pointer.doings.push(Act::Maths(act));
     }
     true
 }

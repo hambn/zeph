@@ -89,7 +89,7 @@ impl Tool for Playing {
     }
 
     fn shown(&self, a: &mut App) {
-        if a.has(Mode::Playing) {
+        if a.world.has(Mode::Playing) {
             a.ask_players();
         }
     }

@@ -8,6 +8,8 @@ pub mod list;
 pub mod panel;
 mod refresh;
 mod search;
+mod state;
+pub use state::State;
 
 use crate::help::Page;
 use crate::help::demo::Scene;
@@ -69,11 +71,11 @@ impl Tool for Files {
     }
 
     fn bytes(&self, a: &App) -> usize {
-        a.recent.heap() + a.found.heap()
+        a.tools.files.recent.heap() + a.tools.files.found.heap()
     }
 
     fn settle(&self, a: &mut App) {
-        if files::leave_out(&prefs::list(&a.set, "files.skip")) && a.opened > 0 {
+        if files::leave_out(&prefs::list(&a.world.set, "files.skip")) && a.world.opened > 0 {
             a.index();
         }
     }

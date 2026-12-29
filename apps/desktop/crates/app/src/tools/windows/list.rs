@@ -5,20 +5,20 @@ use crate::launcher::rows::row;
 use engine::search::{fold, score};
 
 pub fn window_icon(a: &App, w: &host::Window) -> Icon {
-    match engine::apps::of_window(&a.apps, &w.app) {
+    match engine::apps::of_window(&a.world.apps, &w.app) {
         Some(p) => Icon::Theme(vec![p.icon.clone()]),
         None => Icon::Theme(vec![w.app.clone(), w.app.to_lowercase(), "application-x-executable".into()]),
     }
 }
 
 pub fn window_app(a: &App, w: &host::Window) -> String {
-    engine::apps::of_window(&a.apps, &w.app).map_or(w.app.clone(), |p| p.name.clone())
+    engine::apps::of_window(&a.world.apps, &w.app).map_or(w.app.clone(), |p| p.name.clone())
 }
 
 pub fn windows(a: &App, q: &str) -> Vec<(f32, Row)> {
     let q = fold(q);
     let mut v = Vec::new();
-    for w in &a.windows {
+    for w in &a.tools.windows.open {
         let app = window_app(a, w);
         if a.filters.iter().any(|f| !matches!(f, Filter::Of(n) if *n == app)) && a.mode == Mode::Windows {
             continue;
@@ -36,7 +36,7 @@ pub fn windows(a: &App, q: &str) -> Vec<(f32, Row)> {
 
 /// The applications that have windows open.
 pub fn open_apps(a: &App) -> Vec<String> {
-    let mut v: Vec<String> = a.windows.iter().map(|w| window_app(a, w)).collect();
+    let mut v: Vec<String> = a.tools.windows.open.iter().map(|w| window_app(a, w)).collect();
     v.sort();
     v.dedup();
     v

@@ -31,7 +31,7 @@ impl App {
         if std::mem::replace(&mut self.tools.playing.asking, true) {
             return;
         }
-        let streams = self.mode == Mode::Playing && !desk::pretending() && prefs::on(&self.set, "playing.sounds");
+        let streams = self.mode == Mode::Playing && !desk::pretending() && prefs::on(&self.world.set, "playing.sounds");
         self.kit.work.run(Lane::Slow, move || {
             let p = desk::system().players();
             let p = if streams { let (out, heard) = desk::system().streams(); join(p, out, heard) } else { p };

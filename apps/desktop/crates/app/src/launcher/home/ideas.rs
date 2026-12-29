@@ -48,7 +48,7 @@ fn copied(a: &App) -> Option<Row> {
     let id = format!("copied:{}", c.id);
     let line = |g, k| Icon::Line(g, Color::rgb(k));
     let tool = |m: Mode, title: String, text: String| {
-        let m = m.about().filter(|m| a.has(m.mode))?;
+        let m = m.about().filter(|m| a.world.has(m.mode))?;
         Some(idea(id.clone(), Icon::Line(m.glyph, m.color), title, note, vec![action(m.glyph, m.name, "Enter", Act::Type(m.mode, text))]))
     };
     let t = c.text.trim();
@@ -65,7 +65,7 @@ fn copied(a: &App) -> Option<Row> {
             Some(idea(id, icon, if f.len() > 1 { format!("Open {} files", f.len()) } else { format!("Open {name}") }, note, vec![action(Glyph::Open, "Open", "Enter", Act::Open(f))]))
         }
         Kind::Text => {
-            if t.len() < 60 && a.has(Mode::Convert)
+            if t.len() < 60 && a.world.has(Mode::Convert)
                 && let Some(r) = converted(a, t) {
                     return tool(Mode::Convert, format!("{} = {}", short(t, 24), r.title), t.into());
                 }
@@ -89,23 +89,23 @@ fn copied(a: &App) -> Option<Row> {
 /// What the moment suggests, and with room to spare, things worth knowing.
 pub(super) fn ideas(a: &App, most: usize) -> Vec<Row> {
     let mut v = Vec::new();
-    let from = |k: &str| !prefs::off(&a.set, "home.from", k);
-    if a.has(Mode::Playing) && from("What is playing") {
+    let from = |k: &str| !prefs::off(&a.world.set, "home.from", k);
+    if a.world.has(Mode::Playing) && from("What is playing") {
         v.extend(playing::list::current(a));
     }
-    if a.has(Mode::Clipboard) && from("What was copied") {
+    if a.world.has(Mode::Clipboard) && from("What was copied") {
         v.extend(copied(a));
     }
-    if let Some((i, t)) = a.download.as_ref().filter(|d| from("Downloads") && time::now().saturating_sub(d.1) < 1800) {
+    if let Some((i, t)) = a.tools.files.download.as_ref().filter(|d| from("Downloads") && time::now().saturating_sub(d.1) < 1800) {
         let mut r = rows::file_row(i.clone());
-        r.note = format!("Downloaded {}", time::ago(*t, &a.zone));
+        r.note = format!("Downloaded {}", time::ago(*t, &a.world.zone));
         v.push(r);
     }
     v.truncate(most);
-    let tips: Vec<_> = TIPS.iter().filter(|t| a.has(t.0) && from("Things to try")).collect();
+    let tips: Vec<_> = TIPS.iter().filter(|t| a.world.has(t.0) && from("Things to try")).collect();
     if !tips.is_empty() {
         for k in 0..most - v.len() {
-            let (m, t, what) = tips[(a.opened * 3 + k) % tips.len()];
+            let (m, t, what) = tips[(a.world.opened * 3 + k) % tips.len()];
             let Some(m) = m.about() else { continue };
             v.push(idea(format!("try:{t}"), Icon::Line(m.glyph, m.color), t.trim().to_string(), *what, vec![action(m.glyph, "Try it", "Enter", Act::Type(Mode::Home, t.to_string()))]));
         }

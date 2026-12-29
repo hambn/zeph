@@ -31,7 +31,7 @@ impl App {
 
 /// The money that amounts are turned into when none is named.
 pub fn money(a: &App) -> String {
-    match prefs::get(&a.set, "convert.money") {
+    match prefs::get(&a.world.set, "convert.money") {
         "Automatic" | "" => sys::money_of_region().unwrap_or_else(|| "USD".into()),
         m => m.to_string(),
     }

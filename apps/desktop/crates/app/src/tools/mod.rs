@@ -204,6 +204,7 @@ tools!(apps Apps, files Files, clipboard Clipboard, windows Windows, emoji Emoji
 /// nothing are not here.
 #[derive(Default)]
 pub struct State {
+    pub files: files::State,
     pub clipboard: clipboard::State,
     pub windows: windows::State,
     pub emoji: emoji::State,
@@ -226,7 +227,7 @@ fn file() -> std::path::PathBuf {
 
 impl State {
     pub fn load() -> State {
-        let mut s = State { clipboard: clipboard::State::load(), convert: convert::State::load(), ..State::default() };
+        let mut s = State { files: files::State::load(), clipboard: clipboard::State::load(), convert: convert::State::load(), ..State::default() };
         for l in std::fs::read_to_string(file()).unwrap_or_default().lines() {
             let p: Vec<&str> = l.splitn(3, '\t').collect();
             ALL.iter().for_each(|f| f.read(&mut s, &p));

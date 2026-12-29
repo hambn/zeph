@@ -48,7 +48,7 @@ pub fn colors(a: &App, q: &str) -> List {
 
 /// A colour, or two of them, typed on the first page.
 pub fn answer(a: &App, text: &str, out: &mut Vec<Row>) {
-    if a.has(Mode::Colors) {
+    if a.world.has(Mode::Colors) {
         let written = text.starts_with('#') || text.contains('(');
         out.extend(pair_row(text).or_else(|| Shade::read(text).filter(|_| written).map(|s| color_named(&s))));
     }

@@ -21,13 +21,13 @@ pub fn files(a: &App, q: &str) -> List {
         return (v, Vec::new());
     }
     if !q.is_empty() || a.tab > 0 || !a.filters.is_empty() {
-        return (a.found.iter().cloned().map(file_row).collect(), Vec::new());
+        return (a.tools.files.found.iter().cloned().map(file_row).collect(), Vec::new());
     }
-    let mut rows: Vec<Row> = a.places.iter().map(place_row).collect();
+    let mut rows: Vec<Row> = a.tools.files.places.iter().map(place_row).collect();
     let mut heads = vec![(0, "Places".to_string())];
-    if !a.recent.is_empty() {
+    if !a.tools.files.recent.is_empty() {
         heads.push((rows.len(), "Recent".into()));
-        rows.extend(a.recent.iter().map(|r| file_row(r.0.clone())));
+        rows.extend(a.tools.files.recent.iter().map(|r| file_row(r.0.clone())));
     }
     (rows, heads)
 }

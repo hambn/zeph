@@ -30,8 +30,8 @@ impl App {
     pub fn look_up(&mut self, text: String) {
         self.show_text(Mode::Dictionary, &text);
         self.waits = Some(format!("Looking up “{text}”…"));
-        self.usage.add(&format!("word:{}", text.to_lowercase()), time::now(), 0);
-        self.usage.save();
+        self.world.usage.add(&format!("word:{}", text.to_lowercase()), time::now(), 0);
+        self.world.usage.save();
         let source = self.dictionary();
         self.kit.work.run(Lane::Slow, move || {
             let r = dict::look(&text, source);
@@ -46,7 +46,7 @@ impl App {
                         Ok(())
                     }
                     Err((e, like)) => {
-                        a.usage.forget(&format!("word:{}", text.to_lowercase()));
+                        a.world.usage.forget(&format!("word:{}", text.to_lowercase()));
                         a.tools.dictionary.keep_word(Word { word: text, near: like, ..Word::default() });
                         Err(e)
                     }
@@ -57,7 +57,7 @@ impl App {
     }
 
     fn dictionary(&self) -> dict::Source {
-        match prefs::get(&self.set, "dictionary.source") {
+        match prefs::get(&self.world.set, "dictionary.source") {
             "Wiktionary" => dict::Source::Wiktionary,
             "Free Dictionary" => dict::Source::Free,
             _ => dict::Source::Both,
@@ -66,7 +66,7 @@ impl App {
 
     /// A word that was looked up before is at hand without asking anyone.
     pub fn recall(&mut self, word: &str) {
-        if word.is_empty() || self.usage.last(&format!("word:{}", word.to_lowercase())) == 0 || self.tools.dictionary.word(word).is_some() {
+        if word.is_empty() || self.world.usage.last(&format!("word:{}", word.to_lowercase())) == 0 || self.tools.dictionary.word(word).is_some() {
             return;
         }
         if let Some(w) = dict::known(word, self.dictionary()) {

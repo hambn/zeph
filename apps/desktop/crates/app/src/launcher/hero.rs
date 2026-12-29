@@ -27,8 +27,8 @@ pub fn of(a: &App) -> Option<Hero> {
         What::Translate(f, t, s) => Some(Hero::Words(*f, t, s.clone())),
         _ => None,
     };
-    let first = a.rows.first().and_then(read)?;
-    Some(a.rows.get(a.sel).and_then(read).unwrap_or(first))
+    let first = a.list.rows.first().and_then(read)?;
+    Some(a.list.rows.get(a.list.sel).and_then(read).unwrap_or(first))
 }
 
 /// How much of the window it takes from the list.
@@ -53,7 +53,7 @@ pub fn draw(a: &mut App, c: &mut Canvas) {
         Hero::Clocks(k) => convert::card::draw(a, c, &k),
         Hero::Words(from, to, text) => translate::card::draw(a, c, from, to, &text),
     }
-    let chosen = a.sel == 0 && matches!(a.hero, Some(Hero::Clocks(_)));
+    let chosen = a.list.sel == 0 && matches!(a.hero, Some(Hero::Clocks(_)));
     c.stroke_round(r, 13.0, 1.0, Fill::Down(Color(if chosen { 0x70ffffff } else { 0x2cffffff }), Color(if chosen { 0x40ffffff } else { 0x12ffffff })));
 }
 
@@ -62,7 +62,7 @@ pub(crate) fn seam(a: &mut App, c: &mut Canvas, text: Option<&str>, glyph: Optio
     let r = card();
     let w = text.map_or(34.0, |t| a.kit.fonts.width(t, 12.0, Weight::Medium) + 22.0);
     let b = rect(r.x + r.w / 2.0 - w / 2.0, r.y + if text.is_some() { 88.0 } else { 58.0 }, w, if text.is_some() { 26.0 } else { 34.0 });
-    let hover = act.is_some() && a.mouse.is_some_and(|m| b.contains(m.0, m.1));
+    let hover = act.is_some() && a.pointer.at.is_some_and(|m| b.contains(m.0, m.1));
     c.fill_round(b, b.h / 2.0, Color(if hover { 0xff3b404b } else { 0xf0262a32 }));
     c.stroke_round(b, b.h / 2.0, 1.0, Fill::Down(Color(0x40ffffff), Color(0x18ffffff)));
     if let Some(t) = text {

@@ -21,7 +21,7 @@ pub fn empty(tab: usize) -> &'static str {
 
 /// Words on the first page that mean what plays now.
 pub fn answer(a: &App, text: &str, out: &mut Vec<Row>) {
-    if a.has(Mode::Playing) && matches!(&*text.to_lowercase(), "play" | "pause" | "stop music" | "resume") {
+    if a.world.has(Mode::Playing) && matches!(&*text.to_lowercase(), "play" | "pause" | "stop music" | "resume") {
         out.extend(rows(a, "").into_iter().take(1));
     }
 }
@@ -76,13 +76,13 @@ pub fn buttons(a: &mut App, c: &mut Canvas, n: usize, y: f32, mut right: f32) ->
     for (g, what) in [(Glyph::Next, "Next"), (if p.playing { Glyph::Pause } else { Glyph::Play }, "PlayPause"), (Glyph::Prev, "Previous")] {
         right -= 32.0;
         let b = rect(right, y - 16.0, 32.0, 32.0);
-        let on = a.mouse.is_some_and(|m| b.contains(m.0, m.1));
+        let on = a.pointer.at.is_some_and(|m| b.contains(m.0, m.1));
         if on {
             c.fill_round(b, 16.0, Color(0x20ffffff));
         }
         a.kit.glyphs.center(c, g, b, 17.0, if on { TEXT } else { Color(0xd0f0f2f6) });
-        a.hits.push((b, Hit::Do(a.doings.len())));
-        a.doings.push(Act::Media(p.id.clone(), what));
+        a.pointer.hits.push((b, Hit::Do(a.pointer.doings.len())));
+        a.pointer.doings.push(Act::Media(p.id.clone(), what));
     }
     right - 8.0
 }

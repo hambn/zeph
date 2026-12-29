@@ -11,8 +11,8 @@ use filters::Filter;
 impl App {
     /// One step out: a menu, then the text, then the mode, then the window.
     pub(super) fn back(&mut self) {
-        if !matches!(self.over, Over::None) {
-            self.over = Over::None;
+        if !matches!(self.menu.over, Over::None) {
+            self.menu.over = Over::None;
         } else if self.browser.as_ref().is_some_and(|b| b.focus) {
             if let Some(b) = &mut self.browser {
                 b.focus = false;
@@ -35,7 +35,7 @@ impl App {
     /// "d monarch" and "dictionary monarch" ask that tool directly.
     fn keyword(&self) -> Option<(Mode, String, String)> {
         let (word, rest) = self.field.text.split_once(' ')?;
-        if word == self.literal || !prefs::on(&self.set, "home.keywords") {
+        if word == self.literal || !prefs::on(&self.world.set, "home.keywords") {
             return None;
         }
         // A word of the user's own means what they made it mean.
@@ -44,7 +44,7 @@ impl App {
         }
         // "video player" may be the name of a program.
         let start = search::fold(&self.field.text);
-        if word.len() > 1 && self.apps.iter().any(|p| !p.hidden && search::fold(&p.name).starts_with(&(start.trim_end().to_string() + " "))) {
+        if word.len() > 1 && self.world.apps.iter().any(|p| !p.hidden && search::fold(&p.name).starts_with(&(start.trim_end().to_string() + " "))) {
             return None;
         }
         self.word_for(word).map(|m| (m, word.to_string(), rest.trim_start().to_string()))
@@ -53,7 +53,7 @@ impl App {
     /// The tool a keyword stands for.
     pub fn word_for(&self, word: &str) -> Option<Mode> {
         let w = word.to_lowercase();
-        self.modes.iter().find(|m| prefs::list(&self.set, &format!("{}.words", m.id())).iter().any(|k| *k == w)).map(|m| m.mode).map(|m| if m == Mode::Maths && matches!(w.as_str(), "g" | "graph" | "plot") { Mode::Graph } else { m })
+        self.world.modes.iter().find(|m| prefs::list(&self.world.set, &format!("{}.words", m.id())).iter().any(|k| *k == w)).map(|m| m.mode).map(|m| if m == Mode::Maths && matches!(w.as_str(), "g" | "graph" | "plot") { Mode::Graph } else { m })
     }
 
     /// Out of a mode, back to the word that led there if one did.
@@ -94,7 +94,7 @@ impl App {
             if first == Some('?') {
                 return self.enter(Mode::Help);
             }
-            if let Some(m) = first.and_then(|c| tools::ALL.iter().find(|f| f.opens() == Some(c))).map(|f| f.about().mode).filter(|m| self.has(*m)) {
+            if let Some(m) = first.and_then(|c| tools::ALL.iter().find(|f| f.opens() == Some(c))).map(|f| f.about().mode).filter(|m| self.world.has(*m)) {
                 return self.enter(m);
             }
         }
@@ -124,7 +124,7 @@ impl App {
         let (rest, w) = t.rsplit_once(' ').unwrap_or(("", t));
         // On the first page only a text that starts with one: "report .pdf"
         // there may as well be a name.
-        let Some(f) = filters::sure(self.mode, w).filter(|_| self.mode != Mode::Home || (rest.is_empty() && self.has(Mode::Files))) else { return };
+        let Some(f) = filters::sure(self.mode, w).filter(|_| self.mode != Mode::Home || (rest.is_empty() && self.world.has(Mode::Files))) else { return };
         let rest = rest.trim_end().to_string();
         if self.mode == Mode::Home {
             self.enter(Mode::Files);
@@ -155,7 +155,7 @@ impl App {
         }
         let q = self.field.text.trim().to_lowercase();
         let starts = |m: &&About| m.name.to_lowercase().starts_with(&q) || m.words.split(' ').any(|w| w == q);
-        (q.len() >= 2).then(|| self.modes.iter().copied().find(starts)).flatten().map(|m| m.mode).or_else(|| self.word_for(&q))
+        (q.len() >= 2).then(|| self.world.modes.iter().copied().find(starts)).flatten().map(|m| m.mode).or_else(|| self.word_for(&q))
     }
 
     /// The rest of the best match, shown after what is typed.
@@ -163,7 +163,7 @@ impl App {
         if self.mode != Mode::Home || !self.field.at_end() || self.field.text.len() < 2 {
             return None;
         }
-        let r = self.rows.get(self.sel)?;
+        let r = self.list.rows.get(self.list.sel)?;
         if !matches!(r.what, What::App(_) | What::Panel(_) | What::File(_) | What::Mode(_)) {
             return None;
         }

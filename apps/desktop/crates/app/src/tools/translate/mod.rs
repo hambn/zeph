@@ -78,7 +78,7 @@ impl Tool for Translate {
     fn enter(&self, a: &mut App) {
         a.tools.translate.languages = list::by_use(a);
         a.tools.translate.from = None;
-        a.speaks = desk::system().speaks();
+        a.world.speaks = desk::system().speaks();
     }
 
     fn chord(&self, a: &mut App, letter: char, mods: Mods) -> bool {

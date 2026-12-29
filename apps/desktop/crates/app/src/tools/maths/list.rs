@@ -60,10 +60,10 @@ pub fn rows(a: &App, q: &str) -> List {
 
 /// A sum or a function typed on the first page.
 pub fn answer(a: &App, text: &str, out: &mut Vec<Row>) {
-    if !a.has(Mode::Maths) {
+    if !a.world.has(Mode::Maths) {
         return;
     }
-    let sum = if prefs::on(&a.set, "maths.home") && maths::looks(text) { maths::answer(text, a.tools.maths.ans) } else { None };
+    let sum = if prefs::on(&a.world.set, "maths.home") && maths::looks(text) { maths::answer(text, a.tools.maths.ans) } else { None };
     let mut own: Vec<Row> = sum.map(solved).into_iter().collect();
     if plot::looks(text) {
         // “y = 2x + 1” asks for its line before its other forms.

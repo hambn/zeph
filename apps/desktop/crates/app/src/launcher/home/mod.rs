@@ -93,11 +93,11 @@ const ALL_W: f32 = 840.0;
 const HIGH: f32 = 488.0;
 
 fn on(a: &App, key: &str) -> bool {
-    prefs::on(&a.set, key)
+    prefs::on(&a.world.set, key)
 }
 
 fn get<'a>(a: &'a App, key: &str) -> &'a str {
-    prefs::get(&a.set, key)
+    prefs::get(&a.world.set, key)
 }
 
 pub fn build(a: &App) -> (rows::List, Parts) {
@@ -139,7 +139,7 @@ pub fn build(a: &App) -> (rows::List, Parts) {
             }
         }
     }
-    let buttons = if a.has(Mode::Session) && on(a, "home.power") { corner(a) } else { Vec::new() };
+    let buttons = if a.world.has(Mode::Session) && on(a, "home.power") { corner(a) } else { Vec::new() };
     p.buttons = buttons.len();
     let ideas = if on(a, "home.ideas") { ideas(a, if p.across() && p.buttons > 0 { 2 } else { 3 }) } else { Vec::new() };
     p.cards = ideas.len();
@@ -185,7 +185,7 @@ pub fn build(a: &App) -> (rows::List, Parts) {
     let list = p.head + p.down(p.recent) + 14.0;
     p.high = (tiles + below + 8.0).max(if p.recent > 0 && !p.across() { list } else { 0.0 }).min(HIGH);
     // The usual page is always as tall, however full it is.
-    if p.way == Way::Beside && !prefs::all().any(|x| x.key.starts_with("home.") && prefs::changed(&a.set, x.key)) {
+    if p.way == Way::Beside && !prefs::all().any(|x| x.key.starts_with("home.") && prefs::changed(&a.world.set, x.key)) {
         p.high = HIGH;
     }
     ((out, heads), p)
@@ -193,8 +193,8 @@ pub fn build(a: &App) -> (rows::List, Parts) {
 
 /// Settle where everything goes, from the top left of the page.
 pub fn arrange(a: &mut App) {
-    let p = a.parts;
-    let mut v = Vec::with_capacity(a.rows.len());
+    let p = a.list.parts;
+    let mut v = Vec::with_capacity(a.list.rows.len());
     let side = p.side().unwrap_or(rect(0.0, 0.0, ALL_W, p.high));
     let (x, w) = (side.x + 10.0, side.w - 20.0);
     let tiles = if p.tiles > 0 { p.head + p.rows() as f32 * p.tile } else { 0.0 };
@@ -228,11 +228,11 @@ pub fn arrange(a: &mut App) {
     }
     let bx = if p.across() { ALL_W } else { x + w } - buttons + 4.0;
     v.extend((0..p.buttons).map(|i| Spot { r: rect(bx + i as f32 * (BUTTON + 4.0), p.high - 8.0 - BUTTON, BUTTON, BUTTON), kind: Cell::Button }));
-    a.spots = v;
-    a.total = 0.0;
+    a.list.spots = v;
+    a.list.total = 0.0;
 }
 
 /// How tall the page is: only the field when there is nothing to show.
 pub fn height(a: &App) -> f32 {
-    if a.rows.is_empty() { view::BAR } else { view::TALL - HIGH + a.parts.high }
+    if a.list.rows.is_empty() { view::BAR } else { view::TALL - HIGH + a.list.parts.high }
 }

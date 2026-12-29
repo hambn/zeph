@@ -94,7 +94,7 @@ pub(crate) fn draw(a: &mut App, c: &mut Canvas, from: Option<&'static str>, to: 
         let h = half(i);
         let w = a.kit.fonts.width(&label, 13.0, Weight::Medium) + 42.0;
         let b = rect(h.x + 16.0, h.bottom() - 44.0, w, 30.0);
-        let hover = a.mouse.is_some_and(|m| b.contains(m.0, m.1));
+        let hover = a.pointer.at.is_some_and(|m| b.contains(m.0, m.1));
         c.fill_round(b, 15.0, Color(if hover { 0x30ffffff } else { 0x18ffffff }));
         a.kit.line(c, b.x + 13.0, b.y + 15.0, w, &label, 13.0, Weight::Medium, TEXT);
         a.kit.glyphs.draw(c, Glyph::Down, b.right() - 22.0, b.y + 9.5, 12.0, MUTED);
@@ -103,12 +103,12 @@ pub(crate) fn draw(a: &mut App, c: &mut Canvas, from: Option<&'static str>, to: 
         let Some(said) = said else { continue };
         let mut x = h.right() - 16.0 - 30.0;
         let mut acts = vec![(Glyph::Copy, Act::CopyStay(said.clone()))];
-        if let Some(l) = (if i == 0 { real } else { Some(to) }).filter(|_| a.speaks) {
+        if let Some(l) = (if i == 0 { real } else { Some(to) }).filter(|_| a.world.speaks) {
             acts.push((Glyph::Volume, Act::Speak(l, said)));
         }
         for (g, act) in acts {
             let b = rect(x, h.bottom() - 44.0, 30.0, 30.0);
-            let hover = a.mouse.is_some_and(|m| b.contains(m.0, m.1));
+            let hover = a.pointer.at.is_some_and(|m| b.contains(m.0, m.1));
             if hover {
                 c.fill_round(b, 15.0, Color(0x24ffffff));
             }

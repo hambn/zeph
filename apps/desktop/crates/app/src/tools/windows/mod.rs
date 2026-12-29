@@ -66,7 +66,7 @@ impl Tool for Windows {
     }
 
     fn bytes(&self, a: &App) -> usize {
-        a.windows.capacity() * size_of::<host::Window>() + a.windows.iter().map(|w| w.id.heap() + w.title.heap() + w.app.heap()).sum::<usize>()
+        a.tools.windows.open.capacity() * size_of::<host::Window>() + a.tools.windows.open.iter().map(|w| w.id.heap() + w.title.heap() + w.app.heap()).sum::<usize>()
     }
 
     fn selected(&self, a: &mut App, what: &What) {

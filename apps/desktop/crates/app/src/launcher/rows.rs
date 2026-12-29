@@ -43,7 +43,7 @@ impl Names {
 }
 
 pub fn app_row(a: &App, i: usize) -> Row {
-    let p = &a.apps[i];
+    let p = &a.world.apps[i];
     row(format!("app:{}", p.id), Icon::Theme(vec![p.icon.clone()]), p.name.clone(), "", What::App(i))
 }
 

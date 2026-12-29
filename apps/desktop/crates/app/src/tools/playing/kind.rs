@@ -40,7 +40,7 @@ pub fn kind(a: &App, p: &Player) -> Kind {
 
 /// The installed program that a player is.
 pub fn program<'a>(a: &'a App, p: &Player) -> Option<&'a apps::App> {
-    apps::of_window(&a.apps, &p.entry).or_else(|| apps::of_window(&a.apps, &p.name))
+    apps::of_window(&a.world.apps, &p.entry).or_else(|| apps::of_window(&a.world.apps, &p.name))
 }
 
 /// By where it is from, then what the program says of itself, then what is

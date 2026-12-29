@@ -68,7 +68,7 @@ pub fn cover(a: &mut App, c: &mut Canvas, i: usize, p: Rect, y: f32) -> f32 {
     let size = 150.0;
     let r = rect(p.x + (p.w - size) / 2.0, y - 4.0, size, size);
     let px = (size * c.scale) as usize;
-    let art = if m.art.is_empty() || (m.art.starts_with("http") && !prefs::on(&a.set, "playing.covers")) { None } else { a.kit.pics.photo(&mut a.kit.work, &m.art, px, px).0 };
+    let art = if m.art.is_empty() || (m.art.starts_with("http") && !prefs::on(&a.world.set, "playing.covers")) { None } else { a.kit.pics.photo(&mut a.kit.work, &m.art, px, px).0 };
     c.shadow(r, 12.0, 22.0, 7.0, Color(0x78000000));
     match art {
         Some(i) => {

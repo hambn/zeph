@@ -21,6 +21,6 @@ pub fn details(a: &App, from: Option<&'static str>, to: &'static str, text: &str
         d.about = "Type what to translate, then choose the language.".into();
         return;
     }
-    fact(d, "Sent to", format!("{}, only when you ask", prefs::get(&a.set, "translate.service")));
+    fact(d, "Sent to", format!("{}, only when you ask", prefs::get(&a.world.set, "translate.service")));
     d.acts.push(action(Glyph::Translate, "Translate", "Enter", Act::Translate(TranslateAct::Ask(from, to, text.to_string()))));
 }

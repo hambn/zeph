@@ -14,7 +14,7 @@ pub fn open(a: &mut App, host: &mut dyn Host, paths: Vec<String>) {
     let mut groups: Vec<(Option<usize>, Vec<String>)> = Vec::new();
     for p in paths {
         let dir = std::path::Path::new(&p).is_dir();
-        let o = mime::opener(&a.apps, &p, dir).and_then(|o| a.apps.iter().position(|x| x.id == o.id));
+        let o = mime::opener(&a.world.apps, &p, dir).and_then(|o| a.world.apps.iter().position(|x| x.id == o.id));
         match groups.iter_mut().find(|g| g.0 == o) {
             Some(g) => g.1.push(p),
             None => groups.push((o, vec![p])),
@@ -36,8 +36,8 @@ pub fn trash(a: &mut App, v: Vec<String>) {
             bad = Some(e);
         }
     }
-    a.found.retain(|i| !v.contains(&i.path));
-    a.recent.retain(|i| !v.contains(&i.0.path));
+    a.tools.files.found.retain(|i| !v.contains(&i.path));
+    a.tools.files.recent.retain(|i| !v.contains(&i.0.path));
     match bad {
         Some(e) => a.tell(format!("Could not move it: {e}")),
         None => a.tell(if v.len() > 1 { format!("Moved {} items to the {BIN}", v.len()) } else { format!("Moved to the {BIN}") }),

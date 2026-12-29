@@ -3,6 +3,7 @@
 use super::App;
 use super::menus::Over;
 use crate::tools;
+use crate::ui::spring::Spring;
 use std::time::{Duration, Instant};
 
 impl App {
@@ -11,34 +12,37 @@ impl App {
         let now = Instant::now();
         let dt = self.last_frame.map_or(0.0, |l| (now - l).as_secs_f32()).min(0.05);
         self.last_frame = Some(now);
-        self.menu.to = if matches!(self.over, Over::None) { 0.0 } else { 1.0 };
+        self.menu.grow.to = if matches!(self.menu.over, Over::None) { 0.0 } else { 1.0 };
         if !self.animate {
-            for s in [&mut self.menu, &mut self.height, &mut self.scroll, &mut self.reader.scroll, &mut self.sel_x, &mut self.sel_y, &mut self.sel_w, &mut self.sel_h] {
-                s.jump(s.to);
-            }
+            self.menu.grow.jump(self.menu.grow.to);
+            self.springs().into_iter().for_each(|s| s.jump(s.to));
         }
-        self.menu.step(dt, 0.004);
-        if !matches!(self.over, Over::None) {
-            self.shade = self.over.clone();
-        } else if !self.menu.moving() {
-            self.shade = Over::None;
+        self.menu.grow.step(dt, 0.004);
+        if !matches!(self.menu.over, Over::None) {
+            self.menu.shade = self.menu.over.clone();
+        } else if !self.menu.grow.moving() {
+            self.menu.shade = Over::None;
         }
-        for s in [&mut self.height, &mut self.scroll, &mut self.reader.scroll, &mut self.sel_x, &mut self.sel_y, &mut self.sel_w, &mut self.sel_h] {
-            s.step(dt, 0.25);
-        }
+        self.springs().into_iter().for_each(|s| s.step(dt, 0.25));
         let fading = self.say.as_ref().is_some_and(|s| s.1.elapsed() < Duration::from_millis(1900));
         if !fading {
             self.say = None;
         }
-        let moving = [&self.menu, &self.height, &self.scroll, &self.reader.scroll, &self.sel_x, &self.sel_y, &self.sel_w, &self.sel_h].iter().any(|s| s.moving());
+        let moving = self.menu.grow.moving() || self.springs().iter().any(|s| s.moving());
         if !moving && !fading {
             self.last_frame = None;
         }
         moving || fading || self.bar_fades() || self.kit.pics.more
     }
 
+    /// What moves by pixels: all but the menu.
+    fn springs(&mut self) -> [&mut Spring; 7] {
+        let l = &mut self.list;
+        [&mut self.height, &mut l.scroll, &mut self.reader.scroll, &mut l.sel_x, &mut l.sel_y, &mut l.sel_w, &mut l.sel_h]
+    }
+
     fn bar_fades(&self) -> bool {
-        self.bar_until.is_some_and(|t| t.saturating_duration_since(Instant::now()) < Duration::from_millis(250))
+        self.list.bar_until.is_some_and(|t| t.saturating_duration_since(Instant::now()) < Duration::from_millis(250))
     }
 
     /// Notice what changed only because time passed.
@@ -55,8 +59,8 @@ impl App {
         }
         if self.bar_fades() {
             self.dirty = true;
-            if self.bar_until.is_some_and(|t| t <= Instant::now()) {
-                self.bar_until = None;
+            if self.list.bar_until.is_some_and(|t| t <= Instant::now()) {
+                self.list.bar_until = None;
             }
         }
     }
@@ -64,7 +68,7 @@ impl App {
     /// How long nothing will change by itself, in milliseconds.
     pub fn idle(&self) -> u32 {
         let blink = 530 - (self.blink.elapsed().as_millis() % 530) as u32;
-        let bar = self.bar_until.map_or(u32::MAX, |t| t.saturating_duration_since(Instant::now()).saturating_sub(Duration::from_millis(250)).as_millis() as u32 + 1);
+        let bar = self.list.bar_until.map_or(u32::MAX, |t| t.saturating_duration_since(Instant::now()).saturating_sub(Duration::from_millis(250)).as_millis() as u32 + 1);
         let bar = tools::of(self.mode).and_then(|f| f.beat()).map_or(bar, |b| bar.min(b));
         let bar = self.reader.due.map_or(bar, |t| bar.min(t.saturating_duration_since(Instant::now()).as_millis() as u32 + 1));
         // A caret that blinks forever keeps the machine awake for nothing.

@@ -62,7 +62,7 @@ impl Tool for Apps {
 
     fn bytes(&self, a: &App) -> usize {
         // What is compared with is kept in small letters too.
-        a.apps.heap() * 7 / 4
+        a.world.apps.heap() * 7 / 4
     }
 
     fn tabs_by_name(&self) -> bool {

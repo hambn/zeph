@@ -6,6 +6,8 @@ use crate::work::{Done, Lane};
 
 #[derive(Default)]
 pub struct State {
+    /// The windows that are open.
+    pub open: Vec<host::Window>,
     /// Windows whose pictures were taken since the launcher opened.
     pub taken: Vec<String>,
 }
@@ -13,7 +15,7 @@ pub struct State {
 impl App {
     /// Take a window's picture, once for each time the launcher opens.
     pub fn take_preview(&mut self, id: &str) {
-        if self.tools.windows.taken.iter().any(|t| t == id) || !prefs::on(&self.set, "windows.pictures") {
+        if self.tools.windows.taken.iter().any(|t| t == id) || !prefs::on(&self.world.set, "windows.pictures") {
             return;
         }
         self.tools.windows.taken.push(id.into());

@@ -6,15 +6,15 @@ use host::Clip;
 
 /// An application.
 pub fn details(a: &App, i: usize, r: &Row, d: &mut Details) {
-    let p = &a.apps[i];
+    let p = &a.world.apps[i];
     d.about = if p.comment.is_empty() { p.generic.clone() } else { p.comment.clone() };
     d.tags.push((Glyph::Apps, p.category.name().into(), None));
-    let used = a.usage.last(&r.id);
+    let used = a.world.usage.last(&r.id);
     if used > 0 {
-        d.tags.push((Glyph::Clock, format!("Used {}", time::ago(used, &a.zone)), None));
+        d.tags.push((Glyph::Clock, format!("Used {}", time::ago(used, &a.world.zone)), None));
     }
     d.acts.push(action(Glyph::Open, "Open", "Enter", Act::Launch(i, None)));
-    if let Some(w) = a.windows.iter().find(|w| engine::apps::of_window(std::slice::from_ref(p), &w.app).is_some()) {
+    if let Some(w) = a.tools.windows.open.iter().find(|w| engine::apps::of_window(std::slice::from_ref(p), &w.app).is_some()) {
         d.acts.push(action(Glyph::Window, "Go to its window", "Ctrl+Enter", Act::Window(w.id.clone(), host::WindowAction::Activate)));
     }
     for (j, x) in p.actions.iter().enumerate() {
@@ -32,6 +32,6 @@ pub fn details(a: &App, i: usize, r: &Row, d: &mut Details) {
 
 /// One of the things an application can be opened to do.
 pub fn action_details(a: &App, i: usize, j: usize, r: &Row, d: &mut Details) {
-    d.about = a.apps[i].name.clone();
+    d.about = a.world.apps[i].name.clone();
     d.acts.push(action(Glyph::Open, r.title.clone(), "Enter", Act::Launch(i, Some(j))));
 }

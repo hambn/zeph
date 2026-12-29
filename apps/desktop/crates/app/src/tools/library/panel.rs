@@ -6,7 +6,7 @@ use host::Clip;
 /// A kept word.
 pub fn details(a: &App, word: &str, words: &str, d: &mut Details) {
     let Some(k) = a.kept(word).cloned() else { return };
-    let copied = if let Some(Clip::Text(t)) = &a.clip { t.clone() } else { String::new() };
+    let copied = if let Some(Clip::Text(t)) = &a.world.clip { t.clone() } else { String::new() };
     let t = k.filled(words, &copied);
     d.title = k.word.clone();
     if k.link() {

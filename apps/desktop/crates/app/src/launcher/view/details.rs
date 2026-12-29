@@ -25,7 +25,7 @@ pub(super) fn details(a: &mut App, c: &mut Canvas) {
     let down = hero::room(a);
     let p = rect(SIDE + PAD + LIST + PAD, TOP + BAR + down, WIDE - LIST - PAD * 3.0, TALL - BAR - PAD - down);
     // The card above shows it large already.
-    let bare = down > 0.0 && matches!(a.rows.get(a.sel).map(|r| &r.what), Some(What::Clock(_) | What::Translate(..)));
+    let bare = down > 0.0 && matches!(a.list.rows.get(a.list.sel).map(|r| &r.what), Some(What::Clock(_) | What::Translate(..)));
     c.fill_round(p, 13.0, CARD);
     c.stroke_round(p, 13.0, 1.0, Fill::Down(Color(0x1cffffff), Color(0x0affffff)));
     let (x, w) = (p.x + 18.0, p.w - 36.0);
@@ -83,10 +83,10 @@ pub(super) fn details(a: &mut App, c: &mut Canvas) {
             break;
         }
         let r = rect(x - 6.0, y, w + 12.0, 26.0);
-        if a.mouse.is_some_and(|m| r.contains(m.0, m.1)) {
+        if a.pointer.at.is_some_and(|m| r.contains(m.0, m.1)) {
             c.fill_round(r, 7.0, HOVER);
         }
-        a.hits.push((r, Hit::Fact(i)));
+        a.pointer.hits.push((r, Hit::Fact(i)));
         let kw = a.kit.line(c, x + 4.0, y + 13.0, 160.0, k, 13.0, Weight::Regular, FAINT);
         a.kit.right(c, x + w - 4.0, y + 13.0, w - kw - 28.0, v, 13.0, Weight::Regular, Color(0xd8f4f5f7));
         y += 26.0;
@@ -101,11 +101,11 @@ pub(super) fn details(a: &mut App, c: &mut Canvas) {
         let mut tx = if d.facts.is_empty() { p.x + (p.w - total) / 2.0 } else { x };
         for (t, tw) in d.tags.iter().zip(widths) {
             let r = rect(tx, y, tw, 28.0);
-            let hover = t.2.is_some() && a.mouse.is_some_and(|m| r.contains(m.0, m.1));
+            let hover = t.2.is_some() && a.pointer.at.is_some_and(|m| r.contains(m.0, m.1));
             c.fill_round(r, 14.0, Color(if hover { 0x28ffffff } else { 0x12ffffff }));
             if let Some(act) = &t.2 {
-                a.hits.push((r, Hit::Do(a.doings.len())));
-                a.doings.push(act.clone());
+                a.pointer.hits.push((r, Hit::Do(a.pointer.doings.len())));
+                a.pointer.doings.push(act.clone());
             }
             a.kit.glyphs.draw(c, t.0, r.x + 10.0, r.y + 6.5, 15.0, MUTED);
             a.kit.line(c, r.x + 29.0, r.y + 14.0, tw, &t.1, 12.5, Weight::Medium, Color(0xd8f4f5f7));
@@ -129,7 +129,7 @@ pub(super) fn details(a: &mut App, c: &mut Canvas) {
 }
 
 fn act_row(a: &mut App, c: &mut Canvas, r: Rect, act: &Action, hit: Hit, first: bool) {
-    let hover = a.mouse.is_some_and(|m| r.contains(m.0, m.1));
+    let hover = a.pointer.at.is_some_and(|m| r.contains(m.0, m.1));
     let y = r.y + r.h / 2.0;
     if first {
         let k = a.kit.accent;
@@ -146,7 +146,7 @@ fn act_row(a: &mut App, c: &mut Canvas, r: Rect, act: &Action, hit: Hit, first: 
     }
     let end = if act.key.is_empty() { r.right() - 8.0 } else { a.kit.keys(c, r.right() - 9.0, y, act.key, if first { Color(0xe8ffffff) } else { MUTED }) };
     a.kit.line(c, r.x + 41.0, y, end - r.x - 47.0, &act.name, 13.8, Weight::Medium, color);
-    a.hits.push((r, hit));
+    a.pointer.hits.push((r, hit));
 }
 
 /// A folder's contents, as a grid to pick from.
@@ -156,11 +156,11 @@ pub(super) fn inside(a: &mut App, c: &mut Canvas, d: &Details, p: Rect) {
     let mut x = p.x + 16.0;
     if b.dir != b.root {
         let r = rect(x - 4.0, p.y + 15.0, 28.0, 28.0);
-        if a.mouse.is_some_and(|m| r.contains(m.0, m.1)) {
+        if a.pointer.at.is_some_and(|m| r.contains(m.0, m.1)) {
             c.fill_round(r, 8.0, HOVER);
         }
         a.kit.glyphs.center(c, Glyph::Back, r, 18.0, MUTED);
-        a.hits.push((r, Hit::BrowseUp));
+        a.pointer.hits.push((r, Hit::BrowseUp));
         x += 28.0;
     }
     a.kit.icon(c, &icon, rect(x, p.y + 13.0, 32.0, 32.0));
@@ -190,7 +190,7 @@ pub(super) fn inside(a: &mut App, c: &mut Canvas, d: &Details, p: Rect) {
             let picked = b.picked.contains(&i);
             if picked {
                 c.fill_round(cell, 9.0, a.kit.accent.fade(0.34));
-            } else if a.mouse.is_some_and(|m| r.contains(m.0, m.1)) {
+            } else if a.pointer.at.is_some_and(|m| r.contains(m.0, m.1)) {
                 c.fill_round(cell, 9.0, HOVER);
             }
             if b.focus && i == b.at {
@@ -199,7 +199,7 @@ pub(super) fn inside(a: &mut App, c: &mut Canvas, d: &Details, p: Rect) {
             let icon = rows::file_row(it.clone()).icon;
             a.kit.icon(c, &icon, rect(r.x + (cw - 40.0) / 2.0, r.y + 9.0, 40.0, 40.0));
             a.kit.middle(c, rect(r.x + 5.0, r.y + 53.0, cw - 10.0, 18.0), &it.name, 11.0, Weight::Regular, Color(0xd8f4f5f7));
-            a.hits.push((r.intersect(&v), Hit::Inside(i)));
+            a.pointer.hits.push((r.intersect(&v), Hit::Inside(i)));
         }
     });
     if b.items.is_empty() {

@@ -27,13 +27,13 @@ pub(super) fn face(a: &App) -> (&'static str, Glyph, Color) {
 
 /// A round floating button.
 fn button(a: &mut App, c: &mut Canvas, r: Rect, g: Glyph, hit: Hit, on: bool) {
-    let hover = a.mouse.is_some_and(|m| r.contains(m.0, m.1));
+    let hover = a.pointer.at.is_some_and(|m| r.contains(m.0, m.1));
     c.glass(r, &Glass { shadow: 8.0, ..Glass::PILL });
     if on || hover {
         c.fill_round(r, r.h / 2.0, if on { Color(0x30ffffff) } else { Color(0x18ffffff) });
     }
     a.kit.glyphs.center(c, g, r, 18.0, if on || hover { TEXT } else { Color(0xd0f0f2f6) });
-    a.hits.push((r, hit));
+    a.pointer.hits.push((r, hit));
 }
 
 /// Where the filters stand, between the button and the text.
@@ -82,12 +82,12 @@ pub fn caret_at(a: &mut App, x: f32) -> usize {
 
 /// A short answer, right where it was asked.
 fn said(a: &App) -> Option<String> {
-    let t = match &a.rows.first()?.what {
+    let t = match &a.list.rows.first()?.what {
         What::Answer(x) if !x.result.contains('\n') => x.result.clone(),
         What::Clock(k) => k.result(a.tools.convert.shift),
         _ => return None,
     };
-    (!a.is_home() && a.field.at_end() && !a.field.text.trim().is_empty() && a.rows[0].id.strip_prefix("sum:").is_none() && t.chars().count() < 34).then_some(t)
+    (!a.is_home() && a.field.at_end() && !a.field.text.trim().is_empty() && a.list.rows[0].id.strip_prefix("sum:").is_none() && t.chars().count() < 34).then_some(t)
 }
 
 pub(super) fn bar(a: &mut App, c: &mut Canvas, p: Rect) {
@@ -95,28 +95,28 @@ pub(super) fn bar(a: &mut App, c: &mut Canvas, p: Rect) {
     let (name, glyph, color) = face(a);
     a.pill = a.kit.fonts.width(name, 14.0, Weight::Medium) + 68.0;
     let r = pill(a);
-    let hover = a.mouse.is_some_and(|m| r.contains(m.0, m.1)) && matches!(a.over, Over::None);
+    let hover = a.pointer.at.is_some_and(|m| r.contains(m.0, m.1)) && matches!(a.menu.over, Over::None);
     c.fill_round(r, 17.0, Color(if hover { 0x28ffffff } else { 0x17ffffff }));
     c.stroke_round(r, 17.0, 1.0, Fill::Down(Color(0x2affffff), Color(0x0cffffff)));
     pill_face(a, c, r, name, glyph, color);
-    a.hits.push((r, Hit::Tools));
+    a.pointer.hits.push((r, Hit::Tools));
     for (i, r) in chips(a).into_iter().enumerate() {
-        let hover = a.mouse.is_some_and(|m| r.contains(m.0, m.1)) && matches!(a.over, Over::None);
+        let hover = a.pointer.at.is_some_and(|m| r.contains(m.0, m.1)) && matches!(a.menu.over, Over::None);
         let f = a.filters[i].clone();
         c.fill_round(r, 14.0, a.kit.accent.fade(if hover { 0.5 } else { 0.32 }));
         c.stroke_round(r, 14.0, 1.0, Fill::Down(Color(0x30ffffff), Color(0x10ffffff)));
         a.kit.glyphs.draw(c, if hover { Glyph::Close } else { f.glyph() }, r.x + 9.0, r.y + 6.5, 15.0, Color(0xd0f0f2f6));
         a.kit.line(c, r.x + 28.0, r.y + 14.0, r.w - 34.0, &f.label(), 13.0, Weight::Medium, TEXT);
-        a.hits.push((r, Hit::Chip(i)));
+        a.pointer.hits.push((r, Hit::Chip(i)));
     }
     let x = field_x(a);
     let hint = match a.mode {
-        Mode::Home => &prefs::get(&a.set, "home.hint").to_string(),
+        Mode::Home => &prefs::get(&a.world.set, "home.hint").to_string(),
         Mode::Help => "Search the help",
         m => m.about().map_or("", |m| m.hint),
     };
     let room = field_room(x) - if filters_here(a) { 40.0 } else { 0.0 };
-    a.hits.push((rect(x - 8.0, p.y, room + 8.0, BAR), Hit::Field));
+    a.pointer.hits.push((rect(x - 8.0, p.y, room + 8.0, BAR), Hit::Field));
     let view = rect(x - 1.0, p.y, room + 2.0, BAR);
     let off = slide(a, room);
     let base = y + a.kit.fonts.cap(FIELD, Weight::Regular) / 2.0;
@@ -139,7 +139,7 @@ pub(super) fn bar(a: &mut App, c: &mut Canvas, p: Rect) {
         if let Some(g) = a.ghost() {
             a.kit.line(c, x - off + end, y, (room - end).max(0.0), &g, FIELD, Weight::Regular, FAINT);
         }
-        let quiet = !matches!(a.over, Over::None) || a.browser.as_ref().is_some_and(|b| b.focus);
+        let quiet = !matches!(a.menu.over, Over::None) || a.browser.as_ref().is_some_and(|b| b.focus);
         if a.caret_on() && !quiet {
             let cx = x - off + at(a.field.at);
             c.fill_round(rect(cx.round(), y - 13.0, 2.0, 26.0), 1.0, a.kit.accent.mix(Color::WHITE, 0.35));

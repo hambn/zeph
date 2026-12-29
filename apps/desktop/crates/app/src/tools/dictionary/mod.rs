@@ -67,7 +67,7 @@ impl Tool for Dictionary {
     }
 
     fn enter(&self, a: &mut App) {
-        a.speaks = desk::system().speaks();
+        a.world.speaks = desk::system().speaks();
     }
 
     fn typed(&self, a: &mut App, text: &str) {

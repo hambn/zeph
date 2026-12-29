@@ -93,13 +93,13 @@ pub(crate) fn draw(a: &mut App, c: &mut Canvas, k: &Clocks) {
             }
         }
         let hx = to(m as f32);
-        let held = a.pressed == Some(Hit::Ruler(i));
+        let held = a.pointer.pressed == Some(Hit::Ruler(i));
         let b = rect(hx - 11.0, r.y + 4.0, 22.0, 22.0).inset(if held { -2.0 } else { 0.0 });
         c.shadow(b, b.h / 2.0, 10.0, 3.0, Color(0x80000000));
         c.fill_round(b, b.h / 2.0, Color::WHITE);
         let day = (390..1140).contains(&m);
         a.kit.glyphs.center(c, if day { Glyph::Sun } else { Glyph::Moon }, b, 14.0, if day { Color::rgb(0xd98414) } else { Color::rgb(0x3a3f86) });
-        a.hits.push((rect(r.x - 14.0, r.y - 6.0, r.w + 28.0, 46.0), Hit::Ruler(i)));
+        a.pointer.hits.push((rect(r.x - 14.0, r.y - 6.0, r.w + 28.0, 46.0), Hit::Ruler(i)));
     }
     let far = (Local::at(&k.to.zone, at).offset - Local::at(&k.from.zone, at).offset) / 60;
     if a.tools.convert.shift != 0 {

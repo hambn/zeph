@@ -67,10 +67,10 @@ pub fn middle() -> Rect {
 pub fn glass(a: &App) -> Vec<Shape> {
     let p = panel(a);
     let mut v = vec![Shape { x: p.x, y: p.y, w: p.w, h: p.h, radius: a.skin.radius }];
-    if !matches!(a.shade, Over::None) {
-        let m = over_rect(a, &a.shade);
+    if !matches!(a.menu.shade, Over::None) {
+        let m = over_rect(a, &a.menu.shade);
         if m.bottom() > p.bottom() {
-            let m = Morph::at(from(a), m, Glass::MENU.radius, a.menu.at);
+            let m = Morph::at(from(a), m, Glass::MENU.radius, a.menu.grow.at);
             v.push(Shape { x: m.shape.x, y: m.shape.y, w: m.shape.w, h: m.shape.h, radius: a.skin.look.corner(m.radius, m.shape.w, m.shape.h) });
         }
     }
@@ -78,8 +78,8 @@ pub fn glass(a: &App) -> Vec<Shape> {
 }
 
 pub fn draw(a: &mut App, f: Frame) {
-    a.hits.clear();
-    a.doings.clear();
+    a.pointer.hits.clear();
+    a.pointer.doings.clear();
     a.scale = f.scale;
     a.kit.pics.begin(a.first);
     a.first = false;
@@ -88,7 +88,7 @@ pub fn draw(a: &mut App, f: Frame) {
     c.clear();
     let p = panel(a);
     a.skin.panel(c, p, (46.0, 16.0));
-    a.hits.push((p, Hit::Solid));
+    a.pointer.hits.push((p, Hit::Solid));
 
     let body = rect(p.x, p.y + BAR, p.w, p.h - BAR);
     if a.is_home() {
@@ -100,7 +100,7 @@ pub fn draw(a: &mut App, f: Frame) {
             }
             if tools::of(a.mode).is_some_and(|f| f.draw(a, c)) {
                 // The tool did all of it.
-            } else if a.rows.is_empty() {
+            } else if a.list.rows.is_empty() {
                 empty(a, c);
             } else {
                 if a.hero.is_some() {
@@ -115,19 +115,19 @@ pub fn draw(a: &mut App, f: Frame) {
     a.skin.rim(c, p, a.kit.accent);
 
     // A menu that closes is still drawn, but no longer there to be clicked.
-    let open = !matches!(a.over, Over::None);
-    let below = a.hits.len();
+    let open = !matches!(a.menu.over, Over::None);
+    let below = a.pointer.hits.len();
     if open {
-        a.shade = a.over.clone();
+        a.menu.shade = a.menu.over.clone();
     }
-    match a.shade.clone() {
+    match a.menu.shade.clone() {
         Over::None => {}
         Over::Tools(s) => menu(a, c, s),
         Over::Actions(s, field) => choices(a, c, s, &field),
         Over::Confirm { ask, yes, .. } => confirm(a, c, p, &ask, yes),
     }
     if !open {
-        a.hits.truncate(below);
+        a.pointer.hits.truncate(below);
     }
     toast(a, c, p);
 }

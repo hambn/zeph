@@ -4,34 +4,29 @@ use super::{App, Over};
 use super::view::Cell;
 use crate::{tools, load};
 use crate::item::{Icon, Mode};
-use engine::apps;
 use host::Host;
 use std::sync::atomic::Ordering;
-use std::time::Instant;
 
 impl App {
     /// Get ready to be seen, starting in `mode`.
     pub fn open(&mut self, mode: Mode, host: &mut dyn Host) {
-        self.shown_at = Instant::now();
-        self.opened += 1;
+        self.world.opened += 1;
         load::opened(Mode::Home);
         self.freshen();
         self.set_blurs(host.blurs());
-        if apps::stamp() != self.stamp {
-            self.load_apps();
-        }
-        self.windows = host.windows();
+        self.world.look_at_apps();
+        self.tools.windows.open = host.windows();
         self.want_hide = false;
         self.tools.windows.taken.clear();
-        self.over = Over::None;
-        self.shade = Over::None;
-        self.menu.jump(0.0);
+        self.menu.over = Over::None;
+        self.menu.shade = Over::None;
+        self.menu.grow.jump(0.0);
         self.say = None;
-        self.mouse = None;
-        self.mouse_moved = false;
+        self.pointer.at = None;
+        self.pointer.moved = false;
         self.first = true;
         self.last_frame = None;
-        self.enter(if mode == Mode::Help || self.has(mode) { mode } else { Mode::Home });
+        self.enter(if mode == Mode::Help || self.world.has(mode) { mode } else { Mode::Home });
         self.height.jump(self.height.to);
         // What may have changed while nobody looked, checked after the window is up.
         tools::ALL.iter().for_each(|f| f.shown(self));
@@ -39,12 +34,12 @@ impl App {
 
     /// Free what is quick to make again.
     pub fn close(&mut self) {
-        self.turn.fetch_add(1, Ordering::Relaxed);
+        self.tools.files.turn.fetch_add(1, Ordering::Relaxed);
         self.field.set("");
         self.mode = Mode::Home;
         self.rebuild(false);
-        self.found = Vec::new();
-        self.hits = Vec::new();
+        self.tools.files.found = Vec::new();
+        self.pointer.hits = Vec::new();
         self.browser = None;
         self.facts = None;
         self.reader.forget();
@@ -62,10 +57,10 @@ impl App {
         self.field.set("");
         self.rebuild(false);
         self.kit.pics.begin(true);
-        for r in 0..self.rows.len() {
-            if let Icon::Theme(n) | Icon::File(_, n) = self.rows[r].icon.clone() {
-                let s = match self.spots.get(r).map(|s| s.kind) {
-                    Some(Cell::Tile) => self.parts.icon,
+        for r in 0..self.list.rows.len() {
+            if let Icon::Theme(n) | Icon::File(_, n) = self.list.rows[r].icon.clone() {
+                let s = match self.list.spots.get(r).map(|s| s.kind) {
+                    Some(Cell::Tile) => self.list.parts.icon,
                     Some(Cell::Card) => 36.0,
                     _ => 28.0,
                 };

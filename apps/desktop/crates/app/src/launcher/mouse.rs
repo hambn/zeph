@@ -1,6 +1,6 @@
 //! What the pointer does.
 
-use super::{App, Hit, filters};
+use super::{App, filters};
 use super::menus::Over;
 use crate::item::{Act, Mode};
 use crate::launcher::{act, view};
@@ -9,35 +9,87 @@ use host::{Button, Cursor, Host};
 use paint::canvas::Rect;
 use std::time::{Duration, Instant};
 
-impl App {
+/// What a click lands on.
+#[derive(Clone, PartialEq, Debug)]
+pub enum Hit {
+    Field,
+    Help,
+    Tools,
+    Row(usize),
+    Opener(usize),
+    Tab(usize),
+    /// A chip in the field, which goes when clicked.
+    Chip(usize),
+    /// The button that lists what a tool can filter by.
+    Filters,
+    Act(usize),
+    Tool(usize),
+    Option(usize),
+    Yes,
+    No,
+    Inside(usize),
+    BrowseUp,
+    /// Something without an effect of its own, in front of what has one.
+    Solid,
+    /// One of the details' facts, copied when clicked.
+    Fact(usize),
+    /// The actions there was no room for.
+    More,
+    /// The drawing of a function, to drag about.
+    Plot,
+    /// The day drawn on one side of the clocks.
+    Ruler(usize),
+    /// Something in `Pointer::doings`.
+    Do(usize),
+}
+
+#[derive(Default)]
+pub struct Pointer {
+    pub at: Option<(f32, f32)>,
+    /// It was moved by hand since the launcher opened, and no key pressed after.
+    pub moved: bool,
+    /// What can be clicked, the topmost last.
+    pub hits: Vec<(Rect, Hit)>,
+    /// What `Hit::Do` does.
+    pub doings: Vec<Act>,
+    /// What is held down on.
+    pub pressed: Option<Hit>,
+    last_click: Option<(Instant, Hit)>,
+}
+
+impl Pointer {
+    /// What it is on.
     pub fn hit(&self) -> Option<Hit> {
-        let (x, y) = self.mouse?;
+        let (x, y) = self.at?;
         self.hits.iter().rev().find(|h| h.0.contains(x, y)).map(|h| h.1.clone())
     }
+}
+
+impl App {
 
     pub(super) fn moved(&mut self, x: f32, y: f32, host: &mut dyn Host) {
-        let first = self.mouse.is_none();
-        let before = self.hit();
+        let first = self.pointer.at.is_none();
+        let before = self.pointer.hit();
         self.dirty |= before == Some(Hit::Plot);
-        if let Some(held) = self.pressed.clone() {
-            self.drag(&held, self.mouse.unwrap_or((x, y)), (x, y));
+        if let Some(held) = self.pointer.pressed.clone() {
+            self.drag(&held, self.pointer.at.unwrap_or((x, y)), (x, y));
         }
         // The window may open under a pointer nobody is using.
-        self.mouse_moved |= !first && self.mouse != Some((x, y));
-        self.mouse = Some((x, y));
-        let h = self.hit();
-        if matches!(self.pressed, Some(Hit::Field)) {
+        self.pointer.moved |= !first && self.pointer.at != Some((x, y));
+        self.pointer.at = Some((x, y));
+        let h = self.pointer.hit();
+        if matches!(self.pointer.pressed, Some(Hit::Field)) {
             self.field.at = view::caret_at(self, x);
             self.dirty = true;
         }
         if h != before {
             self.dirty = true;
-            if self.mouse_moved {
+            if self.pointer.moved {
                 match &h {
                     Some(Hit::Row(i)) => self.select(*i),
-                    Some(Hit::Tool(i)) => self.over = Over::Tools(*i),
+                    Some(Hit::Tool(i)) => self.menu.over = Over::Tools(*i),
                     Some(Hit::Option(i)) => {
-                        if let Over::Actions(s, _) = &mut self.over {
+                        if let Over::Actions(s, _) = &mut self.menu.over {
                             *s = *i;
                         }
                     }
@@ -47,8 +99,8 @@ impl App {
         }
         host.cursor(match h {
             Some(Hit::Field) => Cursor::Text,
-            Some(Hit::Plot) => if self.pressed == Some(Hit::Plot) { Cursor::Grab } else { Cursor::Cross },
-            _ if matches!(self.pressed, Some(Hit::Ruler(_))) => Cursor::Grab,
+            Some(Hit::Plot) => if self.pointer.pressed == Some(Hit::Plot) { Cursor::Grab } else { Cursor::Cross },
+            _ if matches!(self.pointer.pressed, Some(Hit::Ruler(_))) => Cursor::Grab,
             Some(Hit::Solid) | None => Cursor::Arrow,
             _ => Cursor::Hand,
         });
@@ -60,20 +112,20 @@ impl App {
 
     pub(super) fn press(&mut self, b: Button, host: &mut dyn Host) {
         self.dirty = true;
-        self.mouse_moved = true;
-        let Some(h) = self.hit() else {
-            if matches!(self.over, Over::None) {
+        self.pointer.moved = true;
+        let Some(h) = self.pointer.hit() else {
+            if matches!(self.menu.over, Over::None) {
                 self.want_hide = true;
             }
-            self.over = Over::None;
+            self.menu.over = Over::None;
             return;
         };
-        let twice = self.last_click.as_ref().is_some_and(|l| l.1 == h && l.0.elapsed() < Duration::from_millis(400));
-        self.last_click = Some((Instant::now(), h.clone()));
+        let twice = self.pointer.last_click.as_ref().is_some_and(|l| l.1 == h && l.0.elapsed() < Duration::from_millis(400));
+        self.pointer.last_click = Some((Instant::now(), h.clone()));
         // A click beside a menu only closes it.
         let in_menu = matches!(h, Hit::Tool(_) | Hit::Option(_) | Hit::Yes | Hit::No | Hit::Solid);
-        if !matches!(self.over, Over::None) && (!in_menu || !self.over_menu()) {
-            self.over = Over::None;
+        if !matches!(self.menu.over, Over::None) && (!in_menu || !self.over_menu()) {
+            self.menu.over = Over::None;
             return;
         }
         match b {
@@ -82,17 +134,17 @@ impl App {
                 if let Hit::Row(i) = h {
                     self.select(i);
                     self.menu_of_actions();
-                    let (x, y) = self.mouse.unwrap_or_default();
-                    self.over_from = Rect { x, y, w: 4.0, h: 4.0 };
+                    let (x, y) = self.pointer.at.unwrap_or_default();
+                    self.menu.from = Rect { x, y, w: 4.0, h: 4.0 };
                 }
                 return;
             }
             Button::Middle => return,
-            Button::Left => self.pressed = Some(h.clone()),
+            Button::Left => self.pointer.pressed = Some(h.clone()),
         }
         match h {
             Hit::Field => {
-                let x = self.mouse.map_or(0.0, |m| m.0);
+                let x = self.pointer.at.map_or(0.0, |m| m.0);
                 self.field.at = view::caret_at(self, x);
                 if twice {
                     self.field.select_word();
@@ -124,7 +176,7 @@ impl App {
             Hit::Tool(i) => self.enter_tool(i, host),
             Hit::Option(i) => self.choose(i, host),
             Hit::Yes => self.confirm(host),
-            Hit::No => self.over = Over::None,
+            Hit::No => self.menu.over = Over::None,
             Hit::Inside(i) => self.click_inside(i, twice, host),
             Hit::BrowseUp => self.up(),
             Hit::More => self.menu_of_actions(),
@@ -134,12 +186,12 @@ impl App {
                 }
             }
             Hit::Do(i) => {
-                if let Some(x) = self.doings.get(i).cloned() {
+                if let Some(x) = self.pointer.doings.get(i).cloned() {
                     act::run(self, x, host);
                 }
             }
             Hit::Plot | Hit::Ruler(_) => {
-                let at = self.mouse.unwrap_or_default();
+                let at = self.pointer.at.unwrap_or_default();
                 self.drag(&h, at, at);
             }
             Hit::Solid => {}

@@ -12,7 +12,7 @@ pub fn of(a: &mut App, r: &Row) -> Details {
     if matches!(r.what, What::App(_) | What::Panel(_) | What::File(_)) {
         let name = home::name(r);
         for (key, glyph, add, drop) in [("home.first", Glyph::Star, "Always first on the first page", "No longer first on the first page"), ("home.never", Glyph::Close, "Never on the first page", "Allow it on the first page again")] {
-            let there = prefs::list(&a.set, key).iter().any(|n| n.eq_ignore_ascii_case(&name));
+            let there = prefs::list(&a.world.set, key).iter().any(|n| n.eq_ignore_ascii_case(&name));
             d.acts.push(action(glyph, if there { drop } else { add }, "", Act::Listed(key, name.clone(), !there)));
         }
     }
@@ -35,7 +35,7 @@ fn about(a: &mut App, r: &Row) -> Details {
         What::Mode(m) => {
             let m = m.about().unwrap();
             if a.mode == Mode::Help {
-                d.art = Art::Doc(Rc::new(help::page(&a.set, a.has(m.mode), m.mode)));
+                d.art = Art::Doc(Rc::new(help::page(&a.world.set, a.world.has(m.mode), m.mode)));
             }
             d.about = m.what.into();
             d.facts.push(("Shortcut".into(), format!("Ctrl+{}", m.key.to_ascii_uppercase())));

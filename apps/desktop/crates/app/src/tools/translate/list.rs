@@ -19,8 +19,8 @@ pub fn asked_language(text: &str, codes: bool) -> Option<(&str, &'static str)> {
 /// Every language, the ones used before first.
 pub fn by_use(a: &App) -> Vec<(&'static str, &'static str)> {
     let now = time::now();
-    let off = prefs::list(&a.set, "translate.off");
-    let mut v: Vec<(f32, (&str, &str))> = net::LANGUAGES.iter().filter(|l| !off.contains(&l.0)).map(|l| (a.usage.count(&format!("to:{}", l.1), now), *l)).collect();
+    let off = prefs::list(&a.world.set, "translate.off");
+    let mut v: Vec<(f32, (&str, &str))> = net::LANGUAGES.iter().filter(|l| !off.contains(&l.0)).map(|l| (a.world.usage.count(&format!("to:{}", l.1), now), *l)).collect();
     v.sort_by(|a, b| b.0.total_cmp(&a.0));
     v.into_iter().map(|l| l.1).collect()
 }
@@ -68,7 +68,7 @@ pub fn languages(a: &App, q: &str) -> Vec<Row> {
 
 /// “hello to german”, typed on the first page.
 pub fn answer(a: &App, text: &str, out: &mut Vec<Row>) {
-    if a.has(Mode::Translate) {
+    if a.world.has(Mode::Translate) {
         out.extend(asked_language(text, false).filter(|(t, to)| translate::source(None, t) != *to).map(|(t, to)| translation(a, None, to, t)));
     }
 }

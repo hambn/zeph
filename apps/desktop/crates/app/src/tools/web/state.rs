@@ -42,11 +42,11 @@ impl App {
     /// Search here rather than in the browser. Only for a key or a click that asked for it.
     pub fn search_web(&mut self, text: String) {
         self.show_text(Mode::Web, &text);
-        let service = prefs::get(&self.set, "web.results").to_string();
+        let service = prefs::get(&self.world.set, "web.results").to_string();
         if service == "Off" {
             return self.tell("Results here are turned off in the settings");
         }
-        let server = prefs::get(&self.set, "web.server").to_string();
+        let server = prefs::get(&self.world.set, "web.server").to_string();
         self.waits = Some(format!("Asking {service}…"));
         let filters = self.filters.clone();
         let (special, q) = asked(&text);
@@ -59,7 +59,7 @@ impl App {
                 let ok = r.is_ok();
                 a.arrived(r);
                 if ok && a.mode == Mode::Web {
-                    a.sel = 0;
+                    a.list.sel = 0;
                     a.rebuild(false);
                 }
             }) as Done)
@@ -69,7 +69,7 @@ impl App {
     /// Read a page once it was looked at for a moment.
     pub fn read_page(&mut self, url: &str) {
         let mine = self.tools.web.page_turn.fetch_add(1, Ordering::Relaxed) + 1;
-        if self.tools.web.pages.iter().any(|p| p.0 == url) || !prefs::on(&self.set, "web.preview") {
+        if self.tools.web.pages.iter().any(|p| p.0 == url) || !prefs::on(&self.world.set, "web.preview") {
             return;
         }
         let (turn, url) = (self.tools.web.page_turn.clone(), url.to_string());

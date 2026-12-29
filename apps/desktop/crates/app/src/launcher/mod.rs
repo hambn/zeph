@@ -1,4 +1,4 @@
-//! Everything the launcher knows, and what keys and clicks do to it.
+//! The popup: all of its state, and where keys, clicks and news come in.
 
 pub mod act;
 mod browser;
@@ -16,10 +16,14 @@ mod search;
 mod shown;
 mod text;
 pub mod view;
+mod world;
 pub use browser::Browser;
-pub use menus::Over;
+pub use listing::Listing;
+pub use menus::{Menu, Over};
+pub use mouse::{Hit, Pointer};
+pub use world::World;
 
-use crate::{desk, prefs};
+use crate::desk;
 use crate::{extensions, tools};
 use crate::item::*;
 use crate::launcher::hero::Hero;
@@ -29,96 +33,37 @@ use crate::ui::kit::Kit;
 use crate::ui::skin::{self, Skin};
 use crate::ui::spring::Spring;
 use crate::work::{Wake, Work};
-use engine::apps::{self, App as Program};
-use engine::files::{self, Facts, Item};
-use engine::settings::{self, Settings};
-use engine::time;
-use engine::usage::Usage;
+use engine::files::Facts;
 use filters::Filter;
 use host::{Button, Clip, Event, Host, Mods};
-use paint::canvas::Rect;
 use paint::text::Fonts;
-use view::Spot;
-use std::sync::Arc;
-use std::sync::atomic::AtomicU64;
-use std::time::{Instant, SystemTime};
+use std::time::Instant;
 
-/// What a click lands on.
-#[derive(Clone, PartialEq, Debug)]
-pub enum Hit {
-    Field,
-    Help,
-    Tools,
-    Row(usize),
-    Opener(usize),
-    Tab(usize),
-    /// A chip in the field, which goes when clicked.
-    Chip(usize),
-    /// The button that lists what a tool can filter by.
-    Filters,
-    Act(usize),
-    Tool(usize),
-    Option(usize),
-    Yes,
-    No,
-    Inside(usize),
-    BrowseUp,
-    /// Something without an effect of its own, in front of what has one.
-    Solid,
-    /// One of the details' facts, copied when clicked.
-    Fact(usize),
-    /// The actions there was no room for.
-    More,
-    /// The drawing of a function, to drag about.
-    Plot,
-    /// The day drawn on one side of the clocks.
-    Ruler(usize),
-    /// Something in `App::doings`.
-    Do(usize),
-}
-
+/// The launcher: what it knows, what is asked of it, what it shows and what it
+/// is about to do. What belongs together is in parts of its own, so that code
+/// can hold one of them while it changes another.
 pub struct App {
     pub kit: Kit,
-    pub apps: Vec<Program>,
-    pub names: Vec<rows::Names>,
-    stamp: Option<SystemTime>,
-    pub usage: Usage,
-    /// What was used last, and when, to learn what follows what.
-    pub last_used: Option<(String, u64)>,
-    /// How often the window was opened since the start.
-    pub opened: usize,
-    pub set: Settings,
-    set_stamp: Option<SystemTime>,
-    /// The tools that are turned on.
-    pub modes: Vec<&'static About>,
-    pub skin: Skin,
-    pub zone: time::Zone,
-    pub places: Vec<files::Place>,
-    /// Files opened lately, and when.
-    pub recent: Vec<(Item, u64)>,
-    /// The newest thing among the downloads.
-    pub download: Option<(Item, u64)>,
-    pub windows: Vec<host::Window>,
+    pub world: World,
+    pub tools: tools::State,
+    pub extensions: extensions::State,
 
+    // ---- what is asked ----
     pub mode: Mode,
     pub field: Field,
-    pub rows: Vec<Row>,
-    /// Headings, by the row they come before.
-    pub heads: Vec<(usize, String)>,
-    /// Where each row is, from the top left of the list, and how tall they
-    /// are together.
-    pub spots: Vec<Spot>,
-    pub parts: home::Parts,
-    pub total: f32,
-    pub sel: usize,
-    pub tab: usize,
-    pub tabs: Vec<String>,
-    pub found: Vec<Item>,
     /// What narrows the list, shown before the text.
     pub filters: Vec<Filter>,
-    pub turn: Arc<AtomicU64>,
-    /// What the files in `found` were found for.
-    pub found_for: String,
+    pub tab: usize,
+    pub tabs: Vec<String>,
+    /// The word that led into this mode, to go back to.
+    came: Option<String>,
+    /// A word to be taken as it stands and not as the name of a tool.
+    literal: String,
+
+    // ---- what is shown ----
+    pub list: Listing,
+    /// The wide card above the list, if there is one.
+    pub hero: Option<Hero>,
     pub details: Option<Details>,
     pub facts: Option<(String, Option<Facts>)>,
     pub opener: Option<usize>,
@@ -126,172 +71,96 @@ pub struct App {
     pub browser: Option<Browser>,
     /// Tab was pressed on a folder that is still being read.
     go_in: bool,
-
-    pub tools: tools::State,
-    pub extensions: extensions::State,
-    /// What is being fetched, to say so.
-    pub waits: Option<String>,
-    /// Something on this machine can read aloud.
-    pub speaks: bool,
     /// What is read in the details panel.
     pub reader: Reader,
-    /// What `Hit::Do` does.
-    pub doings: Vec<Act>,
-    /// Come back in this mode, with a text and something to say.
-    pub want_show: Option<(Mode, String, Option<String>)>,
-
-    /// The word that led into this mode, to go back to.
-    came: Option<String>,
-    /// A word to be taken as it stands and not as the name of a tool.
-    literal: String,
-
-    pub over: Over,
-    /// What to draw while a menu closes.
-    pub shade: Over,
-    /// What was pressed, which grows into the menu.
-    pub over_from: Rect,
-    /// The wide card above the list, if there is one.
-    pub hero: Option<Hero>,
-    /// What an open menu offers, and whether these are the actions of the
-    /// selected row.
-    pub choices: Vec<Action>,
-    pub own: bool,
-    pub menu: Spring,
-    pub height: Spring,
-    pub scroll: Spring,
-    pub sel_y: Spring,
-    pub sel_x: Spring,
-    pub sel_w: Spring,
-    pub sel_h: Spring,
-    pub bar_until: Option<Instant>,
-    caret_was: bool,
+    pub menu: Menu,
+    pub pointer: Pointer,
+    /// The keys like Ctrl that are held.
+    pub mods: Mods,
+    /// What is being fetched, to say so.
+    pub waits: Option<String>,
     pub say: Option<(String, Instant)>,
 
-    pub hits: Vec<(Rect, Hit)>,
-    pub mouse: Option<(f32, f32)>,
-    pub mouse_moved: bool,
-    pub pressed: Option<Hit>,
-    last_click: Option<(Instant, Hit)>,
-    pub mods: Mods,
-    pub clip: Option<Clip>,
-
-    pub blink: Instant,
-    last_frame: Option<Instant>,
-    pub dirty: bool,
-    pub want_hide: bool,
+    // ---- how it looks and moves ----
+    pub skin: Skin,
     pub blurs: bool,
     pub animate: bool,
-    pub shown_at: Instant,
+    pub height: Spring,
+    pub blink: Instant,
+    caret_was: bool,
+    last_frame: Option<Instant>,
     /// The first frame since the window opened is still to come.
     pub first: bool,
     /// Pixels for each logical one, when last drawn.
     pub scale: f32,
     /// How wide the button of the tools is.
     pub pill: f32,
+
+    // ---- what is to happen next ----
+    pub dirty: bool,
+    pub want_hide: bool,
+    /// Come back in this mode, with a text and something to say.
+    pub want_show: Option<(Mode, String, Option<String>)>,
 }
 
 impl App {
     pub fn new(fonts: Fonts, wake: Wake) -> App {
-        let set = Settings::load();
         let mut a = App {
             kit: Kit::new(fonts, Work::new(wake)),
-            apps: Vec::new(),
-            names: Vec::new(),
-            stamp: None,
-            usage: Usage::load(),
-            last_used: None,
-            opened: 0,
-            modes: prefs::modes(&set),
-            set,
-            set_stamp: settings::stamp(),
-            skin: Skin::default(),
-            zone: time::Zone::local(),
-            places: files::places(),
-            recent: files::recent(40),
-            download: None,
-            windows: Vec::new(),
+            world: World::load(),
+            tools: tools::State::load(),
+            extensions: extensions::State::default(),
             mode: Mode::Home,
             field: Field::default(),
-            rows: Vec::new(),
-            heads: Vec::new(),
-            spots: Vec::new(),
-            parts: home::Parts::default(),
-            total: 0.0,
-            sel: 0,
+            filters: Vec::new(),
             tab: 0,
             tabs: Vec::new(),
-            found: Vec::new(),
-            filters: Vec::new(),
-            turn: Arc::default(),
-            found_for: String::new(),
+            came: None,
+            literal: String::new(),
+            list: Listing::default(),
+            hero: None,
             details: None,
             facts: None,
             opener: None,
             openers: Vec::new(),
             browser: None,
             go_in: false,
-            tools: tools::State::load(),
-            extensions: extensions::State::default(),
-            waits: None,
-            speaks: false,
-            reader: Default::default(),
-            doings: Vec::new(),
-            want_show: None,
-            came: None,
-            literal: String::new(),
-            over: Over::None,
-            shade: Over::None,
-            over_from: Rect { x: 0.0, y: 0.0, w: 0.0, h: 0.0 },
-            hero: None,
-            choices: Vec::new(),
-            own: false,
-            menu: Spring::new(0.0, 24.0),
-            height: Spring::new(0.0, 24.0),
-            scroll: Spring::new(0.0, 26.0),
-            sel_y: Spring::new(0.0, 42.0),
-            sel_x: Spring::new(0.0, 42.0),
-            sel_w: Spring::new(0.0, 42.0),
-            sel_h: Spring::new(0.0, 42.0),
-            bar_until: None,
-            caret_was: true,
-            say: None,
-            hits: Vec::new(),
-            mouse: None,
-            mouse_moved: false,
-            pressed: None,
-            last_click: None,
+            reader: Reader::default(),
+            menu: Menu::default(),
+            pointer: Pointer::default(),
             mods: Mods::default(),
-            clip: None,
-            blink: Instant::now(),
-            last_frame: None,
-            dirty: true,
-            want_hide: false,
+            waits: None,
+            say: None,
+            skin: Skin::default(),
             blurs: false,
             animate: desk::system().animations(),
-            shown_at: Instant::now(),
+            height: Spring::new(0.0, 24.0),
+            blink: Instant::now(),
+            caret_was: true,
+            last_frame: None,
             first: true,
             scale: 1.0,
             pill: 112.0,
+            dirty: true,
+            want_hide: false,
+            want_show: None,
         };
-        a.load_apps();
         a.apply();
         a
     }
 
     /// The settings changed, here or in their file.
     pub fn reload(&mut self) {
-        self.set = Settings::load();
-        self.set_stamp = settings::stamp();
+        self.world.read_settings();
         self.apply();
-        if !self.modes.iter().any(|m| m.mode == self.mode) && self.mode != Mode::Help {
+        if !self.world.modes.iter().any(|m| m.mode == self.mode) && self.mode != Mode::Help {
             self.mode = Mode::Home;
         }
         self.rebuild(true);
     }
 
     fn apply(&mut self) {
-        let s = &self.set;
-        self.modes = prefs::modes(s);
+        let s = &self.world.set;
         self.skin = Skin::new(s, self.blurs);
         self.skin.wear(&mut self.kit, s);
         self.animate = skin::moves(s);
@@ -305,8 +174,8 @@ impl App {
         match what {
             "copies" => self.tools.clipboard.clips.clear(),
             "habits" => {
-                self.usage.clear();
-                self.last_used = None;
+                self.world.usage.clear();
+                self.world.last_used = None;
             }
             _ => {}
         }
@@ -315,31 +184,16 @@ impl App {
 
     /// Keep what was copied, if copies are to be kept.
     pub fn copied(&mut self, c: &Clip) {
-        if self.has(Mode::Clipboard) {
+        if self.world.has(Mode::Clipboard) {
             self.tools.clipboard.copied(c);
         }
     }
 
-    pub fn has(&self, m: Mode) -> bool {
-        self.modes.iter().any(|x| x.mode == m)
-    }
-
-    fn load_apps(&mut self) {
-        self.stamp = apps::stamp();
-        self.apps = apps::load();
-        self.names = self.apps.iter().map(rows::Names::of).collect();
-    }
-
     /// Read the settings again if their file changed.
     pub fn freshen(&mut self) {
-        if settings::stamp() != self.set_stamp {
+        if self.world.settings_changed() {
             self.reload();
         }
-    }
-
-    /// Whether it waits in the background while its window is closed.
-    pub fn stays(&self) -> bool {
-        self.set.get("launcher.stay") != Some("no")
     }
 
     /// Whether the desktop can blur what is behind the glass. The window asks
@@ -355,7 +209,7 @@ impl App {
         match e {
             Event::Key { key, letter, mods } => {
                 self.mods = mods;
-                self.mouse_moved = false;
+                self.pointer.moved = false;
                 self.blink = Instant::now();
                 self.dirty = true;
                 self.key(key, letter, mods, host);
@@ -363,12 +217,12 @@ impl App {
             Event::Mods(m) => self.mods = m,
             Event::Move(x, y) => self.moved(x, y, host),
             Event::Leave => {
-                self.mouse = None;
+                self.pointer.at = None;
                 self.dirty = true;
             }
             Event::Press(b) => self.press(b, host),
             Event::Release(Button::Left) => {
-                self.pressed = None;
+                self.pointer.pressed = None;
                 self.dirty = true;
             }
             Event::Release(_) => {}
@@ -378,13 +232,13 @@ impl App {
             Event::Ready | Event::Frame | Event::Resized { .. } => {}
             Event::Copied(c) => {
                 self.copied(&c);
-                self.clip = Some(c);
+                self.world.clip = Some(c);
                 if self.mode == Mode::Clipboard {
                     self.rebuild(true);
                 }
             }
             Event::WindowsChanged => {
-                self.windows = host.windows();
+                self.tools.windows.open = host.windows();
                 if self.mode == Mode::Windows {
                     self.rebuild(true);
                 }

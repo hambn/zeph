@@ -9,13 +9,13 @@ use paint::canvas::{Canvas, Color, Rect, rect};
 use paint::text::Weight;
 
 pub(crate) fn over(a: &App, r: Rect) -> bool {
-    a.mouse.is_some_and(|m| r.contains(m.0, m.1))
+    a.pointer.at.is_some_and(|m| r.contains(m.0, m.1))
 }
 
 /// What a click here does, for things that are neither rows nor actions.
 pub(crate) fn does(a: &mut App, r: Rect, act: Act) {
-    a.hits.push((r, Hit::Do(a.doings.len())));
-    a.doings.push(act);
+    a.pointer.hits.push((r, Hit::Do(a.pointer.doings.len())));
+    a.pointer.doings.push(act);
 }
 
 fn icon(a: &mut App, c: &mut Canvas, i: &Icon, p: Rect, y: f32) -> f32 {

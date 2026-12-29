@@ -33,7 +33,7 @@ pub fn sure(w: &str) -> Option<Filter> {
 
 /// Places to search in: not the trash, which is not listed.
 fn places(a: &App) -> impl Iterator<Item = &files::Place> {
-    a.places.iter().filter(|p| p.icon != "user-trash")
+    a.tools.files.places.iter().filter(|p| p.icon != "user-trash")
 }
 
 pub fn maybe(a: &App, q: &str) -> Option<Filter> {
