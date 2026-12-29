@@ -7,7 +7,8 @@ set -e
 cd "$(dirname "$0")"
 cargo=cargo
 [ -d .toolchain ] && cargo="./dev cargo"
-version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+# A nightly version is named by who builds it, and the program reads the same name.
+version=${ZEPH_VERSION:-$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)}
 arch=${2:-$([ "$1" = windows ] && echo x86_64 || uname -m)}
 # The compiler says aarch64, the names of the files arm64.
 case $arch in

@@ -25,7 +25,9 @@ fn main() {
     }
     let out = PathBuf::from(env::var("OUT_DIR").unwrap());
     let icon = Path::new(&env::var("CARGO_MANIFEST_DIR").unwrap()).join("src/zeph.ico");
-    let text = env::var("CARGO_PKG_VERSION").unwrap();
+    // A nightly version is named by who builds it.
+    println!("cargo:rerun-if-env-changed=ZEPH_VERSION");
+    let text = env::var("ZEPH_VERSION").or(env::var("CARGO_PKG_VERSION")).unwrap();
     let mut parts: Vec<&str> = text.split(['.', '-']).filter(|p| p.parse::<u16>().is_ok()).collect();
     parts.resize(4, "0");
     let numbers = parts.join(",");
