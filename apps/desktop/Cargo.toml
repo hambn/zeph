@@ -1,0 +1,26 @@
+[workspace]
+resolver = "3"
+members = ["crates/*"]
+
+[workspace.package]
+version = "0.7.1"
+edition = "2024"
+
+# Every dependency is a crate of this repository; nothing comes from crates.io.
+[workspace.dependencies]
+sys = { path = "crates/sys" }
+host = { path = "crates/host" }
+paint = { path = "crates/paint" }
+engine = { path = "crates/engine" }
+linux = { path = "crates/linux" }
+windows = { path = "crates/windows" }
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+panic = "abort"
+strip = "symbols"
+
+[profile.dev]
+opt-level = 1

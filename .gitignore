@@ -1,0 +1,10 @@
+# Made by building
+/apps/desktop/target/
+/apps/desktop/.toolchain
+/apps/desktop/dist/
+
+# Notes and instructions for coding tools, kept local
+/.agents/
+/.claude/
+AGENTS.md
+CLAUDE.md

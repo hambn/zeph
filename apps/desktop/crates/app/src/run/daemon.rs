@@ -1,0 +1,196 @@
+//! The launcher: it waits in the background with everything ready, and shows
+//! itself when it is told to.
+
+use super::{fail, fonts};
+use crate::here::{self, Client};
+use crate::here::door::{self, Door};
+use crate::item::{Mode, named};
+use crate::launcher::{App, view};
+use crate::load::{self, Meter};
+use host::{Event, Frame, Host, Shape};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+/// How long a launcher that is not to stay goes on after it is closed.
+const LINGER: Duration = Duration::from_secs(2);
+
+struct Launcher {
+    // First, so that they are the first to go: who waits for the end of this
+    // looks for them.
+    door: Door,
+    figures: Option<Door>,
+    host: Client,
+    app: App,
+    /// How large everything is; it stays the same while the window is open.
+    size: f32,
+    times: Times,
+}
+
+pub fn run(first: Option<&str>) {
+    sys::tune_memory();
+    let mut host = here::connect(false);
+    let door = Door::open(door::LAUNCHER, &mut host).unwrap_or_else(|e| fail(e));
+    let figures = Door::open(door::FIGURES, &mut host).ok();
+    here::hold_keys(&door);
+    let fonts = fonts();
+    let waker = host.waker();
+    let mut app = App::new(fonts, Arc::new(move || waker.wake()));
+    app.warm();
+    sys::trim_memory();
+
+    let mut l = Launcher { door, figures, host, app, size: 1.0, times: Times { on: std::env::var_os("ZEPH_TIMES").is_some(), asked: None, painted: None } };
+    let mut commands: Vec<(String, String)> = first.map(|c| (c.to_string(), door::token())).into_iter().collect();
+    let mut events = Vec::new();
+    let mut meter = Meter::new();
+    // Since when it has been closed, when it is not to stay.
+    let mut closed: Option<Instant> = None;
+    loop {
+        for (c, token) in commands.drain(..) {
+            if c == "quit" {
+                return;
+            }
+            l.obey(&c, &token);
+        }
+        if std::mem::take(&mut l.app.want_hide) && l.host.visible() {
+            l.host.hide();
+            l.app.close();
+            sys::trim_memory();
+        }
+        if l.host.visible() && l.app.dirty && l.host.ready() {
+            l.draw();
+        }
+        // Something copied from here lives only as long as this program does.
+        let leaving = !l.host.visible() && !l.app.stays() && !l.host.holds_copy();
+        closed = leaving.then(|| closed.unwrap_or_else(Instant::now));
+        // A moment for what the last key press set going.
+        if closed.is_some_and(|t| t.elapsed() >= LINGER) && !l.app.kit.work.busy() && l.app.want_show.is_none() {
+            commands = l.door.heard();
+            if commands.is_empty() {
+                return;
+            }
+            closed = None;
+            continue;
+        }
+        let wait = if !l.host.visible() {
+            closed.map(|t| LINGER.saturating_sub(t.elapsed()).as_millis().max(100) as u32)
+        } else if l.app.dirty && l.host.ready() {
+            Some(0)
+        } else {
+            Some(l.app.idle())
+        };
+        l.host.no_pictures = !l.app.features.clipboard.pictures || !l.app.has(Mode::Clipboard);
+        l.host.events(wait, &mut events);
+        if l.host.lost {
+            here::restart(&l.door);
+        }
+        commands.extend(l.door.heard());
+        events.drain(..).for_each(|e| l.handle(e));
+        l.app.finish();
+        l.come_back();
+        l.app.tick();
+        meter.turn(l.host.visible().then_some(l.app.mode));
+        if let Some(d) = &l.figures {
+            d.answer(|| load::report(&l.app));
+        }
+        sys::collect_children();
+    }
+}
+
+impl Launcher {
+    /// Do what another process, or a shortcut, asks for.
+    fn obey(&mut self, command: &str, token: &str) {
+        let (verb, rest) = command.split_once(' ').unwrap_or((command, ""));
+        let (mode, text) = rest.split_once(' ').unwrap_or((rest, ""));
+        match verb {
+            "hide" => self.app.want_hide = self.host.visible(),
+            "reload" => self.app.reload(),
+            "keys" => here::hold_keys(&self.door),
+            "forget" => self.app.forget(mode),
+            "toggle" if self.host.visible() => self.app.want_hide = true,
+            _ => {
+                let mode = if mode == "graph" { Mode::Graph } else { named(mode).unwrap_or(Mode::Home) };
+                if self.host.visible() {
+                    self.app.enter(mode);
+                } else {
+                    self.times.asked = Some(Instant::now());
+                    self.show(mode, token);
+                }
+                if !text.is_empty() {
+                    self.app.type_in(text);
+                }
+            }
+        }
+    }
+
+    /// Open it where and as large as it was chosen.
+    fn show(&mut self, mode: Mode, token: &str) {
+        let (host, app) = (&mut self.host, &mut self.app);
+        app.freshen();
+        app.set_blurs(host.blurs());
+        self.size = app.skin.size;
+        host.no_blur = !app.skin.blur;
+        let of = |n: u32| (n as f32 * self.size).round() as u32;
+        host.show(of(view::SURFACE.0), of(view::SURFACE.1), larger(view::FULL, self.size), app.skin.place, Some(token).filter(|t| !t.is_empty()));
+        app.open(mode, host);
+    }
+
+    /// Something that went on while it was closed is done and wants to be seen.
+    fn come_back(&mut self) {
+        let Some((mode, text, say)) = self.app.want_show.take() else { return };
+        if !self.host.visible() {
+            self.show(mode, "");
+        }
+        self.app.show_text(mode, &text);
+        if let Some(s) = say {
+            self.app.tell(s);
+        }
+    }
+
+    fn draw(&mut self) {
+        let (app, size) = (&mut self.app, self.size);
+        app.dirty = app.step();
+        let start = Instant::now();
+        let glass: Vec<Shape> = view::glass(app).into_iter().map(|g| larger(g, size)).collect();
+        self.host.draw(&glass, &mut |f| view::draw(app, Frame { scale: f.scale * size, ..f }));
+        app.dirty |= app.kit.pics.more;
+        self.times.drawn(start);
+    }
+
+    fn handle(&mut self, e: Event) {
+        match e {
+            Event::Ready => self.app.dirty = true,
+            Event::Frame => self.times.seen(),
+            Event::Move(x, y) => self.app.handle(Event::Move(x / self.size, y / self.size), &mut self.host),
+            e => self.app.handle(e, &mut self.host),
+        }
+    }
+}
+
+fn larger(s: Shape, k: f32) -> Shape {
+    Shape { x: s.x * k, y: s.y * k, w: s.w * k, h: s.h * k, radius: s.radius * k }
+}
+
+/// How long it takes to be there, said when `ZEPH_TIMES` is set.
+struct Times {
+    on: bool,
+    asked: Option<Instant>,
+    painted: Option<Instant>,
+}
+
+impl Times {
+    fn drawn(&mut self, start: Instant) {
+        if self.on {
+            eprintln!("frame {:.2} ms", start.elapsed().as_secs_f32() * 1000.0);
+            if let Some(t) = self.asked.take() {
+                eprintln!("first picture handed over after {:.2} ms", t.elapsed().as_secs_f32() * 1000.0);
+                self.painted = Some(t);
+            }
+        }
+    }
+
+    fn seen(&mut self) {
+        if let Some(t) = self.painted.take() {
+            eprintln!("on screen after {:.2} ms", t.elapsed().as_secs_f32() * 1000.0);
+        }
+    }
+}

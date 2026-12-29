@@ -1,0 +1,10 @@
+[package]
+name = "windows"
+version.workspace = true
+edition.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+sys.workspace = true
+host.workspace = true
+engine.workspace = true
+paint.workspace = true

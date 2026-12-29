@@ -1,0 +1,33 @@
+//! Its page in the help, and what is shown of it moving.
+
+use crate::help::{HERE, Page};
+use crate::help::demo::{Scene, scene};
+use crate::help::demo::Show::Rows;
+
+const WHERE: &str = if cfg!(windows) {
+    "Finds files and folders by name, on every drive of this computer: yours first, then those of programs and Windows. Before you type it lists your places and what you opened lately."
+} else {
+    "Finds files and folders by name, everywhere in your home folder. Before you type it lists your places and what you opened lately."
+};
+
+#[rustfmt::skip]
+pub const PAGE: Page = Page {
+    what: &[WHERE, "A folder can be entered in the panel at the right, to select several things at once and open, copy or delete them together."],
+    tries: &[("report .pdf", "Only PDF files"), ("photo >10mb", "Larger than 10 MB"), ("~/", "Walk through folders"), ("invoice 2024", "Several words, in any order")],
+    keys: &[("Enter", "Open with the usual application"), ("Right", "Choose another application, or enter the folder"), ("Tab", "Take the word as a filter, or enter the folder"), ("Space", "In a folder: select it as well"), ("Ctrl+A", "In a folder: select everything")],
+    filters: "A type (.docx), a place (downloads), a time (today, week, month, year) or a size (>10mb). Types and sizes are taken as you type a space; the others with Tab. The button at the end of the field lists them all.",
+    network: HERE,
+    more: &[
+        ("By kind", &[("invoice .pdf", "One type"), ("holiday .jpg", "Pictures"), (".zip", "All archives")]),
+        ("By time and size", &[("notes today", "Changed today"), ("report week", "In the last seven days"), ("video >500mb", "Large ones"), ("log <10kb", "Small ones")]),
+        ("By place", &[("setup downloads", "Then Tab: only in Downloads"), ("~/Documents/", "Walk through a folder"), (if cfg!(windows) { "C:/" } else { "/etc/" }, "Anywhere on the disk")]),
+    ],
+    at_home: false,
+};
+
+#[rustfmt::skip]
+pub const SCENES: &[Scene] = &[
+    scene("report .pdf", Rows(&[("Report 2025.pdf", "Documents"), ("Report draft.pdf", "Downloads")], 0), "Enter", "Opens it"),
+    scene("photo >10mb week", Rows(&[("Photo of the lake.raw", "24 MB, yesterday"), ("Photos.zip", "310 MB, Monday")], 1), "Tab", "Takes a word as a filter"),
+    scene("~/Doc", Rows(&[("Documents", "Folder"), ("Docker", "Folder")], 0), "Tab", "Enters the folder"),
+];

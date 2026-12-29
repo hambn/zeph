@@ -1,0 +1,116 @@
+//! Going from page to page.
+
+use super::ControlApp;
+use super::act::{execute, open};
+use super::parts::Nav;
+use crate::control::view;
+use crate::desk;
+use crate::item::{self, Act, Mode};
+use crate::here::setup;
+use crate::run;
+use engine::library;
+
+impl ControlApp {
+    /// The page a word names: a feature, or one of the others.
+    pub fn go_named(&mut self, word: &str) {
+        let word = word.trim().to_lowercase();
+        let (word, guide) = word.strip_suffix(" how").map_or((word.as_str(), false), |w| (w, true));
+        let mode = item::named(word);
+        let page = self.pages.iter().position(|p| p.name.to_lowercase() == word || (mode.is_some() && p.mode == mode));
+        let nav = match word {
+            "extensions" => Some(Nav::Extensions),
+            "" | "setup" | "zeph" => Some(Nav::Setup),
+            "shortcuts" | "keys" => Some(Nav::Shortcuts),
+            "resources" | "load" => Some(Nav::Load),
+            "changed" | "reset" => Some(Nav::Changed),
+            "look" | "appearance" | "style" => Some(Nav::Prefs(1)),
+            "data" => Some(Nav::Data),
+            "update" | "about" => Some(Nav::Update),
+            _ => page.map(Nav::Prefs),
+        };
+        if let Some(n) = nav {
+            self.go(n);
+            self.guide = guide && self.feature().is_some();
+        }
+    }
+
+    /// Do what an example, or a link, in it says.
+    pub(super) fn follow(&mut self, act: Act) {
+        match act {
+            Act::Type(m, t) => {
+                let id = if m == Mode::Graph { "graph".into() } else { m.about().map_or("home".into(), |a| a.id()) };
+                if desk::pretending() {
+                    self.tell("Only a picture");
+                } else if !run::tell(&format!("show {id} {t}")) {
+                    execute(&[&setup::program().to_string_lossy(), "show", &id, &t]);
+                }
+            }
+            Act::Learn(m) => {
+                if let Some(i) = self.pages.iter().position(|p| p.mode == Some(m)) {
+                    self.go(Nav::Prefs(i));
+                    self.guide = true;
+                }
+            }
+            Act::Settings(p) => self.go_named(&p),
+            Act::Url(u) => open(&u),
+            _ => {}
+        }
+    }
+
+    pub fn go(&mut self, n: Nav) {
+        if n != self.at {
+            self.behind.push((self.at, self.guide));
+            if self.behind.len() > 50 {
+                self.behind.remove(0);
+            }
+            self.ahead.clear();
+        }
+        self.arrive(n);
+    }
+
+    /// To the page before, or with `forward` to the one that was left that way.
+    pub(super) fn travel(&mut self, forward: bool) {
+        let (from, to) = if forward { (&mut self.ahead, &mut self.behind) } else { (&mut self.behind, &mut self.ahead) };
+        let Some((n, guide)) = from.pop() else { return };
+        to.push((self.at, self.guide));
+        self.settle();
+        self.menu = None;
+        self.arrive(n);
+        self.guide = guide && self.feature().is_some();
+        view::show_nav(self);
+    }
+
+    fn arrive(&mut self, n: Nav) {
+        self.settle();
+        // Going through the features with the arrows stays with what is read.
+        self.guide &= matches!(n, Nav::Prefs(i) if self.pages[i].mode.is_some());
+        self.doc = None;
+        self.at = n;
+        self.scroll.jump(0.0);
+        self.focus = None;
+        self.chosen = None;
+        self.seek = false;
+        match n {
+            Nav::Extensions => self.look_up(),
+            Nav::Setup | Nav::Data | Nav::Update | Nav::Shortcuts | Nav::Changed | Nav::Load => self.check_facts(),
+            Nav::Prefs(_) => self.library = library::load(),
+        }
+        self.record = None;
+        self.check_keys();
+        self.dirty = true;
+    }
+
+    /// What a page is for, in a line.
+    pub fn about_of(&self, n: Nav) -> &'static str {
+        match n {
+            Nav::Prefs(i) => self.pages[i].about,
+            Nav::Extensions => "Keywords of your own, answered by small programs",
+            Nav::Setup => "Install it, open it with any key, make it your launcher",
+            Nav::Shortcuts => "Every key in one place; they can be changed here and on their own pages",
+            Nav::Load => "What Zeph, its features and the other launchers take",
+            Nav::Changed => "What is not as it came, and the way back",
+            Nav::Data => "What it keeps on this computer, and what it can forget",
+            Nav::Update => "This version, and newer ones",
+        }
+    }
+}

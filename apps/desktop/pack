@@ -1,0 +1,25 @@
+#!/bin/sh
+# Makes what people install, in dist/: one file that needs nothing from the system it runs on.
+#   ./pack           the AppImage, for Linux
+#   ./pack windows   the installer for Windows, an .msi; .toolchain/mingw has what it takes
+set -e
+cd "$(dirname "$0")"
+cargo=cargo
+[ -d .toolchain ] && cargo="./dev cargo"
+mkdir -p dist
+
+if [ "$1" = windows ]; then
+    target=x86_64-pc-windows-gnullvm
+    $cargo build --release -p zeph --target $target --target-dir target/pack
+    version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+    file="dist/Zeph-x86_64.msi"
+    python3 tools/msi.py "target/pack/$target/release/zeph.exe" crates/app/src/zeph.ico "$version" "$file"
+else
+    target="$(uname -m)-unknown-linux-gnu"
+    RUSTFLAGS="-C target-feature=+crt-static" $cargo build --release -p zeph --target "$target" --target-dir target/pack
+    program="target/pack/$target/release/zeph"
+    file="dist/Zeph-$(uname -m).AppImage"
+    "$program" appimage-entry > target/pack/zeph.desktop
+    python3 tools/appimage.py "$program" target/pack/zeph.desktop crates/app/src/zeph.svg "$file"
+fi
+ls -lh "$file"

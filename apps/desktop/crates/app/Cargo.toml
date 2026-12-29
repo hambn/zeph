@@ -1,0 +1,16 @@
+[package]
+name = "zeph"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+sys.workspace = true
+host.workspace = true
+paint.workspace = true
+engine.workspace = true
+
+[target.'cfg(target_os = "linux")'.dependencies]
+linux.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows.workspace = true

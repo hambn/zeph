@@ -1,0 +1,169 @@
+//! The panel of the launcher: two windows above everything, one of glass and
+//! on it the picture, whose clear parts let clicks through.
+
+use super::api::*;
+use super::desk::{self, Face, GLASS_CLASS, PANEL_CLASS, desk};
+use super::glass;
+use host::{Event, Place, Shape};
+use std::cell::Cell;
+use sys::windows::Handle;
+
+const POPUP: u32 = 0x8000_0000;
+const TOPMOST: u32 = 0x8;
+/// Not among the windows of the taskbar.
+const TOOL: u32 = 0x80;
+const LAYERED: u32 = 0x8_0000;
+/// Made of what the compositor draws, without a picture of its own.
+const NO_PICTURE: u32 = 0x20_0000;
+const NEVER_ACTIVE: u32 = 0x0800_0000;
+const CLICKS_PASS: u32 = 0x20;
+
+/// Bring it up, empty until its first picture. Only on the windows' thread.
+pub fn open((w, h): (u32, u32), full: Shape, place: Place) -> bool {
+    let (work, scale) = screen();
+    let px = |v: f32| (v * scale).round() as i32;
+    let size = (px(w as f32), px(h as f32));
+    // Where the glass goes, and the surface around it from there.
+    let across = match place.x {
+        x if x < 0 => work.left + px(place.gap),
+        0 => work.left + (work.wide() - px(full.w)) / 2,
+        _ => work.right - px(place.gap + full.w),
+    };
+    let down = match place.y {
+        y if y < 0 => work.top + px(place.gap),
+        0 => work.top + (work.high() - px(full.h)) / 2,
+        1 => work.bottom - px(place.gap + full.h),
+        // High enough that the eye finds it, with room below to grow.
+        _ => work.top + ((work.high() as f32 * 0.18) as i32).min(work.high() - px(full.h + 40.0)).max(0),
+    };
+    let at = (across - px(full.x), down - px(full.y));
+    let r = Rect { left: at.0, top: at.1, right: at.0 + size.0, bottom: at.1 + size.1 };
+    let below = below(r);
+    let h = desk::window(PANEL_CLASS, "Zeph", TOPMOST | TOOL | LAYERED, POPUP, r, below);
+    if h == 0 {
+        return false;
+    }
+    plain(h);
+    desk().face = Some(Face { h, glass: below, window: false, scale, at, size, shapes: Vec::new(), inside: false, min: (0, 0), maximize: Shape::default(), maximized: false });
+    unsafe {
+        ShowWindow(h, 5);
+        to_front(h);
+    }
+    true
+}
+
+pub fn close() {
+    let Some(f) = desk().face.take() else { return };
+    unsafe {
+        ShowWindow(f.glass, 0);
+        DestroyWindow(f.h);
+    }
+}
+
+/// The window of glass is kept for the next time.
+fn below(r: Rect) -> Handle {
+    thread_local! {
+        static KEPT: Cell<Handle> = const { Cell::new(0) };
+    }
+    let old = KEPT.get();
+    if old != 0 {
+        unsafe { SetWindowPos(old, -1, r.left, r.top, r.wide(), r.high(), 0x10) };
+        return old;
+    }
+    let h = desk::window(GLASS_CLASS, "", TOPMOST | TOOL | NO_PICTURE | NEVER_ACTIVE | CLICKS_PASS, POPUP, r, 0);
+    plain(h);
+    KEPT.set(h);
+    h
+}
+
+/// Without the shadow, the corners and the movement windows usually get.
+fn plain(h: Handle) {
+    let (on, square) = (1u32, 1u32);
+    unsafe {
+        DwmSetWindowAttribute(h, 3, &on, 4);
+        DwmSetWindowAttribute(h, 33, &square, 4);
+    }
+}
+
+/// Glass at these places, or none at all.
+pub fn glaze(shapes: &[Shape], on: bool) {
+    let Some((h, scale)) = desk().face.as_ref().map(|f| (f.glass, f.scale)) else { return };
+    if on {
+        glass::place(h, shapes, scale);
+    }
+    if on != (unsafe { IsWindowVisible(h) } != 0) {
+        unsafe { ShowWindow(h, if on { 8 } else { 0 }) };
+    }
+}
+
+/// The part of the screen for windows where the pointer is, and its scale.
+pub fn screen() -> (Rect, f32) {
+    let mut p = Point::default();
+    unsafe {
+        GetCursorPos(&mut p);
+        of_monitor(MonitorFromPoint(p, 1))
+    }
+}
+
+pub fn of_monitor(m: Handle) -> (Rect, f32) {
+    let mut about = Monitor { size: size_of::<Monitor>() as u32, ..Monitor::default() };
+    let (mut x, mut y) = (96, 96);
+    unsafe {
+        GetMonitorInfoW(m, &mut about);
+        GetDpiForMonitor(m, 0, &mut x, &mut y);
+    }
+    (about.work, x as f32 / 96.0)
+}
+
+/// Take the keyboard. Windows only lets the program do so that was used last,
+/// so this one is used a little: a movement of the mouse by nothing.
+pub fn to_front(h: Handle) {
+    unsafe {
+        if SetForegroundWindow(h) == 0 || GetForegroundWindow() != h {
+            SendInput(1, &Input::default(), size_of::<Input>() as i32);
+            SetForegroundWindow(h);
+        }
+        SetFocus(h);
+    }
+}
+
+/// What only the panel does with a message.
+pub fn message(h: Handle, what: u32, w: usize, l: isize) -> Option<isize> {
+    match what {
+        // Another window got the keyboard.
+        0x0006 if w & 0xffff == 0 => {
+            desk::tell(Event::Dismissed);
+            Some(0)
+        }
+        // A click on its shadow is one beside it.
+        0x0201 | 0x0204 | 0x0207 => {
+            let at = ((l & 0xffff) as i16 as f32, (l >> 16) as i16 as f32);
+            let beside = desk().face.as_ref().is_some_and(|f| !f.shapes.iter().any(|s| (s.x..s.x + s.w).contains(&(at.0 / f.scale)) && (s.y..s.y + s.h).contains(&(at.1 / f.scale))));
+            beside.then(|| {
+                desk::tell(Event::Dismissed);
+                0
+            })
+        }
+        // Moved to a screen of another scale, or that scale was changed.
+        0x02e0 => {
+            let scale = (w & 0xffff) as f32 / 96.0;
+            let r = unsafe { *(l as *const Rect) };
+            if let Some(f) = &mut desk().face {
+                (f.scale, f.at, f.size) = (scale, (r.left, r.top), (r.wide(), r.high()));
+            }
+            unsafe { SetWindowPos(h, 0, r.left, r.top, r.wide(), r.high(), 0x14) };
+            desk::tell(Event::Ready);
+            Some(0)
+        }
+        _ => None,
+    }
+}
+
+/// Put a picture on it.
+pub fn present(dc: Handle) {
+    let Some((h, at, size)) = desk().face.as_ref().map(|f| (f.h, f.at, f.size)) else { return };
+    let (at, size, from) = (Point { x: at.0, y: at.1 }, Point { x: size.0, y: size.1 }, Point::default());
+    // The clearness of every pixel is its own, already multiplied in.
+    let blend = 0x01ff_0000u32;
+    unsafe { UpdateLayeredWindow(h, 0, &at, &size, dc, &from, 0, &blend, 2) };
+}

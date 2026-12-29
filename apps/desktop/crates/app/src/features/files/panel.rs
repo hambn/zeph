@@ -1,0 +1,109 @@
+use crate::item::{Act, Art, Details, Icon, Row, action};
+use crate::launcher::App;
+use crate::launcher::filters::Filter;
+use crate::ui::glyphs::Glyph;
+use crate::ui::pics;
+use engine::{dirs, mime, time};
+use engine::files::{self, BIN, Item};
+use host::Clip;
+
+/// Applications for a file or for several, the default first.
+fn openers(a: &App, items: &[Item]) -> Vec<usize> {
+    let mut common: Option<Vec<usize>> = None;
+    for i in items.iter().take(20) {
+        let v: Vec<usize> = mime::openers(&a.apps, &i.path, i.dir).iter().filter_map(|p| a.apps.iter().position(|x| x.id == p.id)).collect();
+        common = Some(match common {
+            None => v,
+            Some(c) => c.into_iter().filter(|x| v.contains(x)).collect(),
+        });
+    }
+    common.unwrap_or_default()
+}
+
+/// A file or a folder.
+pub fn details(a: &mut App, i: &Item, r: &Row, d: &mut Details) {
+    let f = a.facts.as_ref().filter(|f| f.0 == i.path).and_then(|f| f.1.clone());
+    let inside = a.browser.as_ref().is_some_and(|b| b.focus);
+    // Work on what is chosen in the folder when that is where the keys go.
+    let chosen: Vec<Item> = match &a.browser {
+        Some(b) if b.focus => {
+            if b.picked.is_empty() { b.items.get(b.at).cloned().into_iter().collect() } else { b.picked.iter().filter_map(|k| b.items.get(*k).cloned()).collect() }
+        }
+        _ => vec![i.clone()],
+    };
+    let paths: Vec<String> = chosen.iter().map(|c| c.path.clone()).collect();
+    let apps = openers(a, &chosen);
+    if !inside {
+        a.openers = apps.iter().copied().take(5).collect();
+    }
+    if let Some(f) = &f {
+        if let Some(b) = &a.browser {
+            d.art = Art::Files;
+            d.title = if b.dir == i.path { i.name.clone() } else { Item::new(b.dir.clone(), true).name };
+            d.about = dirs::short(&b.dir);
+        } else if i.dir {
+            d.about = dirs::short(&i.path);
+        } else if pics::has_photo(&i.path) {
+            d.art = Art::Photo(i.path.clone());
+        } else if !f.text.is_empty() {
+            d.art = Art::Text(f.text.clone(), true);
+        }
+        if !i.dir {
+            d.facts.push(("Size".into(), files::size(f.size)));
+            if f.lines > 0 {
+                d.facts.push(("Lines".into(), f.lines.to_string()));
+            }
+            d.facts.push(("Changed".into(), time::ago(f.modified, &a.zone)));
+            d.facts.push(("Where".into(), i.place()));
+            d.tags.push((Glyph::File, f.kind.clone(), None));
+            // These narrow the search down to others like it.
+            let end = i.name.rsplit_once('.').filter(|e| !e.0.is_empty() && e.1.len() < 9).map(|e| Filter::Ext(e.1.to_lowercase()));
+            let place = i.path.rsplit_once('/').filter(|p| !p.0.is_empty()).map(|p| Filter::In(p.0.to_string()));
+            for t in end.into_iter().chain(place).filter(|t| !a.filters.contains(t)) {
+                d.tags.push((Glyph::Filter, t.label(), Some(Act::Filter(t))));
+            }
+        }
+    } else if !i.dir {
+        d.about = i.place();
+    }
+    if chosen.is_empty() {
+        return;
+    }
+    let many = chosen.len() > 1;
+    let one = &chosen[0];
+    let label = |n: &str| if many { format!("{n} {} items", chosen.len()) } else { n.to_string() };
+    let first = a.opener.and_then(|o| a.openers.get(o)).copied();
+    match first.or(apps.first().copied()) {
+        Some(p) => {
+            let mut x = action(Glyph::Open, format!("{} with {}", label("Open"), a.apps[p].name), "Enter", if first.is_some() { Act::OpenWith(p, paths.clone()) } else { Act::Open(paths.clone()) });
+            x.icon = Some(Icon::Theme(vec![a.apps[p].icon.clone()]));
+            d.acts.push(x);
+        }
+        None => d.acts.push(action(Glyph::Open, label("Open"), "Enter", Act::Open(paths.clone()))),
+    }
+    if inside && one.dir && !many {
+        d.acts.insert(0, action(Glyph::Folder, "Look inside", "Enter", Act::Browse(one.path.clone())));
+    }
+    d.acts.push(action(Glyph::Folder, "Show in folder", "Ctrl+Enter", Act::Reveal(one.path.clone())));
+    d.acts.push(action(Glyph::Copy, label("Copy"), "Ctrl+C", Act::Copy(Clip::Files(paths.clone()))));
+    d.acts.push(action(Glyph::Text, if many { "Copy paths" } else { "Copy path" }, "Ctrl+Shift+C", Act::Copy(Clip::Text(paths.iter().map(|p| dirs::native(p)).collect::<Vec<_>>().join("\n")))));
+    if !many {
+        let dir = if one.dir { one.path.clone() } else { dirs::above(&one.path) };
+        d.acts.push(action(Glyph::Terminal, "Open terminal here", "", Act::Terminal(dir)));
+    }
+    if i.dir && !many && a.places.iter().any(|p| p.icon == "user-trash" && p.path == one.path) {
+        d.acts.push(action(Glyph::Trash, format!("Empty the {BIN}"), "", Act::Confirm { ask: format!("Delete everything in the {BIN} for good?"), yes: "Empty it", act: Box::new(Act::EmptyTrash) }));
+        return;
+    }
+    let ask = if many { format!("Move {} items to the {BIN}?", chosen.len()) } else { format!("Move “{}” to the {BIN}?", one.name) };
+    d.acts.push(action(Glyph::Trash, format!("Move to {BIN}"), "Ctrl+Delete", Act::Confirm { ask, yes: "Move it", act: Box::new(Act::Trash(paths.clone())) }));
+    let used = first.or(apps.first().copied());
+    for p in apps.iter().filter(|p| Some(**p) != used).take(8) {
+        let mut x = action(Glyph::Open, format!("Open with {}", a.apps[*p].name), "", Act::OpenWith(*p, paths.clone()));
+        x.icon = Some(Icon::Theme(vec![a.apps[*p].icon.clone()]));
+        d.acts.push(x);
+    }
+    if a.usage.last(&r.id) > 0 {
+        d.acts.push(action(Glyph::Close, "Forget how often it is used", "", Act::Forget(r.id.clone())));
+    }
+}

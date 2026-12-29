@@ -1,0 +1,186 @@
+# Zeph
+
+A launcher, search and quick tools for Linux and Windows, in Rust. It has no UI framework and no third-party crates: it speaks to Wayland and D-Bus, or to Windows, itself and draws every pixel on the processor.
+
+## Try it on Linux
+
+```sh
+./pack                         # makes the AppImage, using the Rust kept in .toolchain/
+dist/Zeph-x86_64.AppImage      # opens the app; press Install
+```
+
+It is an AppImage that needs nothing else, not even FUSE, so it can be copied to another computer with the same kind of processor. Open it to install, update, repair or remove.
+
+Installed, there are two entries in your menu, both the same program:
+
+- **Zeph**, the app: it installs, sets up, updates and removes, and opens or stops the launcher.
+- **Zeph Launcher**, the popup you search with.
+
+Making it takes `python3`; `tools/appimage.py` writes the file.
+
+Installing puts the AppImage in `~/Applications`, a link to it at `~/.local/bin/zeph`, plus the two menu entries, an icon and a login entry, for you alone. `zeph setup` and `zeph remove` do the same from a terminal. Installing over an older version keeps the keys, the settings and the history; removing gives the keys back. Remove in the app keeps your settings and history; Remove everything deletes the history and caches and puts the settings and extensions in the trash.
+
+## Try it on Windows
+
+```sh
+./pack windows                 # on Linux: makes dist/Zeph-x86_64.msi
+```
+
+Open the `.msi` and answer **Yes**. It needs no administrator, and offers to open the app when it is done; everything else is set there. `msiexec /i Zeph-x86_64.msi /qn` installs without a question. Windows warns about an unknown publisher, because the file is not signed: **More info**, then **Run anyway**. Opening a newer `.msi` updates Zeph and keeps your keys, settings and history.
+
+The program is in `%LOCALAPPDATA%\Programs\Zeph`, everything it keeps in `%LOCALAPPDATA%\Zeph`. In the app, Remove keeps your settings and history, and Remove everything deletes the history and caches and puts the settings and extensions in the Recycle Bin. Uninstalling from the settings of Windows asks first, then does the same as Remove everything.
+
+Making it takes `python3` and [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) at `.toolchain/mingw`, with the Rust target `x86_64-pc-windows-gnullvm`; `tools/msi.py` writes the file. `tools/icon.py` remakes the icon after the drawing changed.
+
+## Commands
+
+| Command | Does |
+| --- | --- |
+| `zeph` | Opens or closes the launcher, starting it if needed. From a file that is not installed: opens the app |
+| `zeph show clipboard` | Opens a feature; any name from the help works. `zeph show maths 2^10` types something as well |
+| `zeph settings` | Opens the app; `settings translate` goes to a page |
+| `zeph hide`, `zeph quit` | Closes the launcher, or ends it |
+
+## Use it
+
+Type to search apps, then places, then everything else. `?` in an empty field, or F1, explains every action. The button at the left holds every feature, and a feature's name or letter followed by a space goes straight into it: `d monarch`, `translate good morning`, `f report .pdf`.
+
+| Feature | Key | Sign for it on the first page |
+| --- | --- | --- |
+| Apps | Ctrl+P | |
+| Files | Ctrl+F | |
+| Clipboard | Ctrl+B | `;` |
+| Windows | Ctrl+W | `>` |
+| Emoji | Ctrl+E | `:` |
+| Translate | Ctrl+T | |
+| Dictionary | Ctrl+D | |
+| Maths, with graphs | Ctrl+M, Ctrl+G for graphs | `=` |
+| Colours | Ctrl+O | |
+| Convert | Ctrl+U | |
+| Web search | Ctrl+S | |
+| Playing: music, videos, podcasts, calls and other sound | Ctrl+N | |
+| Library: your own links and texts | Ctrl+L | |
+| System Settings | Ctrl+Y | The desktop's own settings pages, read from Plasma, GNOME or Windows, by name, description and keyword |
+| Session | Ctrl+Q | |
+| Run a command | | `$` |
+| Settings | Ctrl+, | |
+
+On Linux, file search covers your home folder and the drives you mounted. On Windows it covers every local drive: your files first, then programs and Windows. New, renamed and deleted files are found at once on NTFS drives; elsewhere names are listed again at the interval in the settings.
+
+Ctrl+K, the Menu key or the right mouse button lists the actions for what is selected. → picks another app to open a file with, and Tab goes into a folder.
+
+Files and web results can be filtered: the button beside `?` shows how, or type `.pdf`, `> 5 MB` and the like.
+
+## The app
+
+Everything can be switched off, and what is off costs nothing: its shortcut, its rows and its background work go with it. The settings also hold themes, keywords, languages, dictionary and search sources, extensions, setup and updates. They are plain text in `~/.config/zeph`, or `%LOCALAPPDATA%\Zeph` on Windows.
+
+The app is an ordinary window. Minimize it, maximize it (the button, or a double click at the top) or drag any edge or corner; a right click at the top has the desktop's window menu. It opens as you left it, at the same size and maximized if it was.
+
+Esc backs out of a menu, a question or a field, and never closes the window: that is the close button, Ctrl+W, Ctrl+Q or Alt+F4. Alt+Left and Alt+Right, or the mouse's side buttons, go back and forward between pages. F1 shows How it works. Text fields select with the mouse, have a right-click menu, and take Ctrl+A, C, X, V, Z and Y. The launcher keeps the size set under Appearance.
+
+The search box (Ctrl+F) finds anything in the app: pages, settings and their values, keys, installing and removing, extensions, the library, data, updates, the guides and things to type. The results take the place of the pages on the left; picking one, with the mouse or the arrows, opens its page and marks it. The search stays until the × or Esc ends it. Either spelling of colour will do. Your files and clipboard history are searched from the launcher.
+
+A little arrow after a name shows that a setting is not as it came, and puts it back. The Reset page, at the end, lists all of those and can put back everything.
+
+- **First page.** What stands on it, on which side, how much of it, and which signs lead where.
+- **Shortcuts.** The key that opens Zeph; then one line for each feature with its key inside Zeph and its key from anywhere, which you change by clicking it; then the keys every feature shares. A feature's key is on its own page too, and a change in one place shows in the other.
+- **Appearance.** Style (Glass, Liquid glass, Bubble, Matt, Plasma, Flat), theme, colours and blur; where the window opens, its size, corners and buttons; font and text size.
+- **Features.** Each has a second tab, How it works, with a demo, a short explanation and examples.
+- **Resources.** The processor time and memory of Zeph, of each feature, and of other launchers.
+
+The page Zeph is about the program itself:
+
+- **Zeph Launcher.** Open or stop it. **Stay in the background** is on: it opens at once and keeps your clipboard history. Off, it starts when you open it and ends about two seconds after you close it, so it takes nothing in between. If you copied something from it, it waits until something else is copied.
+- **Keys.** Record a shortcut for Zeph, or for a single feature on that feature's page. If the key belongs to something else, it asks before taking it.
+- **Default launcher.** Takes Meta and the keys of KRunner, or the Windows key and the keys of Windows Search. Turned off, or when Zeph is removed, every key goes back to where it was.
+- **Other launchers.** Shows which ones have keys, run or start at login. Stop ends one and keeps it from starting at login, until you allow it again.
+
+Keys are set through Plasma or GNOME. Hyprland, niri and Sway keep theirs in a file of yours, so there Zeph shows the line to add. On Windows, Zeph itself listens for them, so they work while it stays in the background. No key is set until you choose one.
+
+An extension is a folder in `extensions`, beside the settings, with a program in any language that prints rows. The Extensions page makes a first one to start from. Extensions run as you, so add only ones you trust.
+
+## Desktops
+
+| Desktop | State |
+| --- | --- |
+| Plasma 6 | Tested, in a private KWin |
+| Hyprland, Noctalia and others with layer-shell | Written for, not tested. Window previews are KWin only |
+| GNOME | Uses an ordinary window; that path was tested in KWin, not in GNOME. No blur, so the glass is denser. No window list. Clipboard history sees only what is copied while Zeph has the focus |
+| Windows 11 | Tested in a virtual machine, without a real graphics card. Not tested: sleep, brightness, logging out, shutting down, switching user |
+| Windows 10 | Not tested |
+| macOS | Not started. A port fills the interfaces in `crates/host`, and has its own folder in `sys`, `engine` and `app`, as Linux and Windows do |
+
+Hyprland blurs by rule. The way to write rules changed between versions, so check yours:
+
+```
+layerrule = blur, zeph
+layerrule = ignorealpha 0.5, zeph
+
+# newer versions
+layerrule = blur on, match:namespace zeph
+layerrule = ignore_alpha 0.5, match:namespace zeph
+```
+
+## Lists that keep themselves up to date
+
+Zeph reads these from the computer when a feature needs them, so they grow with the system's updates:
+
+| What | From |
+| --- | --- |
+| Emoji and their words | Plasma's emoji list, or Unicode's, on top of a full list inside Zeph that is used alone if neither is there |
+| Kinds of files, and the endings offered as filters | The system's MIME database |
+| Folders to leave out of file search | The marker files that tools leave in them, besides a few well-known names |
+| Short names for web searches, such as `imdb:matrix` | Plasma's web shortcuts |
+| Places and countries for times | The time zone files |
+| Languages, and the endings of web addresses | `iso-codes` and the zone files' country table |
+| Currencies, and which one is yours | The European Central Bank's rates and your region |
+| Fonts for other scripts | The fonts installed |
+
+On Windows the same come from Windows: kinds of files from the registry, languages and time zones from its ICU, settings pages from the list its own search uses, tasks from the Control Panel.
+
+## What leaves the computer
+
+Nothing while you type. When you press Enter, a translation goes to MyMemory, which takes about 5,000 characters a day (short texts count twice), and a word to Wiktionary. Currency rates come from the European Central Bank, at most once a day. Tab in Web search asks the search service for results, and the page you rest on is read for its preview, without scripts or cookies. Covers of what is playing come from the address the player gives. Each of these can be switched off, and the services for translation, words and web results can be changed.
+
+Clipboard history and what it learns about your use stay in `~/.local/state/zeph`, or `%LOCALAPPDATA%\Zeph\State`, readable by you alone. Entries that a password manager marks as secret are not kept.
+
+## Limits
+
+- English only, and no input methods (for Chinese or Japanese, for example).
+- Translations, meanings, web results and covers need `curl`, which Windows has.
+- Sound from programs that are not media players, and its volume, need `pactl` on Linux.
+- On Windows, keys from anywhere don't reach Zeph while a program run as administrator is in front.
+- An installed copy does not fetch updates; you open the newer file.
+
+## Code
+
+| Crate | Holds |
+| --- | --- |
+| `sys` | The few calls into libc; for Windows, its COM and registry |
+| `paint` | Shapes, glass, fonts, text, SVG, PNG and JPEG. |
+| `engine` | Search, files, maths, conversion, colours, emoji, clipboard history: everything that needs no window |
+| `host` | What the app asks of a desktop (windows, input) and of a system (players, sound, power, keys) |
+| `windows` | The same as `linux`, for Windows, with `client/` and `services/` |
+| `linux` | Wayland and D-Bus. `client/` is the window and its input, `bus/` is D-Bus, `services/` is what Linux desktops share, `desktops/` what KDE, GNOME or Hyprland does its own way |
+| `app` | The features and how they look, in the folders below |
+
+| Folder of `app/src` | Holds |
+| --- | --- |
+| `launcher/` | The popup: its field, list, menus, first page and drawing |
+| `control/` | The app: its pages, search and changes to settings |
+| `features/` | A folder for each feature |
+| `ui/` | What both draw with: styles, icons, text fields, pictures, movement |
+| `help/` | The guides and their demos |
+| `run/` | The commands, and what the two processes tell each other |
+| `on_linux/`, `on_windows/` | Installing, reaching the other process, and the launchers found there |
+
+In `app/src/features/<name>/`, `mod.rs` says what the feature is and fills the `Feature` trait of `features/mod.rs`, which is how the shared code reaches it. Beside it are `list.rs` (its rows), `panel.rs` (what stands beside a row), `acts.rs` (what it does), `state.rs` (what it remembers) and `help.rs`, as far as it needs them. A new feature is a folder, a line in `features/mod.rs` and a `Mode` in `item.rs`; new kinds of rows and actions are also named in `item.rs`, and the first page (`launcher/home/`, `launcher/rows.rs`) names what it shows.
+
+```sh
+./dev cargo build --release        # target/release/zeph, for trying a change
+./dev cargo test --workspace
+target/release/zeph render out.png Ctrl+M '"sin(x), cos(x)'   # a picture, without a desktop
+ZEPH_TIMES=1 zeph daemon                                  # prints how long frames take
+ZEPH_NO_LAYER=1 zeph daemon                               # the window GNOME gets
+```
