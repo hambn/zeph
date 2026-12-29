@@ -36,15 +36,15 @@ pub const KEYS: &[(&str, &str, &str)] = &[
     ("Second action", "Ctrl+Enter", "Does the action below the blue button."),
     ("All actions", "Ctrl+K", "Every action for the selected thing, with a search of its own. The right mouse button opens the same menu."),
     ("Pick by number", "Alt+1", "Alt with 1 to 9 opens that row at once."),
-    ("Complete, or next tab", "Tab", "Takes the grey completion. Enters a feature when its name is typed, and a folder when one is selected. Otherwise moves to the next tab, with Shift to the one before."),
+    ("Complete, or next tab", "Tab", "Takes the grey completion. Enters a tool when its name is typed, and a folder when one is selected. Otherwise moves to the next tab, with Shift to the one before."),
     ("Look inside", "Right", "Moves into the folder shown at the right, or along the applications beside the selected file."),
     ("Select several files", "Space", "Inside a folder. Shift with the arrows selects a range, Ctrl+A everything."),
-    ("All features", "F10", "The same menu as the button at the left of the text."),
-    ("Settings", "Ctrl+,", "Inside a feature they open at its own page: turn it off, change its keywords, choose its sources. Also the last entry of the menu at the left of the text."),
+    ("All tools", "F10", "The same menu as the button at the left of the text."),
+    ("Settings", "Ctrl+,", "Inside a tool they open at its own page: turn it off, change its keywords, choose its sources. Also the last entry of the menu at the left of the text."),
     ("Read on", "PageDown", "Scrolls what is shown at the right when there is more to read. The mouse wheel does too."),
     ("Results from the web", "Tab", "On a web search, Tab lists what was found here instead of opening the browser."),
-    ("Back", "Esc", "One step at a time: menu, text, feature, window."),
-    ("This help", "F1", "Inside a feature it opens at the page of that feature. Ctrl+/ and typing ? open it too."),
+    ("Back", "Esc", "One step at a time: menu, text, tool, window."),
+    ("This help", "F1", "Inside a tool it opens at the page of that tool. Ctrl+/ and typing ? open it too."),
 ];
 #[rustfmt::skip]
 pub const FIRST: &[(&str, &str, &str)] = &[
@@ -81,7 +81,7 @@ pub fn list(q: &str) -> List {
             rows.extend(v);
         }
     };
-    part("Features", MODES.iter().map(|m| {
+    part("Tools", MODES.iter().map(|m| {
         let mut r = row(format!("mode:{}", m.name), Icon::Line(m.glyph, m.color), m.name, m.what, What::Mode(m.mode));
         r.side = format!("Ctrl+{}", m.key.to_ascii_uppercase());
         r
@@ -107,7 +107,7 @@ pub fn page(set: &Settings, on: bool, mode: Mode) -> Vec<Block> {
     }
     v.extend(p.what.iter().map(|t| Block::Text((*t).into())));
     if !on {
-        v.push(Block::Note("This feature is turned off in the settings.".into()));
+        v.push(Block::Note("This tool is turned off in the settings.".into()));
         return v;
     }
     v.push(Block::Head("Open it".into()));

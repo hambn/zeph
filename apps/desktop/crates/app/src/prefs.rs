@@ -100,7 +100,7 @@ static GENERAL: &[Pref] = prefs! {
     "home.power" "Buttons" "In the corner" Switch, "yes";
     "home.buttons" "Which buttons" "What cannot be undone asks first" Many(home::buttons), "Lock, Hibernate, Log out, Clipboard, Settings, Help";
 
-    "home.keywords" "Keywords" "“d monarch” or “dictionary monarch” goes straight to that feature" Switch, "yes";
+    "home.keywords" "Keywords" "“d monarch” or “dictionary monarch” goes straight to that tool" Switch, "yes";
     "home.commands" "Commands" "“$ htop” runs in your terminal" Switch, "yes";
 
     "look.style" "Style" "What the window is made of" Choice(skin::STYLES), "Glass";
@@ -123,7 +123,7 @@ static GENERAL: &[Pref] = prefs! {
     "text.font" "Font" "Any family installed on this computer" Found(families), "Automatic";
     "text.size" "Text size" "Of the letters alone; “Size” on the page before this one makes everything larger" Choice(&["Small", "Normal", "Large", "Largest"]), "Normal";
     "text.heavy" "Heavier letters" "Easier to read on a busy desktop" Switch, "no";
-    "text.signs" "Coloured signs" "The small signs of features and settings; turned off they are all in one grey" Switch, "yes";
+    "text.signs" "Coloured signs" "The small signs of tools and settings; turned off they are all in one grey" Switch, "yes";
 
     "update.channel" "Versions" "Nightly ones come much more often, with the newest changes. They are less tested and can have bugs" Choice(&["Stable", "Nightly"]), "Stable";
 };

@@ -182,7 +182,7 @@ impl ControlApp {
         let tools = pages.iter().position(|p| p.mode.is_some()).unwrap_or(pages.len());
         let mut nav = vec![Nav::Setup, Nav::Prefs(0), Nav::Shortcuts];
         nav.extend((1..pages.len()).map(Nav::Prefs));
-        let parts = vec![(3, "Appearance"), (tools + 2, "Features"), (nav.len(), "More")];
+        let parts = vec![(3, "Appearance"), (tools + 2, "Tools"), (nav.len(), "More")];
         nav.extend([Nav::Extensions, Nav::Load, Nav::Data, Nav::Update, Nav::Changed, Nav::About]);
         let _ = prefs::FAMILIES.set(fonts.families());
         let mut a = ControlApp {

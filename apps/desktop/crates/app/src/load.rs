@@ -14,10 +14,10 @@ static OPENED: [AtomicU32; SLOTS] = [const { AtomicU32::new(0) }; SLOTS];
 /// Whose work is being done.
 static NOW: AtomicUsize = AtomicUsize::new(WAITS);
 
-const FEATURES: usize = Mode::Help as usize + 1;
+const TOOLS: usize = Mode::Help as usize + 1;
 /// Starting, and waiting in the background.
-pub const WAITS: usize = FEATURES;
-pub const SLOTS: usize = FEATURES + 1;
+pub const WAITS: usize = TOOLS;
+pub const SLOTS: usize = TOOLS + 1;
 
 pub fn slot(m: Mode) -> usize {
     // Graphs are a side of maths.

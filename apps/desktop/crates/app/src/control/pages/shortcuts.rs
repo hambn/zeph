@@ -28,9 +28,9 @@ impl ControlApp {
         };
         let mut rows = vec![Row::new(hint, "", Control::Heads(far))];
         rows.extend(prefs::modes(&self.set).into_iter().map(|m| self.both_keys(m, far)));
-        v.push(Group { title: "Features".into(), rows });
+        v.push(Group { title: "Tools".into(), rows });
         let keys = help::KEYS.iter().map(|k| (k.0, k.1)).collect();
-        v.push(Group { title: "In every feature".into(), rows: vec![Row::new("", "", Control::None).below(Below::Grid(keys))] });
+        v.push(Group { title: "In every tool".into(), rows: vec![Row::new("", "", Control::None).below(Below::Grid(keys))] });
         let first = help::FIRST.iter().map(|k| (k.0, k.1)).collect();
         v.push(Group { title: "Typed first, in the empty field".into(), rows: vec![Row::new("", "", Control::None).below(Below::Grid(first))] });
         v

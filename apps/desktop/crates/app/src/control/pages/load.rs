@@ -76,10 +76,10 @@ impl ControlApp {
         let mut parts: Vec<_> = held.into_iter().filter(|h| h.1 > 0).take(5).collect();
         let named: u64 = parts.iter().map(|h| h.1).sum();
         if told > named {
-            parts.push(("Other features".into(), told - named, Color::rgb(0x64748b)));
+            parts.push(("Other tools".into(), told - named, Color::rgb(0x64748b)));
         }
         parts.push(("The program itself".into(), s.all.memory.saturating_sub(told), Color::rgb(0x3f4a5a)));
-        let holds = Row::line(Glyph::Grid, "What the memory holds", "Counted from what each feature keeps, so about").below(Below::Parts(parts));
+        let holds = Row::line(Glyph::Grid, "What the memory holds", "Counted from what each tool keeps, so about").below(Below::Parts(parts));
 
         let mut each: Vec<(Glyph, Color, &str, watch::Slot, Option<Do>)> = on.iter().map(|m| {
             let page = self.pages.iter().position(|p| p.mode == Some(m.mode)).map(|i| Do::Go(Nav::Prefs(i)));
@@ -126,7 +126,7 @@ impl ControlApp {
         vec![
             Group { title: String::new(), rows: vec![memory, cpu, disk, window] },
             Group { title: String::new(), rows: vec![holds] },
-            Group { title: "Work by feature, since it started".into(), rows },
+            Group { title: "Work by tool, since it started".into(), rows },
             Group { title: "Beside the other launchers".into(), rows: others },
         ]
     }

@@ -66,7 +66,7 @@ fn commands(a: &App, line: &str) -> Vec<Row> {
 /// Pages of the settings that go by this name.
 fn settings(a: &App, q: &str) -> Vec<(f32, Row)> {
     const PAGES: &[(&str, &str, &str, &str)] = &[
-        ("", "Zeph settings", "settings preferences options configure customize", "Features, shortcuts, sources and the look"),
+        ("", "Zeph settings", "settings preferences options configure customize", "Tools, shortcuts, sources and the look"),
         ("look", "Zeph theme", "theme look appearance accent dark glass transparency animations", "Glass, accent colour and movement"),
         ("extensions", "Zeph extensions", "extensions plugins addons", "Add, write and remove them"),
         ("update", "Update Zeph", "update upgrade version", "Newer versions, and how they come"),

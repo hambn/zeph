@@ -65,15 +65,15 @@ Keys, settings and history stay. What was fetched has to match the SHA-256 that 
 | Command | Does |
 | --- | --- |
 | `zeph` | Opens or closes the launcher, starting it if needed. From a file that is not installed: opens the app |
-| `zeph show clipboard` | Opens a feature; any name from the help works. `zeph show maths 2^10` types something as well |
+| `zeph show clipboard` | Opens a tool; any name from the help works. `zeph show maths 2^10` types something as well |
 | `zeph settings` | Opens the app; `settings translate` goes to a page |
 | `zeph hide`, `zeph quit` | Closes the launcher, or ends it |
 
 ## Use it
 
-Type to search apps, then places, then everything else. `?` in an empty field, or F1, explains every action. The button at the left holds every feature, and a feature's name or letter followed by a space goes straight into it: `d monarch`, `translate good morning`, `f report .pdf`.
+Type to search apps, then places, then everything else. `?` in an empty field, or F1, explains every action. The button at the left holds every tool, and a tool's name or letter followed by a space goes straight into it: `d monarch`, `translate good morning`, `f report .pdf`.
 
-| Feature | Key | Sign for it on the first page |
+| Tool | Key | Sign for it on the first page |
 | --- | --- | --- |
 | Apps | Ctrl+P | |
 | Files | Ctrl+F | |
@@ -112,15 +112,15 @@ The search box (Ctrl+F) finds anything in the app: pages, settings and their val
 A little arrow after a name shows that a setting is not as it came, and puts it back. The Reset page, at the end, lists all of those and can put back everything.
 
 - **First page.** What stands on it, on which side, how much of it, and which signs lead where.
-- **Shortcuts.** The key that opens Zeph; then one line for each feature with its key inside Zeph and its key from anywhere, which you change by clicking it; then the keys every feature shares. A feature's key is on its own page too, and a change in one place shows in the other.
+- **Shortcuts.** The key that opens Zeph; then one line for each tool with its key inside Zeph and its key from anywhere, which you change by clicking it; then the keys every tool shares. A tool's key is on its own page too, and a change in one place shows in the other.
 - **Appearance.** Style (Glass, Liquid glass, Bubble, Matt, Plasma, Flat), theme, colours and blur; where the window opens, its size, corners and buttons; font and text size.
-- **Features.** Each has a second tab, How it works, with a demo, a short explanation and examples.
-- **Resources.** The processor time and memory of Zeph, of each feature, and of other launchers.
+- **Tools.** Each has a second tab, How it works, with a demo, a short explanation and examples.
+- **Resources.** The processor time and memory of Zeph, of each tool, and of other launchers.
 
 The page Zeph is about the program itself:
 
 - **Zeph Launcher.** Open or stop it. **Stay in the background** is on: it opens at once and keeps your clipboard history. Off, it starts when you open it and ends about two seconds after you close it, so it takes nothing in between. If you copied something from it, it waits until something else is copied.
-- **Keys.** Record a shortcut for Zeph, or for a single feature on that feature's page. If the key belongs to something else, it asks before taking it.
+- **Keys.** Record a shortcut for Zeph, or for a single tool on that tool's page. If the key belongs to something else, it asks before taking it.
 - **Default launcher.** Takes Meta and the keys of KRunner, or the Windows key and the keys of Windows Search. Turned off, or when Zeph is removed, every key goes back to where it was.
 - **Other launchers.** Shows which ones have keys, run or start at login. Stop ends one and keeps it from starting at login, until you allow it again.
 
@@ -153,7 +153,7 @@ layerrule = ignore_alpha 0.5, match:namespace zeph
 
 ## Lists that keep themselves up to date
 
-Zeph reads these from the computer when a feature needs them, so they grow with the system's updates:
+Zeph reads these from the computer when a tool needs them, so they grow with the system's updates:
 
 | What | From |
 | --- | --- |
@@ -196,7 +196,7 @@ Clipboard history and what it learns about your use stay in `~/.local/state/zeph
 | --- | --- |
 | `launcher/` | The popup: its field, list, menus, first page and drawing |
 | `control/` | The app: its pages, search and changes to settings |
-| `tools/` | A folder for each tool: Clipboard, Maths, Translate and the other features |
+| `tools/` | A folder for each tool: Clipboard, Maths, Translate and the others |
 | `extensions/` | Running what the user adds, which is no tool of Zeph's own |
 | `ui/` | What both draw with: styles, icons, text fields, pictures, movement |
 | `help/` | The guides and their demos |

@@ -113,7 +113,7 @@ impl ControlApp {
             Nav::Extensions => "Keywords of your own, answered by small programs",
             Nav::Setup => "Install it, open it with any key, make it your launcher",
             Nav::Shortcuts => "Every key in one place; they can be changed here and on their own pages",
-            Nav::Load => "What Zeph, its features and the other launchers take",
+            Nav::Load => "What Zeph, its tools and the other launchers take",
             Nav::Changed => "What is not as it came, and the way back",
             Nav::Data => "What it keeps on this computer, and what it can forget",
             Nav::Update => "Newer versions, and how they come",

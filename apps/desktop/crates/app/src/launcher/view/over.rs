@@ -15,14 +15,14 @@ use paint::text::Weight;
 /// How far the menu of tools is from the panel's edges, above as at the
 /// side; and its rows from its own. Together they put the first of the
 /// tools exactly where the button was.
-const GAP: f32 = BAR / 2.0 - FEATURE / 2.0 - EDGE;
+const GAP: f32 = BAR / 2.0 - TOOL / 2.0 - EDGE;
 const EDGE: f32 = 5.0;
-const FEATURE: f32 = 42.0;
+const TOOL: f32 = 42.0;
 
 const ASK: f32 = 390.0;
 
 fn tools_rect(a: &App) -> Rect {
-    let h = (a.world.modes.len() + 2).div_ceil(2) as f32 * FEATURE + 2.0 * EDGE;
+    let h = (a.world.modes.len() + 2).div_ceil(2) as f32 * TOOL + 2.0 * EDGE;
     rect(SIDE + GAP, TOP + GAP, 478.0, h)
 }
 
@@ -78,7 +78,7 @@ pub(super) fn menu(a: &mut App, c: &mut Canvas, s: usize) {
         let w = (r.w - 2.0 * EDGE) / 2.0;
         let icon = pill(a).x + 11.0 - r.x - EDGE;
         for i in 0..n {
-            let b = rect(r.x + EDGE + (i / rows) as f32 * w, r.y + EDGE + (i % rows) as f32 * FEATURE, w, FEATURE);
+            let b = rect(r.x + EDGE + (i / rows) as f32 * w, r.y + EDGE + (i % rows) as f32 * TOOL, w, TOOL);
             let (name, glyph, color, key, here) = match i.checked_sub(1).map(|i| a.world.modes.get(i)) {
                 Some(None) => ("Settings", Glyph::Gear, Color::rgb(0x9aa4b2), "Ctrl ,".to_string(), false),
                 Some(Some(m)) => (m.name, m.glyph, m.color, format!("Ctrl {}", m.key.to_ascii_uppercase()), a.mode == m.mode),
