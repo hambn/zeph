@@ -2,14 +2,14 @@
 //! the keys, what the guides say and things to type.
 
 use super::{Anywhere, Below, Control, ControlApp, Do, FIND, Group, Nav, Row};
-use crate::{features, help};
+use crate::{tools, help};
 use crate::control::view::{self, nav_face};
 use crate::item::{Act, MODES, Mode};
 use crate::prefs::{self, Kind};
 use crate::ui::doc::Block;
 use host::keys as shortcuts;
 
-/// What the guide of a feature says, line by line.
+/// What the guide of a tool says, line by line.
 pub struct Guide {
     mode: Mode,
     lines: Vec<String>,
@@ -26,7 +26,7 @@ pub enum Found {
     Row(Nav, String),
     /// One of a table of keys: what it does, and the key.
     Key(Nav, String, String),
-    /// How the feature of that page works.
+    /// How the tool of that page works.
     Guide(Nav, Mode),
     /// Something to type in the launcher.
     Try(&'static str),
@@ -116,7 +116,7 @@ impl ControlApp {
             let about = mode.and_then(|m| m.about());
             let mut under = Vec::new();
             for (more, r) in self.rows_of(n) {
-                // The row that switches a feature is the top of its page.
+                // The row that switches a tool is the top of its page.
                 if matches!(r.control, Control::Heads(_)) || r.title == name {
                     continue;
                 }
@@ -230,7 +230,7 @@ impl ControlApp {
                 let page = &self.pages[i];
                 let mut v = Vec::new();
                 if let Some(m) = page.mode.and_then(|m| m.about()) {
-                    v.push((m.words.to_string(), self.feature_row(m)));
+                    v.push((m.words.to_string(), self.tool_row(m)));
                 }
                 v.extend(page.prefs.iter().map(|p| {
                     let more = match p.kind {
@@ -239,7 +239,7 @@ impl ControlApp {
                     };
                     (format!("{more} {}", setting_words(p.key)), self.row_of(p))
                 }));
-                if let Some(f) = page.mode.and_then(features::of) {
+                if let Some(f) = page.mode.and_then(tools::of) {
                     v.extend(all(f.settings(self)));
                 }
                 v

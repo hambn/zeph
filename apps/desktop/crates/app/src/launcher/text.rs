@@ -1,9 +1,9 @@
-//! What is typed, and what it turns into: a feature, a filter, a word to
+//! What is typed, and what it turns into: a tool, a filter, a word to
 //! complete.
 
 use super::{App, filters};
 use super::menus::Over;
-use crate::{features, prefs};
+use crate::{tools, prefs};
 use crate::item::{About, Mode, What};
 use engine::search;
 use filters::Filter;
@@ -32,7 +32,7 @@ impl App {
         }
     }
 
-    /// "d monarch" and "dictionary monarch" ask that feature directly.
+    /// "d monarch" and "dictionary monarch" ask that tool directly.
     fn keyword(&self) -> Option<(Mode, String, String)> {
         let (word, rest) = self.field.text.split_once(' ')?;
         if word == self.literal || !prefs::on(&self.set, "home.keywords") {
@@ -50,7 +50,7 @@ impl App {
         self.word_for(word).map(|m| (m, word.to_string(), rest.trim_start().to_string()))
     }
 
-    /// The feature a keyword stands for.
+    /// The tool a keyword stands for.
     pub fn word_for(&self, word: &str) -> Option<Mode> {
         let w = word.to_lowercase();
         self.modes.iter().find(|m| prefs::list(&self.set, &format!("{}.words", m.id())).iter().any(|k| *k == w)).map(|m| m.mode).map(|m| if m == Mode::Maths && matches!(w.as_str(), "g" | "graph" | "plot") { Mode::Graph } else { m })
@@ -72,7 +72,7 @@ impl App {
     }
 
     pub fn changed(&mut self) {
-        features::ALL.iter().for_each(|f| f.changed(self));
+        tools::ALL.iter().for_each(|f| f.changed(self));
         self.take_filters();
         // One character opens these directly.
         if self.mode == Mode::Home {
@@ -94,7 +94,7 @@ impl App {
             if first == Some('?') {
                 return self.enter(Mode::Help);
             }
-            if let Some(m) = first.and_then(|c| features::ALL.iter().find(|f| f.opens() == Some(c))).map(|f| f.about().mode).filter(|m| self.has(*m)) {
+            if let Some(m) = first.and_then(|c| tools::ALL.iter().find(|f| f.opens() == Some(c))).map(|f| f.about().mode).filter(|m| self.has(*m)) {
                 return self.enter(m);
             }
         }
@@ -148,7 +148,7 @@ impl App {
         self.changed();
     }
 
-    /// The feature whose name is being typed.
+    /// The tool whose name is being typed.
     pub fn named_mode(&self) -> Option<Mode> {
         if self.mode != Mode::Home {
             return None;

@@ -2,9 +2,9 @@
 
 use super::{BAR, HEAD, LIST, PAD, ROW, SIDE, TABS, TALL, TOP, WIDE, grid};
 use super::details::{INSIDE_CELL, INSIDE_COLUMNS, INSIDE_VIEW};
-use crate::features;
 use crate::item::{Icon, Mode, What};
 use crate::launcher::{App, Hit, hero, home};
+use crate::tools;
 use crate::ui::doc;
 use crate::ui::glyphs::Glyph;
 use crate::ui::kit::{CHOSEN, FAINT, HOVER, MUTED, TEXT, scroll_bar};
@@ -33,7 +33,7 @@ pub fn arrange(a: &mut App) {
     if a.is_home() {
         return home::arrange(a);
     }
-    let (n, h, kind) = features::of(a.mode).and_then(|f| f.grid()).unwrap_or((1, ROW, Cell::Line));
+    let (n, h, kind) = tools::of(a.mode).and_then(|f| f.grid()).unwrap_or((1, ROW, Cell::Line));
     let w = LIST / n as f32;
     a.spots.clear();
     let (mut y, mut col) = (4.0, 0);
@@ -96,7 +96,7 @@ fn show_bar(a: &mut App) {
 
 pub fn wheel(a: &mut App, dy: f32, smooth: bool) {
     let (x, y) = a.mouse.unwrap_or((0.0, 0.0));
-    if features::ALL.iter().any(|f| f.wheel(a, (x, y), dy, smooth)) {
+    if tools::ALL.iter().any(|f| f.wheel(a, (x, y), dy, smooth)) {
         return;
     }
     if doc::wheel(a, x, y, dy, smooth) {
@@ -124,7 +124,7 @@ pub(super) fn empty(a: &mut App, c: &mut Canvas) {
     let r = rect(SIDE, TOP + BAR, WIDE, TALL - BAR);
     let typed = !a.field.text.trim().is_empty();
     let (g, what) = a.mode.about().map_or((Glyph::Search, ""), |m| (m.glyph, m.what));
-    let own = features::of(a.mode).and_then(|f| f.empty(a, typed));
+    let own = tools::of(a.mode).and_then(|f| f.empty(a, typed));
     let t = own.unwrap_or(if typed || a.tab > 0 || !a.filters.is_empty() { "Nothing found" } else { what });
     a.kit.glyphs.draw(c, g, r.x + r.w / 2.0 - 26.0, r.y + r.h / 2.0 - 66.0, 52.0, FAINT);
     a.kit.middle(c, rect(r.x, r.y + r.h / 2.0, r.w, 24.0), t, 15.0, Weight::Regular, MUTED);
@@ -134,8 +134,8 @@ pub(super) fn tabs(a: &mut App, c: &mut Canvas) {
     let names = a.tabs.clone();
     let view = rect(SIDE + PAD, TOP + BAR, LIST, TABS);
     // Slide so that the chosen one shows.
-    let feature = features::of(a.mode);
-    let drawn = |i: usize| feature.and_then(|f| f.tab_sign(i));
+    let tool = tools::of(a.mode);
+    let drawn = |i: usize| tool.and_then(|f| f.tab_sign(i));
     let widths: Vec<f32> = names.iter().enumerate().map(|(i, n)| if drawn(i).is_some() { 34.5 } else { a.kit.fonts.width(n, 12.5, Weight::Medium) + 22.0 }).collect();
     let marks: Vec<Option<Glyph>> = (0..names.len()).map(drawn).collect();
     let before: f32 = widths[..a.tab].iter().map(|w| w + 4.0).sum();

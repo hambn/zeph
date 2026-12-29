@@ -1,7 +1,7 @@
 //! The panel beside the list: what the selected thing is, and what it can do.
 
+use crate::tools::{self, apps, clipboard, colours, convert, dictionary, emoji, files, library, maths, playing, session, system, translate, web, windows};
 use crate::{help, prefs};
-use crate::features::{self, apps, clipboard, colours, convert, dictionary, emoji, files, library, maths, playing, session, system, translate, web, windows};
 use crate::item::*;
 use crate::launcher::{App, home};
 use crate::ui::glyphs::Glyph;
@@ -19,7 +19,7 @@ pub fn of(a: &mut App, r: &Row) -> Details {
     d
 }
 
-/// What the features say about it.
+/// What the tools say about it.
 fn about(a: &mut App, r: &Row) -> Details {
     let mut d = Details { art: Art::Icon(r.icon.clone()), title: r.title.clone(), about: String::new(), facts: Vec::new(), tags: Vec::new(), acts: Vec::new() };
     match &r.what {
@@ -62,14 +62,14 @@ fn about(a: &mut App, r: &Row) -> Details {
         What::Found(f) => web::panel::page(a, f, &mut d),
         What::Ask(m, text) => {
             d.about = r.note.clone();
-            if let Some(f) = features::of(*m) {
+            if let Some(f) = tools::of(*m) {
                 f.ask(*m, text, &mut d);
             }
         }
         What::Try(m, text) => {
             d.about = r.note.clone();
             // Show at once what it leads to.
-            let shown = features::of(*m).and_then(|f| f.preview(a, *m, text, &mut d));
+            let shown = tools::of(*m).and_then(|f| f.preview(a, *m, text, &mut d));
             if let Some(x) = shown {
                 d.art = Art::Big(x.result);
                 d.facts = x.forms.into_iter().take(5).collect();

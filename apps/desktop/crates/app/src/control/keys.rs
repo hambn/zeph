@@ -58,7 +58,7 @@ impl ControlApp {
             self.travel(key == Key::Right);
             return;
         }
-        if key == Key::F(1) && self.feature().is_some() {
+        if key == Key::F(1) && self.tool().is_some() {
             self.settle();
             self.show_guide(true);
             return;
@@ -151,8 +151,8 @@ impl ControlApp {
                 self.go(self.nav[(i + if key == Key::Down { 1 } else { n - 1 }) % n]);
                 view::show_nav(self);
             }
-            Key::Left | Key::Right if self.feature().is_some() => self.show_guide(key == Key::Right),
-            Key::PageDown | Key::PageUp if self.guide && self.feature().is_some() => {
+            Key::Left | Key::Right if self.tool().is_some() => self.show_guide(key == Key::Right),
+            Key::PageDown | Key::PageUp if self.guide && self.tool().is_some() => {
                 let d = self.reader.page();
                 self.reader.by(if key == Key::PageDown { d } else { -d }, false);
             }
@@ -162,7 +162,7 @@ impl ControlApp {
                 self.scroll.to = (self.scroll.to + d).clamp(0.0, (self.total - view).max(0.0));
             }
             Key::Home | Key::End => {
-                let w = if self.guide && self.feature().is_some() { Scrolls::Read } else { Scrolls::Page };
+                let w = if self.guide && self.tool().is_some() { Scrolls::Read } else { Scrolls::Page };
                 self.scroll_to(w, if key == Key::End { f32::MAX } else { 0.0 }, true);
             }
             Key::Char(c) if !mods.ctrl && !mods.alt && !mods.logo && !c.is_whitespace() => {

@@ -1,14 +1,14 @@
-//! What Zeph takes of the computer, and which feature takes it: measured
+//! What Zeph takes of the computer, and which tool takes it: measured
 //! while it works, told to the settings window when that asks.
 
-use crate::features;
 use crate::item::Mode;
 use crate::launcher::App;
+use crate::tools;
 use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize};
 use std::sync::atomic::Ordering::Relaxed;
 use std::time::Duration;
 
-/// Processor time by feature, in microseconds, and how often each was opened.
+/// Processor time by tool, in microseconds, and how often each was opened.
 static TOOK: [AtomicU64; SLOTS] = [const { AtomicU64::new(0) }; SLOTS];
 static OPENED: [AtomicU32; SLOTS] = [const { AtomicU32::new(0) }; SLOTS];
 /// Whose work is being done.
@@ -49,7 +49,7 @@ pub fn billed<R>(job: impl FnOnce() -> R + Send) -> impl FnOnce() -> R + Send {
     to(NOW.load(Relaxed), job)
 }
 
-/// The same, for a feature that works also when another is open.
+/// The same, for a tool that works also when another is open.
 pub fn billed_to<R>(m: Mode, job: impl FnOnce() -> R + Send) -> impl FnOnce() -> R + Send {
     to(slot(m), job)
 }
@@ -112,7 +112,7 @@ heap! {
 
 fn bytes(a: &App) -> [usize; SLOTS] {
     let mut v = [0; SLOTS];
-    for f in features::ALL {
+    for f in tools::ALL {
         v[slot(f.about().mode)] += f.bytes(a);
     }
     v

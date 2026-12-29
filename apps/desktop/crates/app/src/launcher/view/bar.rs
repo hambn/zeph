@@ -1,7 +1,7 @@
-//! The bar at the top: the feature, the filters and the text.
+//! The bar at the top: the tool, the filters and the text.
 
 use super::{BAR, SIDE, TOP, WIDE};
-use crate::{features, prefs};
+use crate::{tools, prefs};
 use crate::item::{Mode, What};
 use crate::launcher::{App, Hit, Over, filters};
 use crate::ui::glyphs::Glyph;
@@ -12,7 +12,7 @@ use paint::text::{Weight, style};
 
 const FIELD: f32 = 21.0;
 
-/// The button in the field that opens the menu of features.
+/// The button in the field that opens the menu of tools.
 pub(super) fn pill(a: &App) -> Rect {
     rect(SIDE + 14.0, TOP + BAR / 2.0 - 17.0, a.pill, 34.0)
 }
@@ -52,9 +52,9 @@ fn field_x(a: &mut App) -> f32 {
     chips(a).last().map_or(pill(a).right() + 14.0, |r| r.right() + 10.0)
 }
 
-/// Whether the feature has filters to offer.
+/// Whether the tool has filters to offer.
 fn filters_here(a: &App) -> bool {
-    features::of(a.mode).is_some_and(|f| f.filtered())
+    tools::of(a.mode).is_some_and(|f| f.filtered())
 }
 
 /// How far the text has slid to keep the caret in view.
@@ -84,7 +84,7 @@ pub fn caret_at(a: &mut App, x: f32) -> usize {
 fn said(a: &App) -> Option<String> {
     let t = match &a.rows.first()?.what {
         What::Answer(x) if !x.result.contains('\n') => x.result.clone(),
-        What::Clock(k) => k.result(a.features.convert.shift),
+        What::Clock(k) => k.result(a.tools.convert.shift),
         _ => return None,
     };
     (!a.is_home() && a.field.at_end() && !a.field.text.trim().is_empty() && a.rows[0].id.strip_prefix("sum:").is_none() && t.chars().count() < 34).then_some(t)
@@ -99,7 +99,7 @@ pub(super) fn bar(a: &mut App, c: &mut Canvas, p: Rect) {
     c.fill_round(r, 17.0, Color(if hover { 0x28ffffff } else { 0x17ffffff }));
     c.stroke_round(r, 17.0, 1.0, Fill::Down(Color(0x2affffff), Color(0x0cffffff)));
     pill_face(a, c, r, name, glyph, color);
-    a.hits.push((r, Hit::Features));
+    a.hits.push((r, Hit::Tools));
     for (i, r) in chips(a).into_iter().enumerate() {
         let hover = a.mouse.is_some_and(|m| r.contains(m.0, m.1)) && matches!(a.over, Over::None);
         let f = a.filters[i].clone();

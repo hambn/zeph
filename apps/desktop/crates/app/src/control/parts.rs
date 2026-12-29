@@ -100,7 +100,7 @@ pub enum Control {
     Key(String, Option<Code>),
     /// What the two columns of keys are, and whether the second one is there.
     Heads(bool),
-    /// The key of a feature while Zeph is open, and the one from anywhere.
+    /// The key of a tool while Zeph is open, and the one from anywhere.
     Both(String, Anywhere),
 }
 
@@ -230,7 +230,7 @@ pub enum Hit {
     Text(String),
     Option(usize),
     Do(Do),
-    /// How the feature works, or its settings.
+    /// How the tool works, or its settings.
     Guide(bool),
     /// One of what can be pressed in what is read.
     Read(usize),

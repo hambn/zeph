@@ -162,19 +162,20 @@ Clipboard history and what it learns about your use stay in `~/.local/state/zeph
 | `engine` | Search, files, maths, conversion, colours, emoji, clipboard history: everything that needs no window |
 | `host` | What the app asks of a desktop (windows, input) and of a system (players, sound, power, keys) |
 | `platform` | Those answers, a folder for each system. `linux/` is Wayland and D-Bus: `client/` is the window and its input, `bus/` is D-Bus, `services/` is what Linux desktops share, `desktops/` what KDE, GNOME or Hyprland does its own way. `windows/` has `client/` and `services/` too |
-| `app` | The features and how they look, in the folders below |
+| `app` | The tools and how they look, in the folders below |
 
 | Folder of `app/src` | Holds |
 | --- | --- |
 | `launcher/` | The popup: its field, list, menus, first page and drawing |
 | `control/` | The app: its pages, search and changes to settings |
-| `features/` | A folder for each feature |
+| `tools/` | A folder for each tool: Clipboard, Maths, Translate and the other features |
+| `extensions/` | Running what the user adds, which is no tool of Zeph's own |
 | `ui/` | What both draw with: styles, icons, text fields, pictures, movement |
 | `help/` | The guides and their demos |
 | `run/` | The commands, and what the two processes tell each other |
 | `on_linux/`, `on_windows/` | Installing, reaching the other process, and the launchers found there |
 
-In `app/src/features/<name>/`, `mod.rs` says what the feature is and fills the `Feature` trait of `features/mod.rs`, which is how the shared code reaches it. Beside it are `list.rs` (its rows), `panel.rs` (what stands beside a row), `acts.rs` (what it does), `state.rs` (what it remembers) and `help.rs`, as far as it needs them. A new feature is a folder, a line in `features/mod.rs` and a `Mode` in `item.rs`; new kinds of rows and actions are also named in `item.rs`, and the first page (`launcher/home/`, `launcher/rows.rs`) names what it shows.
+In `app/src/tools/<name>/`, `mod.rs` says what the tool is and fills the `Tool` trait of `tools/mod.rs`, which is how the shared code reaches it. Beside it are `list.rs` (its rows), `panel.rs` (what stands beside a row), `acts.rs` (what it does), `state.rs` (what it remembers) and `help.rs`, as far as it needs them. A new tool is a folder, a line in `tools/mod.rs` and a `Mode` in `item.rs`. New kinds of rows are also named in `item.rs`, and so are actions that several tools use; those of one tool alone are in its `acts.rs`, which `item.rs` has under one name. The first page (`launcher/home/`, `launcher/rows.rs`) names what it shows.
 
 ```sh
 ./dev cargo build --release        # target/release/zeph, for trying a change

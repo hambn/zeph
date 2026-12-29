@@ -12,16 +12,16 @@ use paint::canvas::{Canvas, Color, Rect, rect};
 use paint::glass::Glass;
 use paint::text::Weight;
 
-/// How far the menu of features is from the panel's edges, above as at the
+/// How far the menu of tools is from the panel's edges, above as at the
 /// side; and its rows from its own. Together they put the first of the
-/// features exactly where the button was.
+/// tools exactly where the button was.
 const GAP: f32 = BAR / 2.0 - FEATURE / 2.0 - EDGE;
 const EDGE: f32 = 5.0;
 const FEATURE: f32 = 42.0;
 
 const ASK: f32 = 390.0;
 
-fn features_rect(a: &App) -> Rect {
+fn tools_rect(a: &App) -> Rect {
     let h = (a.modes.len() + 2).div_ceil(2) as f32 * FEATURE + 2.0 * EDGE;
     rect(SIDE + GAP, TOP + GAP, 478.0, h)
 }
@@ -38,7 +38,7 @@ pub fn over_rect(a: &App, o: &Over) -> Rect {
     let p = panel(a);
     match o {
         Over::None => rect(0.0, 0.0, 0.0, 0.0),
-        Over::Features(_) => features_rect(a),
+        Over::Tools(_) => tools_rect(a),
         Over::Actions(..) => {
             let (w, h, _) = choices_size(a);
             morph::place(a.over_from, w, h, p.inset(8.0))
@@ -50,10 +50,10 @@ pub fn over_rect(a: &App, o: &Over) -> Rect {
     }
 }
 
-/// Where the open menu came from. The features' button may have changed its
+/// Where the open menu came from. The tools' button may have changed its
 /// width since, for another name.
 pub(super) fn from(a: &App) -> Rect {
-    if matches!(a.shade, Over::Features(_)) { pill(a) } else { a.over_from }
+    if matches!(a.shade, Over::Tools(_)) { pill(a) } else { a.over_from }
 }
 
 /// A menu on its way out of what was pressed, or back into it.
@@ -71,7 +71,7 @@ fn grow(a: &mut App, c: &mut Canvas, to: Rect, inside: impl FnOnce(&mut App, &mu
 }
 
 pub(super) fn menu(a: &mut App, c: &mut Canvas, s: usize) {
-    let r = features_rect(a);
+    let r = tools_rect(a);
     let m = grow(a, c, r, |a, c| {
         let n = a.modes.len() + 2;
         let rows = n.div_ceil(2);
@@ -91,7 +91,7 @@ pub(super) fn menu(a: &mut App, c: &mut Canvas, s: usize) {
             a.kit.glyphs.draw(c, glyph, b.x + icon, y - 9.0, 18.0, color);
             a.kit.line(c, b.x + icon + 27.0, y, 130.0, name, 14.0, Weight::Medium, TEXT);
             a.kit.right(c, b.right() - 14.0, y, 80.0, &key, 12.0, Weight::Regular, FAINT);
-            a.hits.push((b, Hit::Feature(i)));
+            a.hits.push((b, Hit::Tool(i)));
         }
     });
     if m.inside < 1.0 && a.menu.at > 0.0 {

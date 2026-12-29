@@ -20,7 +20,7 @@ pub use browser::Browser;
 pub use menus::Over;
 
 use crate::{desk, prefs};
-use crate::features::{self, extensions};
+use crate::{extensions, tools};
 use crate::item::*;
 use crate::launcher::hero::Hero;
 use crate::ui::doc::Reader;
@@ -48,16 +48,16 @@ use std::time::{Instant, SystemTime};
 pub enum Hit {
     Field,
     Help,
-    Features,
+    Tools,
     Row(usize),
     Opener(usize),
     Tab(usize),
     /// A chip in the field, which goes when clicked.
     Chip(usize),
-    /// The button that lists what a feature can filter by.
+    /// The button that lists what a tool can filter by.
     Filters,
     Act(usize),
-    Feature(usize),
+    Tool(usize),
     Option(usize),
     Yes,
     No,
@@ -89,7 +89,7 @@ pub struct App {
     pub opened: usize,
     pub set: Settings,
     set_stamp: Option<SystemTime>,
-    /// The features that are turned on.
+    /// The tools that are turned on.
     pub modes: Vec<&'static About>,
     pub skin: Skin,
     pub zone: time::Zone,
@@ -127,7 +127,8 @@ pub struct App {
     /// Tab was pressed on a folder that is still being read.
     go_in: bool,
 
-    pub features: features::State,
+    pub tools: tools::State,
+    pub extensions: extensions::State,
     /// What is being fetched, to say so.
     pub waits: Option<String>,
     /// Something on this machine can read aloud.
@@ -141,7 +142,7 @@ pub struct App {
 
     /// The word that led into this mode, to go back to.
     came: Option<String>,
-    /// A word to be taken as it stands and not as the name of a feature.
+    /// A word to be taken as it stands and not as the name of a tool.
     literal: String,
 
     pub over: Over,
@@ -185,7 +186,7 @@ pub struct App {
     pub first: bool,
     /// Pixels for each logical one, when last drawn.
     pub scale: f32,
-    /// How wide the button of the features is.
+    /// How wide the button of the tools is.
     pub pill: f32,
 }
 
@@ -229,7 +230,8 @@ impl App {
             openers: Vec::new(),
             browser: None,
             go_in: false,
-            features: features::State::load(),
+            tools: tools::State::load(),
+            extensions: extensions::State::default(),
             waits: None,
             speaks: false,
             reader: Default::default(),
@@ -293,7 +295,7 @@ impl App {
         self.skin = Skin::new(s, self.blurs);
         self.skin.wear(&mut self.kit, s);
         self.animate = skin::moves(s);
-        features::ALL.iter().for_each(|f| f.settle(self));
+        tools::ALL.iter().for_each(|f| f.settle(self));
         extensions::settle(self);
         self.dirty = true;
     }
@@ -301,7 +303,7 @@ impl App {
     /// What the settings window asks to forget.
     pub fn forget(&mut self, what: &str) {
         match what {
-            "copies" => self.features.clipboard.clips.clear(),
+            "copies" => self.tools.clipboard.clips.clear(),
             "habits" => {
                 self.usage.clear();
                 self.last_used = None;
@@ -314,7 +316,7 @@ impl App {
     /// Keep what was copied, if copies are to be kept.
     pub fn copied(&mut self, c: &Clip) {
         if self.has(Mode::Clipboard) {
-            self.features.clipboard.copied(c);
+            self.tools.clipboard.copied(c);
         }
     }
 

@@ -13,7 +13,7 @@ use crate::here::rivals::{PROGRAMS, Starts, built_in, sample};
 use host::keys::{Action, Code, META, META_ALONE};
 use keys::{back, ids, taken};
 
-/// The name of the key that opens Zeph itself, beside those of features.
+/// The name of the key that opens Zeph itself, beside those of tools.
 pub const OPEN: &str = "_launch";
 
 #[derive(Clone, Copy, PartialEq, Debug, Default)]
@@ -54,7 +54,7 @@ pub struct Rival {
 #[derive(Clone, Debug, Default)]
 pub struct Keys {
     pub desk: Desk,
-    /// The keys of each feature, and those that open Zeph.
+    /// The keys of each tool, and those that open Zeph.
     pub ours: Vec<(String, Vec<Code>)>,
     pub taken: Vec<Code>,
     pub rivals: Vec<Rival>,

@@ -1,4 +1,4 @@
-//! The top of a page, and the guide of a feature.
+//! The top of a page, and the guide of a tool.
 
 use super::{WIDEST, bar, column, over, page_view, turn};
 use super::controls::{switch, undo};
@@ -35,13 +35,13 @@ pub(super) fn head(a: &mut ControlApp, c: &mut Canvas) {
         undo(a, c, x + 44.0 + w, y - 10.0, Do::Reset(vec![k]), panel);
     }
     // As far as what stands at the right of it.
-    let taken = if a.feature().is_some() { 266.0 } else if key.is_some() { 60.0 } else { 0.0 };
-    let room = (right - taken - x - 56.0).min(if a.feature().is_some() { 300.0 } else { 460.0 });
+    let taken = if a.tool().is_some() { 266.0 } else if key.is_some() { 60.0 } else { 0.0 };
+    let room = (right - taken - x - 56.0).min(if a.tool().is_some() { 300.0 } else { 460.0 });
     a.kit.line(c, x + 44.0, y + 12.0, room, if on { about } else { "Turned off: not listed, not loaded, and it costs nothing" }, 13.0, Weight::Regular, MUTED);
     if let Some(k) = key {
         switch(a, c, right - 42.0 - 36.0, y, on, Hit::Switch(k), panel);
     }
-    if a.feature().is_some() {
+    if a.tool().is_some() {
         let names = ["Settings", "How it works"];
         let w = names.map(|t| a.kit.fonts.width(t, 13.0, Weight::Medium) + 24.0);
         let plate = rect(right - 42.0 - 36.0 - 18.0 - w[0] - w[1] - 4.0, y - 15.0, w[0] + w[1] + 4.0, 30.0);
@@ -57,7 +57,7 @@ pub(super) fn head(a: &mut ControlApp, c: &mut Canvas) {
     }
 }
 
-/// How a feature works: what is in the launcher's help, to read here.
+/// How a tool works: what is in the launcher's help, to read here.
 pub(super) fn guide(a: &mut ControlApp, c: &mut Canvas, m: Mode, doc: &Rc<Vec<Block>>) {
     let view = page_view(a);
     let w = (view.w - 72.0).min(WIDEST - 40.0);

@@ -24,8 +24,8 @@ pub use find::Found;
 pub use newer::News;
 pub use parts::{Anywhere, Below, Button, CMDS, Control, Do, Drag, Facts, Group, Hit, Menu, Nav, Record, Row, Scrolls, Wish};
 
+use crate::tools::session;
 use crate::{desk, help};
-use crate::features::session;
 use crate::item::{Act, Mode};
 use crate::rivals::Keys;
 use crate::here::{FRAMED, setup};
@@ -73,7 +73,7 @@ pub struct ControlApp {
     pub focus: Option<Hit>,
     pub scroll: Spring,
     pub total: f32,
-    /// How the feature works is read in place of its settings.
+    /// How the tool works is read in place of its settings.
     pub guide: bool,
     pub reader: Reader,
     pub doc: Option<(Mode, Rc<Vec<Block>>)>,
@@ -172,11 +172,11 @@ pub const INSET: (f32, f32) = (32.0, 10.0);
 impl ControlApp {
     pub fn new(fonts: Fonts, wake: Wake) -> ControlApp {
         let pages = prefs::pages();
-        // The first page, then how it looks, then the features.
-        let features = pages.iter().position(|p| p.mode.is_some()).unwrap_or(pages.len());
+        // The first page, then how it looks, then the tools.
+        let tools = pages.iter().position(|p| p.mode.is_some()).unwrap_or(pages.len());
         let mut nav = vec![Nav::Setup, Nav::Prefs(0), Nav::Shortcuts];
         nav.extend((1..pages.len()).map(Nav::Prefs));
-        let parts = vec![(3, "Appearance"), (features + 2, "Features"), (nav.len(), "More")];
+        let parts = vec![(3, "Appearance"), (tools + 2, "Features"), (nav.len(), "More")];
         nav.extend([Nav::Extensions, Nav::Load, Nav::Data, Nav::Update, Nav::Changed]);
         let _ = prefs::FAMILIES.set(fonts.families());
         let mut a = ControlApp {
@@ -279,8 +279,8 @@ impl ControlApp {
         self.dirty = true;
     }
 
-    /// The feature this page is about.
-    pub fn feature(&self) -> Option<Mode> {
+    /// The tool this page is about.
+    pub fn tool(&self) -> Option<Mode> {
         match self.at {
             Nav::Prefs(i) => self.pages[i].mode,
             _ => None,
@@ -289,7 +289,7 @@ impl ControlApp {
 
     /// What is read about it, if that is what is open.
     pub fn read(&mut self) -> Option<(Mode, Rc<Vec<Block>>)> {
-        let m = self.feature().filter(|_| self.guide)?;
+        let m = self.tool().filter(|_| self.guide)?;
         if self.doc.as_ref().is_none_or(|d| d.0 != m) {
             let on = m.about().is_none_or(|a| self.on(&prefs::switch(a)));
             let mut page = help::page(&self.set, on, m);

@@ -11,7 +11,7 @@ use host::keys::{Code, META_ALONE};
 use paint::canvas::Color;
 
 impl ControlApp {
-    /// Every key in one place. The key of a feature stands at its page too.
+    /// Every key in one place. The key of a tool stands at its page too.
     pub(in crate::control) fn shortcuts(&self) -> Vec<Group> {
         let mut v = Vec::new();
         let far = self.facts.installed && self.keys.known;
@@ -36,7 +36,7 @@ impl ControlApp {
         v
     }
 
-    /// Both keys of a feature, side by side.
+    /// Both keys of a tool, side by side.
     fn both_keys(&self, m: &About, far: bool) -> Row {
         let (k, id) = (&self.keys, m.id());
         let any = match () {
@@ -64,8 +64,8 @@ impl ControlApp {
         k.of(id).iter().filter(|c| Some(**c) != main && !k.taken.contains(c)).copied().collect()
     }
 
-    /// The switch of a feature, for lists of them.
-    pub(in crate::control) fn feature_row(&self, m: &About) -> Row {
+    /// The switch of a tool, for lists of them.
+    pub(in crate::control) fn tool_row(&self, m: &About) -> Row {
         let k = prefs::switch(m);
         Row::new(m.name, m.what, Control::Switch(k.clone())).reset(!self.on(&k), Do::Reset(vec![k]))
     }
@@ -77,7 +77,7 @@ impl ControlApp {
         for page in &self.pages {
             let mut rows = Vec::new();
             if let Some(m) = page.mode.and_then(|m| m.about()).filter(|m| !self.on(&prefs::switch(m))) {
-                rows.push(self.feature_row(m));
+                rows.push(self.tool_row(m));
             }
             rows.extend(page.prefs.iter().filter(|p| prefs::changed(&self.set, p.key)).map(|p| {
                 let mut r = self.row_of(p);

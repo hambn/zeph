@@ -3,7 +3,7 @@
 use super::{App, details, home, rows};
 use super::browser::Browser;
 use super::menus::Over;
-use crate::{features, load};
+use crate::{tools, load};
 use crate::item::{Mode, What};
 use crate::launcher::{hero, view};
 use crate::work::{Done, Lane};
@@ -25,8 +25,8 @@ impl App {
         self.found_for.clear();
         self.filters.clear();
         self.waits = None;
-        self.features.library.naming = None;
-        if let Some(f) = features::of(mode) {
+        self.tools.library.naming = None;
+        if let Some(f) = tools::of(mode) {
             f.enter(self);
         }
         self.rebuild(false);
@@ -34,7 +34,7 @@ impl App {
         self.blink = Instant::now();
     }
 
-    /// The help, at the page of a feature.
+    /// The help, at the page of a tool.
     pub fn learn(&mut self, m: Mode) {
         self.enter(Mode::Help);
         if let Some(i) = self.rows.iter().position(|r| matches!(r.what, What::Mode(x) if x == m)) {
@@ -48,7 +48,7 @@ impl App {
         // another is chosen.
         let kept = if stay && (self.sel > 0 || self.mode != Mode::Home) { self.rows.get(self.sel).map(|r| r.id.clone()) } else { None };
         let text = self.field.text.trim().to_string();
-        features::ALL.iter().for_each(|f| f.typed(self, &text));
+        tools::ALL.iter().for_each(|f| f.typed(self, &text));
         self.tabs = rows::tabs(self);
         self.tab = self.tab.min(self.tabs.len().max(1) - 1);
         if self.is_home() {
@@ -84,7 +84,7 @@ impl App {
             self.browser = None;
             return;
         };
-        features::ALL.iter().for_each(|f| f.selected(self, &r.what));
+        tools::ALL.iter().for_each(|f| f.selected(self, &r.what));
         if let (What::File(i), false) = (&r.what, self.is_home()) {
             if self.facts.as_ref().is_none_or(|f| f.0 != i.path) {
                 self.facts = Some((i.path.clone(), None));
@@ -137,7 +137,7 @@ impl App {
     /// Fetch what a mode asks the internet for. Only ever called for a key
     /// or a click that asked for it.
     pub fn fetch(&mut self, mode: Mode, text: String) {
-        if let Some(f) = features::of(mode) {
+        if let Some(f) = tools::of(mode) {
             f.fetch(self, text);
         }
     }

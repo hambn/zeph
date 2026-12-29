@@ -1,10 +1,10 @@
 //! The buttons in the corner.
 
-use crate::features::session;
 use crate::item::{Act, Icon, Mode, Row, Session, What, action};
 use crate::launcher::App;
 use crate::launcher::rows::row;
 use crate::prefs;
+use crate::tools::session;
 use crate::ui::glyphs::Glyph;
 use crate::ui::kit::TEXT;
 
@@ -22,7 +22,7 @@ pub(super) fn corner(a: &App) -> Vec<Row> {
         let act = Act::Session(s);
         action(p.glyph, p.name, "Enter", if p.ask.is_empty() { act } else { Act::Confirm { ask: p.ask.into(), yes: p.name, act: Box::new(act) } })
     };
-    buttons().into_iter().filter(|n| !prefs::off(&a.set, "home.buttons", n) && !a.features.session.cannot(n)).filter_map(|n| {
+    buttons().into_iter().filter(|n| !prefs::off(&a.set, "home.buttons", n) && !a.tools.session.cannot(n)).filter_map(|n| {
         let act = match &*n {
             "Account" => {
                 let mut all = vec![does(Session::Lock), does(Session::SwitchUser), does(Session::LogOut)];

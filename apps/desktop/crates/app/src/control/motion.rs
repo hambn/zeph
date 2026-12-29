@@ -7,7 +7,7 @@ use crate::ui::spring::Spring;
 use std::time::{Duration, Instant};
 
 impl ControlApp {
-    /// Whether the feature of this page is turned off.
+    /// Whether the tool of this page is turned off.
     pub fn sleeping(&self) -> bool {
         match self.at {
             Nav::Prefs(i) => self.pages[i].mode.and_then(|m| m.about()).is_some_and(|m| !self.on(&prefs::switch(m))),

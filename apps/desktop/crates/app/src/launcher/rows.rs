@@ -1,6 +1,6 @@
-//! The rows that features share, and which list a mode gets.
+//! The rows that tools share, and which list a mode gets.
 
-use crate::{features, help};
+use crate::{tools, help};
 use crate::item::*;
 use crate::launcher::{App, search};
 use crate::ui::glyphs::Glyph;
@@ -76,7 +76,7 @@ pub fn place_row(p: &engine::files::Place) -> Row {
 
 /// The chips above the list.
 pub fn tabs(a: &App) -> Vec<String> {
-    features::of(a.mode).map_or_else(Vec::new, |f| f.tabs(a))
+    tools::of(a.mode).map_or_else(Vec::new, |f| f.tabs(a))
 }
 
 pub type List = (Vec<Row>, Vec<(usize, String)>);
@@ -90,7 +90,7 @@ pub fn build(a: &App) -> List {
     match a.mode {
         Mode::Home => search::all(a, q),
         Mode::Help => help::list(q),
-        m => features::of(m).map_or_else(Default::default, |f| f.rows(a, q)),
+        m => tools::of(m).map_or_else(Default::default, |f| f.rows(a, q)),
     }
 }
 

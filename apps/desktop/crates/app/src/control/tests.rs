@@ -121,7 +121,7 @@ fn only_buttons_that_work_are_offered() {
 }
 
 #[test]
-fn what_belongs_to_a_feature_that_is_off_is_not_offered() {
+fn what_belongs_to_a_tool_that_is_off_is_not_offered() {
     let Some(mut a) = app() else { return };
     a.set = Settings::read("clipboard.on = no\nhome.list = What you copied\n");
     assert!(!buttons(&a).0.contains(&"Clipboard".into()));

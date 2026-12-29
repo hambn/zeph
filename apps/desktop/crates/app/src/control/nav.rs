@@ -11,7 +11,7 @@ use crate::run;
 use engine::library;
 
 impl ControlApp {
-    /// The page a word names: a feature, or one of the others.
+    /// The page a word names: a tool, or one of the others.
     pub fn go_named(&mut self, word: &str) {
         let word = word.trim().to_lowercase();
         let (word, guide) = word.strip_suffix(" how").map_or((word.as_str(), false), |w| (w, true));
@@ -30,7 +30,7 @@ impl ControlApp {
         };
         if let Some(n) = nav {
             self.go(n);
-            self.guide = guide && self.feature().is_some();
+            self.guide = guide && self.tool().is_some();
         }
     }
 
@@ -76,13 +76,13 @@ impl ControlApp {
         self.settle();
         self.menu = None;
         self.arrive(n);
-        self.guide = guide && self.feature().is_some();
+        self.guide = guide && self.tool().is_some();
         view::show_nav(self);
     }
 
     fn arrive(&mut self, n: Nav) {
         self.settle();
-        // Going through the features with the arrows stays with what is read.
+        // Going through the tools with the arrows stays with what is read.
         self.guide &= matches!(n, Nav::Prefs(i) if self.pages[i].mode.is_some());
         self.doc = None;
         self.at = n;

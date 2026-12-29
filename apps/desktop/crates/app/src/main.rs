@@ -4,7 +4,7 @@
 
 mod control;
 mod desk;
-mod features;
+mod extensions;
 mod help;
 mod item;
 mod launcher;
@@ -13,6 +13,7 @@ mod paper;
 mod prefs;
 mod rivals;
 mod run;
+mod tools;
 mod ui;
 mod work;
 

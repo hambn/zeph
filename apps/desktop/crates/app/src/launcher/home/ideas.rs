@@ -1,12 +1,12 @@
 //! What the moment suggests: what plays, what was copied or downloaded, and
 //! things worth trying.
 
-use crate::features::convert::list::converted;
-use crate::features::playing;
 use crate::item::{Act, Action, Icon, Mode, Row, What, action};
 use crate::launcher::App;
 use crate::launcher::rows::{self, row};
 use crate::prefs;
+use crate::tools::convert::list::converted;
+use crate::tools::playing;
 use crate::ui::glyphs::Glyph;
 use engine::clips::Kind;
 use engine::files::Item;
@@ -43,11 +43,11 @@ pub(super) fn short(t: &str, most: usize) -> String {
 
 /// What can be done with what was just copied.
 fn copied(a: &App) -> Option<Row> {
-    let c = a.features.clipboard.clips.list.iter().max_by_key(|c| c.time).filter(|c| time::now().saturating_sub(c.time) < 600)?;
+    let c = a.tools.clipboard.clips.list.iter().max_by_key(|c| c.time).filter(|c| time::now().saturating_sub(c.time) < 600)?;
     let note = "Just copied";
     let id = format!("copied:{}", c.id);
     let line = |g, k| Icon::Line(g, Color::rgb(k));
-    let feature = |m: Mode, title: String, text: String| {
+    let tool = |m: Mode, title: String, text: String| {
         let m = m.about().filter(|m| a.has(m.mode))?;
         Some(idea(id.clone(), Icon::Line(m.glyph, m.color), title, note, vec![action(m.glyph, m.name, "Enter", Act::Type(m.mode, text))]))
     };
@@ -57,7 +57,7 @@ fn copied(a: &App) -> Option<Row> {
             let bare = t.split("://").nth(1).unwrap_or(t).trim_start_matches("www.");
             Some(idea(id, line(Glyph::Link, 0x60a5fa), format!("Open {}", short(bare, 40)), note, vec![action(Glyph::Open, "Open in browser", "Enter", Act::Url(t.into()))]))
         }
-        Kind::Color => feature(Mode::Colors, format!("Look at {t}"), t.into()),
+        Kind::Color => tool(Mode::Colors, format!("Look at {t}"), t.into()),
         Kind::Files => {
             let f: Vec<String> = t.lines().map(String::from).collect();
             let name = f.first()?.trim_end_matches('/').rsplit('/').next()?.to_string();
@@ -67,17 +67,17 @@ fn copied(a: &App) -> Option<Row> {
         Kind::Text => {
             if t.len() < 60 && a.has(Mode::Convert)
                 && let Some(r) = converted(a, t) {
-                    return feature(Mode::Convert, format!("{} = {}", short(t, 24), r.title), t.into());
+                    return tool(Mode::Convert, format!("{} = {}", short(t, 24), r.title), t.into());
                 }
             let words = t.split_whitespace().count();
             let foreign = engine::net::guess(t).is_some_and(|l| l != "en");
             let plain = t.chars().all(|c| c.is_alphabetic() || " ’'-,.!?".contains(c));
             if foreign && t.len() < 2000 {
-                feature(Mode::Translate, format!("Translate “{}”", short(t, 34)), t.into())
+                tool(Mode::Translate, format!("Translate “{}”", short(t, 34)), t.into())
             } else if words == 1 && plain && t.is_ascii() && t.len() > 2 && t.len() < 24 {
-                feature(Mode::Dictionary, format!("Look up “{t}”"), t.into())
+                tool(Mode::Dictionary, format!("Look up “{t}”"), t.into())
             } else if t.len() < 200 {
-                feature(Mode::Web, format!("Search the web for “{}”", short(t, 30)), t.into())
+                tool(Mode::Web, format!("Search the web for “{}”", short(t, 30)), t.into())
             } else {
                 None
             }

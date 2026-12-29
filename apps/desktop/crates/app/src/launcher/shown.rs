@@ -2,7 +2,7 @@
 
 use super::{App, Over};
 use super::view::Cell;
-use crate::{features, load};
+use crate::{tools, load};
 use crate::item::{Icon, Mode};
 use engine::apps;
 use host::Host;
@@ -22,7 +22,7 @@ impl App {
         }
         self.windows = host.windows();
         self.want_hide = false;
-        self.features.windows.taken.clear();
+        self.tools.windows.taken.clear();
         self.over = Over::None;
         self.shade = Over::None;
         self.menu.jump(0.0);
@@ -34,7 +34,7 @@ impl App {
         self.enter(if mode == Mode::Help || self.has(mode) { mode } else { Mode::Home });
         self.height.jump(self.height.to);
         // What may have changed while nobody looked, checked after the window is up.
-        features::ALL.iter().for_each(|f| f.shown(self));
+        tools::ALL.iter().for_each(|f| f.shown(self));
     }
 
     /// Free what is quick to make again.
@@ -48,8 +48,8 @@ impl App {
         self.browser = None;
         self.facts = None;
         self.reader.forget();
-        features::ALL.iter().for_each(|f| f.forget(self));
-        self.features.extensions.listed = None;
+        tools::ALL.iter().for_each(|f| f.forget(self));
+        self.extensions.listed = None;
         self.kit.pics.trim(0);
         self.kit.fonts.release();
         self.warm();

@@ -61,7 +61,7 @@ impl ControlApp {
             return;
         }
         let side = self.mouse.is_some_and(|m| m.0 < view::split(self));
-        if !side && self.guide && self.feature().is_some() {
+        if !side && self.guide && self.tool().is_some() {
             self.reader.by(dy * if smooth { 1.0 } else { 5.0 }, smooth);
             self.dirty = true;
             return;

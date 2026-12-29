@@ -2,9 +2,9 @@
 
 use super::{App, filters};
 use super::menus::Over;
-use crate::features;
 use crate::item::{Art, Mode, What};
 use crate::launcher::view;
+use crate::tools;
 use crate::ui::field::Edit;
 use host::{Clip, Host, Key, Mods};
 
@@ -20,7 +20,7 @@ impl App {
             if let Some(m) = self.modes.iter().find(|m| m.key == letter && !mods.shift).map(|m| m.mode) {
                 return self.enter(if self.mode == m { Mode::Home } else { m });
             }
-            if features::ALL.iter().any(|f| f.chord(self, letter, mods)) {
+            if tools::ALL.iter().any(|f| f.chord(self, letter, mods)) {
                 return;
             }
             match letter {
@@ -59,7 +59,7 @@ impl App {
                 return self.run(i, host);
             }
         }
-        if features::of(self.mode).is_some_and(|f| f.key(self, key, letter, mods, host)) {
+        if tools::of(self.mode).is_some_and(|f| f.key(self, key, letter, mods, host)) {
             return;
         }
         let grid = view::grid(self);
@@ -68,7 +68,7 @@ impl App {
             Key::Escape => self.back(),
             Key::Enter => self.run(mods.ctrl as usize, host),
             Key::F(1) => self.learn(self.mode),
-            Key::F(10) => self.show_over(Over::Features(0)),
+            Key::F(10) => self.show_over(Over::Tools(0)),
             Key::Menu => self.menu_of_actions(),
             Key::Backspace if self.field.text.is_empty() && !self.filters.is_empty() => {
                 self.filters.pop();
@@ -156,7 +156,7 @@ impl App {
             }
         }
         let on = self.rows.get(self.sel).map(|r| r.what.clone());
-        if !back && on.as_ref().is_some_and(|w| features::ALL.iter().any(|f| f.tab(self, w))) {
+        if !back && on.as_ref().is_some_and(|w| tools::ALL.iter().any(|f| f.tab(self, w))) {
             return;
         }
         // A folder is gone into; Ctrl changes the tab even then.

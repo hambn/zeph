@@ -1,9 +1,9 @@
-//! The help: a page for every feature. What it does, how to get there, what
+//! The help: a page for every tool. What it does, how to get there, what
 //! to type, which keys work, and what leaves this computer.
 
 pub mod demo;
 
-use crate::{features, prefs};
+use crate::{tools, prefs};
 use crate::item::*;
 use crate::launcher::rows::{List, row};
 use crate::ui::doc::Block;
@@ -97,9 +97,9 @@ pub fn list(q: &str) -> List {
     (rows, heads)
 }
 
-/// The page about a feature.
+/// The page about a tool.
 pub fn page(set: &Settings, on: bool, mode: Mode) -> Vec<Block> {
-    let (Some(f), Some(m)) = (features::of(mode), mode.about()) else { return Vec::new() };
+    let (Some(f), Some(m)) = (tools::of(mode), mode.about()) else { return Vec::new() };
     let p = f.page();
     let mut v = vec![Block::Title(m.name.into(), None)];
     if demo::has(mode) {
@@ -153,12 +153,12 @@ pub fn key(name: &str, keys: &str, more: &str) -> Vec<Block> {
     vec![Block::Title(name.into(), None), Block::Keys(vec![(keys.replace("Alt+1", "Alt+1 … Alt+9"), if keys.len() == 1 { "Type it first" } else { "Press it" }.into())]), Block::Text(more.into())]
 }
 
-/// The button that leads to a feature's settings.
+/// The button that leads to a tool's settings.
 pub fn settings(m: Mode) -> Option<Action> {
     m.about().map(|m| action(Glyph::Gear, format!("{} settings", m.name), "Ctrl+,", Act::Settings(m.id())))
 }
 
-/// The button that leads to a feature's page.
+/// The button that leads to a tool's page.
 pub fn link(m: Mode) -> Option<Action> {
     m.about().map(|m| action(Glyph::Help, format!("How {} works", m.name.to_lowercase()), "", Act::Learn(m.mode)))
 }
@@ -167,8 +167,8 @@ pub fn link(m: Mode) -> Option<Action> {
 mod tests {
     use super::*;
     #[test]
-    fn every_feature_has_a_page() {
-        for f in features::ALL {
+    fn every_tool_has_a_page() {
+        for f in tools::ALL {
             let name = f.about().name;
             assert!(f.about().mode == Mode::Playing || !f.page().more.is_empty(), "{name}");
         }
@@ -176,11 +176,11 @@ mod tests {
 
     #[test]
     fn examples_have_answers() {
-        for (m, head, list) in features::ALL.iter().flat_map(|f| f.page().more.iter().map(move |k| (f.about().mode, k.0, k.1))) {
+        for (m, head, list) in tools::ALL.iter().flat_map(|f| f.page().more.iter().map(move |k| (f.about().mode, k.0, k.1))) {
             for (t, _) in list {
                 let good = match (m, head) {
                     (Mode::Convert, "Units" | "Time") => engine::convert::answer(t).is_some() || engine::convert::Clocks::read(t).is_some(),
-                    (Mode::Colors, "Two of them") => crate::features::colours::list::pair(t).is_some(),
+                    (Mode::Colors, "Two of them") => crate::tools::colours::list::pair(t).is_some(),
                     (Mode::Colors, _) => engine::colors::Shade::read(t).is_some(),
                     _ => true,
                 };

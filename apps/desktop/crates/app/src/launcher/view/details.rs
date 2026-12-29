@@ -1,9 +1,9 @@
 //! The panel beside the list, and the folder shown in it.
 
 use super::{BAR, LIST, PAD, SIDE, TALL, TOP, WIDE};
-use crate::features::playing;
 use crate::item::{Act, Action, Art, Details, Icon, What, action};
 use crate::launcher::{App, Browser, Hit, hero, rows};
+use crate::tools::playing;
 use crate::ui::{art, doc};
 use crate::ui::glyphs::Glyph;
 use crate::ui::kit::{CARD, FAINT, HOVER, MUTED, TEXT};

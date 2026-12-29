@@ -1,7 +1,7 @@
 //! Carrying out what was chosen.
 
+use crate::tools::{apps, clipboard, colours, emoji, files, library, maths, playing, session, system, translate, windows};
 use crate::{desk, prefs};
-use crate::features::{apps, clipboard, colours, emoji, files, library, maths, playing, session, system, translate, windows};
 use crate::item::*;
 use crate::launcher::{App, Over};
 use crate::work::{Done, Lane};
@@ -85,7 +85,7 @@ pub fn run(a: &mut App, act: Act, host: &mut dyn Host) {
             None => Err("the recording could not be fetched".into()),
         }),
         Act::Shift(m) => {
-            a.features.convert.shift = m;
+            a.tools.convert.shift = m;
             a.rebuild(true);
         }
         Act::Speak(l, t) => ask(a, move || desk::system().speak(l, &t)),
@@ -102,7 +102,7 @@ pub fn run(a: &mut App, act: Act, host: &mut dyn Host) {
         Act::Fetch(m, t) => a.fetch(m, t),
         Act::Translate(t) => translate::acts::run(a, t),
         Act::Brightness(v) => system::acts::brightness(a, v),
-        Act::Panel(i) => start(a, host, a.features.system.panels.get(i).map(|p| p.line.clone()).unwrap_or_default(), ""),
+        Act::Panel(i) => start(a, host, a.tools.system.panels.get(i).map(|p| p.line.clone()).unwrap_or_default(), ""),
         Act::Color(c) => colours::acts::run(a, c),
         Act::Tone(t) => emoji::acts::tone(a, t),
         Act::Maths(m) => maths::acts::run(a, m, host),

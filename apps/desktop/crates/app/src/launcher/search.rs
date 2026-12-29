@@ -1,15 +1,15 @@
 //! What the first page finds for what is typed.
 
-use crate::{features, prefs};
-use crate::features::apps::list::found_apps;
-use crate::features::colours::list::colors_named;
-use crate::features::extensions::list::{extended, extension_row};
-use crate::features::files::list::walked;
-use crate::features::library::list::kept_row;
-use crate::features::session::list::power_rows;
-use crate::features::system::list::panels;
-use crate::features::web::list::{address_row, desktops_own, preferred, web_row};
-use crate::features::windows::list::windows;
+use crate::extensions::list::{extended, extension_row};
+use crate::tools::apps::list::found_apps;
+use crate::tools::colours::list::colors_named;
+use crate::tools::files::list::walked;
+use crate::tools::library::list::kept_row;
+use crate::tools::session::list::power_rows;
+use crate::tools::system::list::panels;
+use crate::tools::web::list::{address_row, desktops_own, preferred, web_row};
+use crate::tools::windows::list::windows;
+use crate::{tools, prefs};
 use crate::item::{About, Act, Icon, Mode, Row, What, action};
 use crate::launcher::App;
 use crate::launcher::rows::{List, file_row, flat, place_row, row};
@@ -104,14 +104,14 @@ fn worded(words: &str, q: &str) -> f32 {
     if q.len() > 2 && words.split(' ').any(|w| w.starts_with(q)) { 66.0 } else { 0.0 }
 }
 
-/// What belongs to Zeph: extensions, kept words, features and settings.
+/// What belongs to Zeph: extensions, kept words, tools and settings.
 fn own(a: &App, q: &str) -> Vec<(f32, Row)> {
     let mut v: Vec<(f32, Row)> = Vec::new();
-    v.extend(a.features.extensions.on.iter().map(|e| {
+    v.extend(a.extensions.on.iter().map(|e| {
         let row = extension_row(e, e.about.clone(), What::Try(Mode::Home, format!("{} ", e.keyword)));
         (score(q, &fold(&e.name)).max(score(q, &e.keyword)), row)
     }));
-    v.extend(a.features.library.kept.iter().filter(|k| k.word != q).map(|k| (score(q, &k.word), kept_row(k, ""))));
+    v.extend(a.tools.library.kept.iter().filter(|k| k.word != q).map(|k| (score(q, &k.word), kept_row(k, ""))));
     v.extend(a.modes.iter().map(|m| (score(q, &fold(m.name)).max(worded(m.words, q)) - 1.0, mode_row(m))));
     if q.len() > 2 {
         v.extend(settings(a, q));
@@ -148,7 +148,7 @@ pub fn all(a: &App, text: &str) -> List {
         return flat(out);
     }
     let mut answers = Vec::new();
-    features::ALL.iter().for_each(|f| f.answer(a, text, &mut answers));
+    tools::ALL.iter().for_each(|f| f.answer(a, text, &mut answers));
     out.extend(answers);
 
     let q = fold(text);

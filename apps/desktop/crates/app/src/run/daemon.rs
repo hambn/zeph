@@ -78,7 +78,7 @@ pub fn run(first: Option<&str>) {
         } else {
             Some(l.app.idle())
         };
-        l.host.no_pictures = !l.app.features.clipboard.pictures || !l.app.has(Mode::Clipboard);
+        l.host.no_pictures = !l.app.tools.clipboard.pictures || !l.app.has(Mode::Clipboard);
         l.host.events(wait, &mut events);
         if l.host.lost {
             here::restart(&l.door);

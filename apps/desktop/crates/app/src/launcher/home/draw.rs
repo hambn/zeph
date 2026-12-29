@@ -1,10 +1,10 @@
 //! How the page is drawn.
 
 use super::{ALL_W, HIGH};
-use crate::features::playing;
 use crate::item::{Icon, What};
 use crate::launcher::{App, Hit};
 use crate::launcher::view::{self, Cell};
+use crate::tools::playing;
 use crate::ui::kit::{FAINT, MUTED, TEXT, card};
 use paint::canvas::{Canvas, Color, Rect, rect};
 use paint::text::Weight;

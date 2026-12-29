@@ -9,9 +9,9 @@ pub(super) mod update;
 
 use super::ControlApp;
 use super::parts::{Below, Control, Do, Group, Nav, Row};
-use crate::features;
 use crate::item::Mode;
 use crate::prefs::{self, Kind, Pref};
+use crate::tools;
 
 impl ControlApp {
     pub(in crate::control) fn row_of(&self, p: &'static Pref) -> Row {
@@ -43,7 +43,7 @@ impl ControlApp {
                 r.note = format!("{}. This computer cannot {}", p.about, cannot.join(" or "));
             }
         }
-        // What is chosen but belongs to a feature that is off.
+        // What is chosen but belongs to a tool that is off.
         let gone = match (p.key, prefs::get(&self.set, p.key)) {
             ("home.power", _) if self.on(p.key) => Some((Mode::Session, "there are none")),
             ("home.list", "What you copied") => Some((Mode::Clipboard, "the list holds recent things")),
@@ -72,7 +72,7 @@ impl ControlApp {
         r
     }
 
-    /// Whether a feature is on, and there on this system.
+    /// Whether a tool is on, and there on this system.
     fn has(&self, m: Mode) -> bool {
         prefs::modes(&self.set).iter().any(|x| x.mode == m)
     }
@@ -90,7 +90,7 @@ impl ControlApp {
         names
     }
 
-    /// The other feature that a keyword belongs to.
+    /// The other tool that a keyword belongs to.
     pub(in crate::control) fn owner(&self, word: &str, but: &str) -> Option<&'static str> {
         prefs::modes(&self.set).into_iter().find(|m| {
             let k = format!("{}.words", m.id());
@@ -112,7 +112,7 @@ impl ControlApp {
                     rows.insert(0, Row::new("Shortcut", "While Zeph is open", Control::Keys(format!("Ctrl+{}", m.key.to_ascii_uppercase()))));
                 }
                 v.push(Group { title: String::new(), rows });
-                if let Some(f) = page.mode.and_then(features::of) {
+                if let Some(f) = page.mode.and_then(tools::of) {
                     v.extend(f.settings(self));
                 }
                 let changed: Vec<String> = page.keys().into_iter().filter(|k| prefs::changed(&self.set, k)).collect();

@@ -1,9 +1,9 @@
 //! The wide card above the list, for answers that are two things side by
 //! side: a moment in two places, a text in two languages.
 
-use crate::features::{convert, translate};
 use crate::item::{Act, Row, What};
 use crate::launcher::{App, view};
+use crate::tools::{convert, translate};
 use crate::ui::art::does;
 use crate::ui::glyphs::Glyph;
 use crate::ui::kit::TEXT;

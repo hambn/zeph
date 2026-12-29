@@ -15,8 +15,8 @@ fn fresh(set: &str) -> Option<App> {
     a.set = Settings::read(set);
     a.modes = crate::prefs::modes(&a.set);
     (a.usage, a.recent, a.windows) = Default::default();
-    a.features.library.kept.clear();
-    a.features.system.panels.clear();
+    a.tools.library.kept.clear();
+    a.tools.system.panels.clear();
     a.places = ["Home", "Documents", "Downloads", "Music"].map(|n| Place { name: n.into(), path: format!("/nowhere/{n}"), icon: "folder" }).into();
     a.apps = (0..40).map(|i| engine::apps::App { id: format!("app{i}"), name: format!("App {i}"), ..Default::default() }).collect();
     a.rebuild(false);
@@ -112,7 +112,7 @@ fn stacked_stays_across() {
 fn only_what_the_computer_can_do_is_in_the_corner() {
     let Some(mut a) = fresh("home.buttons = Lock") else { return };
     let mut there = |able: Option<Vec<&'static str>>| {
-        a.features.session.able = able;
+        a.tools.session.able = able;
         a.rebuild(false);
         ["corner:sleep", "corner:hibernate"].map(|id| a.rows.iter().any(|r| r.id == id))
     };

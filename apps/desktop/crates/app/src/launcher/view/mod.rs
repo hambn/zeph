@@ -9,8 +9,8 @@ pub use details::{INSIDE_COLUMNS, show_inside};
 pub use list::{Cell, Spot, arrange, place_selection, row, wheel};
 pub use over::over_rect;
 
-use crate::features;
 use crate::launcher::{App, Hit, Over, hero, home};
+use crate::tools;
 use crate::ui::morph::Morph;
 use bar::bar;
 use details::details;
@@ -37,7 +37,7 @@ pub const SURFACE: (u32, u32) = ((WIDE + SIDE * 2.0) as u32, (TOP + TALL + BELOW
 /// The largest the glass gets.
 pub const FULL: Shape = Shape { x: SIDE, y: TOP, w: WIDE, h: TALL, radius: 18.0 };
 
-/// What is below the tabs, for a feature that draws all of it.
+/// What is below the tabs, for a tool that draws all of it.
 pub const PAGE: Rect = rect(SIDE + PAD, TOP + BAR + TABS, WIDE - PAD * 2.0, TALL - BAR - TABS - PAD);
 
 /// The whole panel as it is now.
@@ -51,7 +51,7 @@ pub fn height(a: &App) -> f32 {
 
 /// Whether rows stand side by side.
 pub fn grid(a: &App) -> bool {
-    a.is_home() || features::of(a.mode).is_some_and(|f| f.grid().is_some())
+    a.is_home() || tools::of(a.mode).is_some_and(|f| f.grid().is_some())
 }
 
 /// The top left of what is below the field.
@@ -98,8 +98,8 @@ pub fn draw(a: &mut App, f: Frame) {
             if !a.tabs.is_empty() {
                 tabs(a, c);
             }
-            if features::of(a.mode).is_some_and(|f| f.draw(a, c)) {
-                // The feature did all of it.
+            if tools::of(a.mode).is_some_and(|f| f.draw(a, c)) {
+                // The tool did all of it.
             } else if a.rows.is_empty() {
                 empty(a, c);
             } else {
@@ -122,7 +122,7 @@ pub fn draw(a: &mut App, f: Frame) {
     }
     match a.shade.clone() {
         Over::None => {}
-        Over::Features(s) => menu(a, c, s),
+        Over::Tools(s) => menu(a, c, s),
         Over::Actions(s, field) => choices(a, c, s, &field),
         Over::Confirm { ask, yes, .. } => confirm(a, c, p, &ask, yes),
     }

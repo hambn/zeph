@@ -1,9 +1,9 @@
 //! The pictures at the top of the details panel. Each draws from `y` down
 //! and gives back where it ended.
 
-use crate::features::{colours, emoji, maths, playing};
 use crate::item::*;
 use crate::launcher::{App, Hit};
+use crate::tools::{colours, emoji, maths, playing};
 use crate::ui::kit::{MUTED, TEXT};
 use paint::canvas::{Canvas, Color, Rect, rect};
 use paint::text::Weight;
@@ -112,7 +112,7 @@ pub fn draw(a: &mut App, c: &mut Canvas, d: &Details, p: Rect, y: f32) -> f32 {
         Art::Graph(q) => {
             let r = rect(x, y - 6.0, w, (w * 0.62).round());
             c.fill_round(r, 10.0, Color(0x38000000));
-            if let Some(g) = a.features.maths.small.clone().filter(|g| g.text == *q) {
+            if let Some(g) = a.tools.maths.small.clone().filter(|g| g.text == *q) {
                 maths::graph::draw(&mut a.kit, c, r, &g, None, true);
                 maths::graph::legend(&mut a.kit, c, r.x + 9.0, r.y + 9.0, &g);
             }

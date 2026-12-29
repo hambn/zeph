@@ -1,8 +1,8 @@
-//! A small Zeph that shows what a feature does: words are typed, results
+//! A small Zeph that shows what a tool does: words are typed, results
 //! come, a key is pressed. It moves by itself, over and over.
 
-use crate::features;
 use crate::item::*;
+use crate::tools;
 use crate::ui::glyphs::Glyph;
 use crate::ui::kit::{FAINT, Kit, MUTED, TEXT};
 use crate::ui::skin::Skin;
@@ -37,9 +37,9 @@ pub(crate) const fn scene(typed: &'static str, show: Show, keys: &'static str, t
     Scene { typed, show, keys, then }
 }
 
-/// What a feature shows of itself.
+/// What a tool shows of itself.
 fn scenes(m: Mode) -> &'static [Scene] {
-    features::of(m).filter(|f| f.about().mode == m).map_or(&[], |f| f.scenes())
+    tools::of(m).filter(|f| f.about().mode == m).map_or(&[], |f| f.scenes())
 }
 
 pub fn has(m: Mode) -> bool {
@@ -224,7 +224,7 @@ fn shown(kit: &mut Kit, skin: &Skin, c: &mut Canvas, r: Rect, s: &Scene, icon: (
 mod tests {
     use super::*;
     #[test]
-    fn every_feature_is_shown_and_ends() {
+    fn every_tool_is_shown_and_ends() {
         for m in MODES {
             assert!(has(m.mode), "{}", m.name);
             let mut t = 0.0;

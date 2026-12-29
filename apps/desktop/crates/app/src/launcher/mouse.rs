@@ -2,9 +2,9 @@
 
 use super::{App, Hit, filters};
 use super::menus::Over;
-use crate::features;
 use crate::item::{Act, Mode};
 use crate::launcher::{act, view};
+use crate::tools;
 use host::{Button, Cursor, Host};
 use paint::canvas::Rect;
 use std::time::{Duration, Instant};
@@ -35,7 +35,7 @@ impl App {
             if self.mouse_moved {
                 match &h {
                     Some(Hit::Row(i)) => self.select(*i),
-                    Some(Hit::Feature(i)) => self.over = Over::Features(*i),
+                    Some(Hit::Tool(i)) => self.over = Over::Tools(*i),
                     Some(Hit::Option(i)) => {
                         if let Over::Actions(s, _) = &mut self.over {
                             *s = *i;
@@ -55,7 +55,7 @@ impl App {
     }
 
     fn drag(&mut self, held: &Hit, from: (f32, f32), to: (f32, f32)) {
-        features::ALL.iter().for_each(|f| f.dragged(self, held, from, to));
+        tools::ALL.iter().for_each(|f| f.dragged(self, held, from, to));
     }
 
     pub(super) fn press(&mut self, b: Button, host: &mut dyn Host) {
@@ -71,7 +71,7 @@ impl App {
         let twice = self.last_click.as_ref().is_some_and(|l| l.1 == h && l.0.elapsed() < Duration::from_millis(400));
         self.last_click = Some((Instant::now(), h.clone()));
         // A click beside a menu only closes it.
-        let in_menu = matches!(h, Hit::Feature(_) | Hit::Option(_) | Hit::Yes | Hit::No | Hit::Solid);
+        let in_menu = matches!(h, Hit::Tool(_) | Hit::Option(_) | Hit::Yes | Hit::No | Hit::Solid);
         if !matches!(self.over, Over::None) && (!in_menu || !self.over_menu()) {
             self.over = Over::None;
             return;
@@ -102,7 +102,7 @@ impl App {
                 self.blink = Instant::now();
             }
             Hit::Help => self.enter(if self.mode == Mode::Help { Mode::Home } else { Mode::Help }),
-            Hit::Features => self.show_over(Over::Features(usize::MAX)),
+            Hit::Tools => self.show_over(Over::Tools(usize::MAX)),
             Hit::Row(i) => {
                 self.select(i);
                 self.run(0, host);
@@ -121,7 +121,7 @@ impl App {
             }
             Hit::Filters => self.popup(filters::menu(self)),
             Hit::Act(i) => self.run(i, host),
-            Hit::Feature(i) => self.enter_feature(i, host),
+            Hit::Tool(i) => self.enter_tool(i, host),
             Hit::Option(i) => self.choose(i, host),
             Hit::Yes => self.confirm(host),
             Hit::No => self.over = Over::None,

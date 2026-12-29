@@ -1,13 +1,13 @@
 //! What was used last, and what is likely wanted next.
 
 use super::{RECENT, get};
-use crate::features::clipboard::list::clips;
-use crate::features::library::list::library;
-use crate::features::system::list::panel_row;
-use crate::features::windows::list::windows;
 use crate::item::{Mode, Row, What};
 use crate::launcher::{App, rows};
 use crate::prefs;
+use crate::tools::clipboard::list::clips;
+use crate::tools::library::list::library;
+use crate::tools::system::list::panel_row;
+use crate::tools::windows::list::windows;
 use engine::apps::Category;
 use engine::files::Item;
 use engine::time;
@@ -40,7 +40,7 @@ fn found(a: &App, n: &str) -> Option<Row> {
         let m = std::fs::metadata(&path).ok()?;
         return Some(rows::file_row(Item::new(path, m.is_dir())));
     }
-    panels(a).find(|(_, i)| same(&a.features.system.panels[*i].name)).map(|(_, i)| panel_row(a, i))
+    panels(a).find(|(_, i)| same(&a.tools.system.panels[*i].name)).map(|(_, i)| panel_row(a, i))
 }
 
 /// What the list holds, and its title.
@@ -71,8 +71,8 @@ pub(super) fn filling(a: &App, there: &[Row], most: usize) -> (&'static str, Vec
 
 /// The pages of the desktop's settings, as they are counted.
 fn panels(a: &App) -> impl Iterator<Item = (String, usize)> {
-    let n = if a.has(Mode::System) { a.features.system.panels.len() } else { 0 };
-    a.features.system.panels[..n].iter().enumerate().map(|(i, p)| (format!("panel:{}", p.id), i))
+    let n = if a.has(Mode::System) { a.tools.system.panels.len() } else { 0 };
+    a.tools.system.panels[..n].iter().enumerate().map(|(i, p)| (format!("panel:{}", p.id), i))
 }
 
 /// What was used last, whether here or elsewhere on the desktop.

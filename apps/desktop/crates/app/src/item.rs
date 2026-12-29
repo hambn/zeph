@@ -1,7 +1,7 @@
 //! What a list shows, and what can be done with it.
 
-use crate::features::{clipboard::acts::ClipAct, colours::acts::ColorAct, maths::acts::MathsAct, translate::acts::TranslateAct};
 use crate::launcher::filters::Filter;
+use crate::tools::{clipboard::acts::ClipAct, colours::acts::ColorAct, maths::acts::MathsAct, translate::acts::TranslateAct};
 use crate::ui::doc::Block;
 use crate::ui::glyphs::Glyph;
 use engine::files::Item;
@@ -57,8 +57,8 @@ pub fn named(s: &str) -> Option<Mode> {
     MODES.iter().find(|m| m.id() == s).or_else(|| MODES.iter().find(|m| m.words.split(' ').any(|w| w == s))).map(|m| m.mode)
 }
 
-/// Every feature, in the order of the menu.
-pub use crate::features::MODES;
+/// Every tool, in the order of the menu.
+pub use crate::tools::MODES;
 
 impl Mode {
     pub fn about(self) -> Option<&'static About> {
@@ -194,7 +194,7 @@ pub enum Act {
     Name(String),
     /// Open the settings at a page, or where they begin.
     Settings(String),
-    /// Open the help at a feature.
+    /// Open the help at a tool.
     Learn(Mode),
     /// Play a recording from the internet.
     /// A recording of a word, and the word, for when it is not to be had.

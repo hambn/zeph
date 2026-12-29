@@ -1,4 +1,4 @@
-//! The one door to the system underneath. Nothing else in the features names
+//! The one door to the system underneath. Nothing else in the tools names
 //! an operating system or a desktop.
 
 use host::system::{Figures, Outcome, Player, Processes, System};

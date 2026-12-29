@@ -1,5 +1,5 @@
 //! What narrows a list down, shown as chips in front of the text: ".pdf",
-//! "in Downloads", "this week". Every feature says which it understands; what
+//! "in Downloads", "this week". Every tool says which it understands; what
 //! they share is here.
 
 use crate::item::*;
@@ -23,7 +23,7 @@ pub enum Filter {
     /// Windows of one application.
     Of(String),
 }
-use crate::features;
+use crate::tools;
 use Filter::*;
 
 const TIMES: [(&str, &str, u32); 4] = [("Today", "today", 1), ("This week", "week this-week recent", 7), ("This month", "month this-month", 31), ("This year", "year this-year", 366)];
@@ -79,8 +79,8 @@ pub fn times() -> impl Iterator<Item = Filter> {
 pub fn sure(mode: Mode, w: &str) -> Option<Filter> {
     match mode {
         // The first page takes the kind of a file, and nothing else.
-        Mode::Home => features::files::filters::ending(w),
-        m => features::of(m).and_then(|f| f.sure(w)),
+        Mode::Home => tools::files::filters::ending(w),
+        m => tools::of(m).and_then(|f| f.sure(w)),
     }
 }
 
@@ -90,7 +90,7 @@ pub fn maybe(a: &App, w: &str) -> Option<Filter> {
     if q.len() < 2 {
         return None;
     }
-    let f = sure(a.mode, w).or_else(|| features::of(a.mode).and_then(|f| f.maybe(a, &q)));
+    let f = sure(a.mode, w).or_else(|| tools::of(a.mode).and_then(|f| f.maybe(a, &q)));
     f.filter(|f| !a.filters.contains(f))
 }
 
@@ -98,12 +98,12 @@ pub fn maybe(a: &App, w: &str) -> Option<Filter> {
 pub fn tab(a: &App, w: &str) -> Option<usize> {
     let q = fold(w);
     let near = |t: &String| fold(t).starts_with(&q);
-    (q.len() > 2 && features::of(a.mode).is_some_and(|f| f.tabs_by_name())).then(|| a.tabs.iter().position(near)).flatten().filter(|i| *i > 0 && *i != a.tab)
+    (q.len() > 2 && tools::of(a.mode).is_some_and(|f| f.tabs_by_name())).then(|| a.tabs.iter().position(near)).flatten().filter(|i| *i > 0 && *i != a.tab)
 }
 
 /// What the button beside the field offers.
 pub fn menu(a: &App) -> Vec<Action> {
-    let v = features::of(a.mode).map_or_else(Vec::new, |f| f.offers(a));
+    let v = tools::of(a.mode).map_or_else(Vec::new, |f| f.offers(a));
     let on = |f: &Filter| a.filters.contains(f);
     let mut out: Vec<Action> = v
         .into_iter()

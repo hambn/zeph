@@ -2,7 +2,7 @@
 
 use super::App;
 use super::menus::Over;
-use crate::features;
+use crate::tools;
 use std::time::{Duration, Instant};
 
 impl App {
@@ -65,7 +65,7 @@ impl App {
     pub fn idle(&self) -> u32 {
         let blink = 530 - (self.blink.elapsed().as_millis() % 530) as u32;
         let bar = self.bar_until.map_or(u32::MAX, |t| t.saturating_duration_since(Instant::now()).saturating_sub(Duration::from_millis(250)).as_millis() as u32 + 1);
-        let bar = features::of(self.mode).and_then(|f| f.beat()).map_or(bar, |b| bar.min(b));
+        let bar = tools::of(self.mode).and_then(|f| f.beat()).map_or(bar, |b| bar.min(b));
         let bar = self.reader.due.map_or(bar, |t| bar.min(t.saturating_duration_since(Instant::now()).as_millis() as u32 + 1));
         // A caret that blinks forever keeps the machine awake for nothing.
         if self.blink.elapsed() > Duration::from_secs(12) { bar.min(60_000) } else { blink.min(bar).max(1) }

@@ -11,7 +11,7 @@ use host::{Host, Key, Mods};
 #[derive(Clone, Debug)]
 pub enum Over {
     None,
-    Features(usize),
+    Tools(usize),
     /// One of `App::choices`, and what is typed to find it.
     Actions(usize, Field),
     Confirm { ask: String, yes: &'static str, act: Act },
@@ -38,7 +38,7 @@ impl App {
         let find = |h: &Hit| self.hits.iter().rev().find(|x| x.1 == *h).map(|x| x.0);
         let pressed = if self.mouse_moved { self.mouse.and_then(|m| self.hits.iter().rev().find(|h| h.0.contains(m.0, m.1))).filter(|h| h.1 != Hit::Solid).map(|h| h.0) } else { None };
         let from = pressed.or_else(|| match &o {
-            Over::Features(_) => find(&Hit::Features),
+            Over::Tools(_) => find(&Hit::Tools),
             Over::Actions(..) if self.own => find(&Hit::More).or_else(|| find(&Hit::Row(self.sel))),
             _ => find(&Hit::Act(0)).or_else(|| find(&Hit::Row(self.sel))),
         });
@@ -63,8 +63,8 @@ impl App {
         act::run(self, Act::Settings(mode.about().map(|m| m.id()).unwrap_or_default()), host);
     }
 
-    /// The first of the features is all of them, and after the last come the settings.
-    pub(super) fn enter_feature(&mut self, i: usize, host: &mut dyn Host) {
+    /// The first of the tools is all of them, and after the last come the settings.
+    pub(super) fn enter_tool(&mut self, i: usize, host: &mut dyn Host) {
         if i > self.modes.len() {
             return self.settings(host);
         }
@@ -99,15 +99,15 @@ impl App {
         let options = self.options().len();
         match (&mut self.over, key) {
             (_, Key::Escape | Key::F(10) | Key::Menu) => self.over = Over::None,
-            (Over::Features(_), Key::Tab) => self.over = Over::None,
+            (Over::Tools(_), Key::Tab) => self.over = Over::None,
             (Over::Confirm { .. }, Key::Enter) => self.confirm(host),
             (Over::Confirm { .. }, _) => {}
-            (Over::Features(s), k) => {
+            (Over::Tools(s), k) => {
                 let n = self.modes.len() + 2;
                 let rows = n.div_ceil(2);
                 let now = if *s >= n { 0 } else { *s };
                 match k {
-                    Key::Enter => return self.enter_feature(now, host),
+                    Key::Enter => return self.enter_tool(now, host),
                     _ if *s >= n => *s = 0,
                     Key::Down => *s = (now + 1) % n,
                     Key::Up => *s = (now + n - 1) % n,

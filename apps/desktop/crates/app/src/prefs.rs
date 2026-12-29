@@ -1,6 +1,6 @@
 //! Everything that can be chosen, and what is done when nothing was.
 
-use crate::{desk, features};
+use crate::{desk, tools};
 use crate::item::{About, MODES, Mode};
 use crate::launcher::home;
 use crate::ui::glyphs::Glyph;
@@ -76,7 +76,7 @@ fn families() -> Vec<String> {
     FAMILIES.get().cloned().unwrap_or_default()
 }
 
-/// The settings that belong to no one feature.
+/// The settings that belong to no one tool.
 static GENERAL: &[Pref] = prefs! {
     "home.layout" "Layout" "Which side the list is on, and which side the suggestions with their cards and buttons. “Only the field” shows nothing until you type" Choice(&["Side by side", "Mirrored", "Stacked", "Only the field"]), "Side by side";
     "home.hint" "Words in the empty field" "What the field says before you type" Text("Apps, files, maths, anything…"), "Apps, files, maths, anything…";
@@ -126,9 +126,9 @@ static GENERAL: &[Pref] = prefs! {
     "text.signs" "Coloured signs" "The small signs of features and settings; turned off they are all in one grey" Switch, "yes";
 };
 
-/// Every setting: the general ones, then each feature's.
+/// Every setting: the general ones, then each tool's.
 pub fn all() -> impl Iterator<Item = &'static Pref> {
-    GENERAL.iter().chain(features::ALL.iter().flat_map(|f| f.prefs()))
+    GENERAL.iter().chain(tools::ALL.iter().flat_map(|f| f.prefs()))
 }
 
 pub fn pref(key: &str) -> Option<&'static Pref> {
@@ -195,7 +195,7 @@ pub fn off(s: &Settings, key: &str, name: &str) -> bool {
     get(s, key).split(',').any(|w| w.trim() == name)
 }
 
-/// The features that are turned on, in the order of the menu.
+/// The tools that are turned on, in the order of the menu.
 pub fn modes(s: &Settings) -> Vec<&'static About> {
     let there = |m: &About| m.mode != Mode::System || desk::system().has_panels();
     MODES.iter().filter(|m| on(s, &switch(m)) && there(m)).collect()
@@ -251,7 +251,7 @@ mod tests {
     }
 
     #[test]
-    fn keywords_name_one_feature() {
+    fn keywords_name_one_tool() {
         let mut seen = std::collections::HashMap::new();
         for m in MODES {
             let words = list(&Settings::default(), &format!("{}.words", m.id())).into_iter().map(String::from).collect::<Vec<_>>();
