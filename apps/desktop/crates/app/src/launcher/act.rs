@@ -88,10 +88,6 @@ pub fn run(a: &mut App, act: Act, host: &mut dyn Host) {
             a.features.convert.shift = m;
             a.rebuild(true);
         }
-        Act::PickFrom | Act::PickTo => translate::acts::choose(a, matches!(act, Act::PickTo)),
-        Act::From(l) => translate::acts::from(a, l),
-        Act::To(l) => translate::acts::to(a, l),
-        Act::SwapWords => translate::acts::swap(a),
         Act::Speak(l, t) => ask(a, move || desk::system().speak(l, &t)),
         Act::Session(s) => session::acts::power(a, s),
         Act::Clip(c) => clipboard::acts::run(a, c, host),
@@ -104,18 +100,12 @@ pub fn run(a: &mut App, act: Act, host: &mut dyn Host) {
         Act::Sound(stream, now, what) => playing::acts::sound(a, stream, now, what),
         Act::Kill(ids, force) => system::acts::end(a, &ids, force),
         Act::Fetch(m, t) => a.fetch(m, t),
-        Act::Translate(from, to, t) => a.translate(from, to, t),
+        Act::Translate(t) => translate::acts::run(a, t),
         Act::Brightness(v) => system::acts::brightness(a, v),
         Act::Panel(i) => start(a, host, a.features.system.panels.get(i).map(|p| p.line.clone()).unwrap_or_default(), ""),
-        Act::Pick => colours::acts::pick(a),
-        Act::Compare(c) => colours::acts::compare(a, c),
-        Act::Swap(c) => colours::acts::swap(a, c),
+        Act::Color(c) => colours::acts::run(a, c),
         Act::Tone(t) => emoji::acts::tone(a, t),
-        Act::Keep(asked, copy, on) => maths::acts::keep(a, host, asked, copy, on),
-        Act::ForgetColor(c) => colours::acts::forget(a, c),
-        Act::ForgetSum(s) => maths::acts::forget(a, s),
-        Act::Zoom(way) => maths::drawing::zoom(a, way),
-        Act::CopyGraph(q) => maths::acts::copy_graph(a, host, q),
+        Act::Maths(m) => maths::acts::run(a, m, host),
     }
 }
 

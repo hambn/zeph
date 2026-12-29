@@ -8,8 +8,33 @@ use crate::launcher::hero::Hero;
 use engine::net::language_name;
 use host::Clip;
 
+/// What only translating does. A language is its code.
+#[derive(Clone, Debug)]
+pub enum TranslateAct {
+    /// Let the language be chosen that a text is in, or is to be in.
+    PickFrom,
+    PickTo,
+    /// The language chosen; none is to find it out.
+    From(Option<&'static str>),
+    To(&'static str),
+    Swap,
+    /// Have a text translated, from and to these.
+    Ask(Option<&'static str>, &'static str, String),
+}
+
+pub fn run(a: &mut App, act: TranslateAct) {
+    match act {
+        TranslateAct::PickFrom => choose(a, false),
+        TranslateAct::PickTo => choose(a, true),
+        TranslateAct::From(l) => from(a, l),
+        TranslateAct::To(l) => to(a, l),
+        TranslateAct::Swap => swap(a),
+        TranslateAct::Ask(from, to, text) => a.translate(from, to, text),
+    }
+}
+
 /// The languages for one side of the card.
-pub fn choose(a: &mut App, to: bool) {
+fn choose(a: &mut App, to: bool) {
     if a.features.translate.languages.is_empty() {
         a.features.translate.languages = by_use(a);
     }
@@ -17,14 +42,14 @@ pub fn choose(a: &mut App, to: bool) {
 }
 
 /// The language it is in.
-pub fn from(a: &mut App, l: Option<&'static str>) {
+fn from(a: &mut App, l: Option<&'static str>) {
     words(a);
     a.features.translate.from = l;
     a.rebuild(true);
 }
 
 /// The language it is wanted in.
-pub fn to(a: &mut App, l: &'static str) {
+fn to(a: &mut App, l: &'static str) {
     // Choosing it is asking for it.
     let text = words(a);
     let from = a.features.translate.from;
@@ -38,7 +63,7 @@ pub fn to(a: &mut App, l: &'static str) {
 }
 
 /// The two sides of the card, the other way round.
-pub fn swap(a: &mut App) {
+fn swap(a: &mut App) {
     let Some(Hero::Words(_, to, _)) = a.hero.clone() else { return };
     let text = words(a);
     let real = translate::source(a.features.translate.from, &text);

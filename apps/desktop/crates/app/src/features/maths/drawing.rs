@@ -1,12 +1,13 @@
 //! The large drawing, which takes the place of the list, and what moves it.
 
+use super::acts::MathsAct;
 use super::graph::{self, Plot};
 use crate::item::Act;
-use crate::launcher::{App, Hit, Over, act};
+use crate::launcher::{App, Hit, Over};
 use crate::launcher::view::PAGE;
 use crate::ui::glyphs::Glyph;
 use crate::ui::kit::TEXT;
-use host::{Host, Key, Mods};
+use host::{Key, Mods};
 use paint::canvas::{Canvas, Color, Fill, rect};
 use paint::glass::Glass;
 
@@ -44,7 +45,7 @@ pub fn draw(a: &mut App, c: &mut Canvas) -> bool {
     c.stroke_round(PAGE, 13.0, 1.0, Fill::Down(Color(0x1cffffff), Color(0x0affffff)));
     c.glass(pill, &Glass { shadow: 10.0, ..Glass::PILL });
     a.hits.push((pill, Hit::Solid));
-    for (i, (g, act)) in [(Glyph::Minimize, Act::Zoom(-1)), (Glyph::Plus, Act::Zoom(1)), (Glyph::Restart, Act::Zoom(0)), (Glyph::Copy, Act::CopyGraph(p.text.clone()))].into_iter().enumerate() {
+    for (i, (g, act)) in [(Glyph::Minimize, MathsAct::Zoom(-1)), (Glyph::Plus, MathsAct::Zoom(1)), (Glyph::Restart, MathsAct::Zoom(0)), (Glyph::Copy, MathsAct::CopyGraph(p.text.clone()))].into_iter().enumerate() {
         let r = rect(pill.x + 4.0 + i as f32 * w, pill.y, w, 38.0);
         let on = a.mouse.is_some_and(|m| r.contains(m.0, m.1));
         if on {
@@ -52,7 +53,7 @@ pub fn draw(a: &mut App, c: &mut Canvas) -> bool {
         }
         a.kit.glyphs.center(c, g, r, 17.0, if on { TEXT } else { Color(0xd0f0f2f6) });
         a.hits.push((r, Hit::Do(a.doings.len())));
-        a.doings.push(act);
+        a.doings.push(Act::Maths(act));
     }
     true
 }
@@ -77,7 +78,7 @@ pub fn drag(a: &mut App, dx: f32, dy: f32) {
 }
 
 /// The arrows size it, and with Ctrl move it.
-pub fn key(a: &mut App, key: Key, letter: char, mods: Mods, host: &mut dyn Host) -> bool {
+pub fn key(a: &mut App, key: Key, letter: char, mods: Mods) -> bool {
     if seen(a).is_none() {
         return false;
     }
@@ -86,9 +87,9 @@ pub fn key(a: &mut App, key: Key, letter: char, mods: Mods, host: &mut dyn Host)
         Key::Down if mods.ctrl => drag(a, 0.0, -60.0),
         Key::Left if mods.ctrl => drag(a, 60.0, 0.0),
         Key::Right if mods.ctrl => drag(a, -60.0, 0.0),
-        Key::Up => act::run(a, Act::Zoom(1), host),
-        Key::Down => act::run(a, Act::Zoom(-1), host),
-        Key::Char(_) if mods.ctrl && letter == '0' => act::run(a, Act::Zoom(0), host),
+        Key::Up => zoom(a, 1),
+        Key::Down => zoom(a, -1),
+        Key::Char(_) if mods.ctrl && letter == '0' => zoom(a, 0),
         _ => return false,
     }
     true

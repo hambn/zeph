@@ -1,3 +1,4 @@
+use super::acts::TranslateAct;
 use crate::features::translate;
 use crate::features::translate::list::from_to;
 use crate::item::{Act, Details, action};
@@ -21,5 +22,5 @@ pub fn details(a: &App, from: Option<&'static str>, to: &'static str, text: &str
         return;
     }
     fact(d, "Sent to", format!("{}, only when you ask", prefs::get(&a.set, "translate.service")));
-    d.acts.push(action(Glyph::Translate, "Translate", "Enter", Act::Translate(from, to, text.to_string())));
+    d.acts.push(action(Glyph::Translate, "Translate", "Enter", Act::Translate(TranslateAct::Ask(from, to, text.to_string()))));
 }

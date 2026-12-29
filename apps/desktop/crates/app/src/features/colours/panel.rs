@@ -1,4 +1,5 @@
-use crate::features::colours::list::pair;
+use super::acts::ColorAct;
+use super::list::pair;
 use crate::item::{Act, Art, Details, Mode, action};
 use crate::launcher::App;
 use crate::ui::art::{does, over};
@@ -18,17 +19,17 @@ pub fn details(a: &mut App, c: u32, d: &mut Details) {
     d.art = Art::Color(c);
     d.title = String::new();
     d.acts.push(action(Glyph::Copy, format!("Copy {}", s.to_hex()), "Enter", Act::Copy(Clip::Text(s.to_hex()))));
-    d.acts.push(action(Glyph::Swap, "Compare the next with this", "Ctrl+Enter", Act::Compare(c)));
-    d.acts.push(action(Glyph::Pipette, "Pick from the screen", "Ctrl+Shift+P", Act::Pick));
+    d.acts.push(action(Glyph::Swap, "Compare the next with this", "Ctrl+Enter", Act::Color(ColorAct::Compare(c))));
+    d.acts.push(action(Glyph::Pipette, "Pick from the screen", "Ctrl+Shift+P", Act::Color(ColorAct::Pick)));
     if a.features.colours.colors.contains(&c) {
-        d.acts.push(action(Glyph::Trash, "Forget it", "Ctrl+Delete", Act::ForgetColor(c)));
+        d.acts.push(action(Glyph::Trash, "Forget it", "Ctrl+Delete", Act::Color(ColorAct::Forget(c))));
     }
 }
 
 /// Picking one from the screen.
 pub fn pick(d: &mut Details) {
     d.about = "The launcher steps aside while you point. The colour is kept here, with every format to copy.".into();
-    d.acts.push(action(Glyph::Pipette, "Pick a colour", "Enter", Act::Pick));
+    d.acts.push(action(Glyph::Pipette, "Pick a colour", "Enter", Act::Color(ColorAct::Pick)));
 }
 
 const SOFT: Color = Color(0xd8f4f5f7);
@@ -56,7 +57,7 @@ pub fn picture(a: &mut App, c: &mut Canvas, k: u32, r: Rect) -> f32 {
         c.fill_round(b, 16.0, if over(a, b) { Color::rgb(0x3a3e47) } else { Color::rgb(0x24272d) });
         c.stroke_round(b, 16.0, 1.0, Color(0x40ffffff));
         a.kit.glyphs.center(c, Glyph::Swap, b, 17.0, TEXT);
-        does(a, b, Act::Swap(k));
+        does(a, b, Act::Color(ColorAct::Swap(k)));
     }
     y += 102.0;
     // How well one reads on the other; alone, on white and on black.

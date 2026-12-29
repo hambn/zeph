@@ -1,6 +1,6 @@
 //! What a list shows, and what can be done with it.
 
-use crate::features::clipboard::acts::ClipAct;
+use crate::features::{clipboard::acts::ClipAct, colours::acts::ColorAct, maths::acts::MathsAct, translate::acts::TranslateAct};
 use crate::launcher::filters::Filter;
 use crate::ui::doc::Block;
 use crate::ui::glyphs::Glyph;
@@ -179,7 +179,7 @@ pub enum Act {
     Sound(u32, f64, &'static str),
     Kill(Vec<i32>, bool),
     Fetch(Mode, String),
-    Translate(Option<&'static str>, &'static str, String),
+    Translate(TranslateAct),
     Say(String),
     /// Tell an extension to do this.
     Extend(String, String),
@@ -201,28 +201,12 @@ pub enum Act {
     Play(String, String),
     /// Minutes to move the clocks by; 0 is back to where they were.
     Shift(i64),
-    /// Let the language be chosen that a text is in, or is to be in.
-    PickFrom,
-    PickTo,
-    From(Option<&'static str>),
-    To(&'static str),
-    SwapWords,
     /// Read a text of this language aloud.
     Speak(&'static str, String),
     Brightness(u32),
-    /// Choose a colour from the screen.
-    Pick,
-    Compare(u32),
-    /// Look at the compared colour, and compare it with this one.
-    Swap(u32),
+    Color(ColorAct),
     Tone(usize),
-    /// Keep a sum among the earlier ones and copy its result, or go on with it.
-    Keep(String, String, bool),
-    ForgetColor(u32),
-    ForgetSum(String),
-    /// In, out, or with 0 back to where it started.
-    Zoom(i32),
-    CopyGraph(String),
+    Maths(MathsAct),
 }
 
 #[derive(Clone, Debug)]

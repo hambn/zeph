@@ -1,5 +1,6 @@
 //! The wide card of a text in two languages.
 
+use super::acts::TranslateAct;
 use crate::features::translate;
 use crate::item::{Act, Action, action};
 use crate::launcher::App;
@@ -89,7 +90,7 @@ pub(crate) fn draw(a: &mut App, c: &mut Canvas, from: Option<&'static str>, to: 
         Some(l) => format!("{}, detected", language_name(l)),
         None => "Detect the language".into(),
     };
-    for (i, label, act) in [(0, label, Act::PickFrom), (1, language_name(to).to_string(), Act::PickTo)] {
+    for (i, label, act) in [(0, label, Act::Translate(TranslateAct::PickFrom)), (1, language_name(to).to_string(), Act::Translate(TranslateAct::PickTo))] {
         let h = half(i);
         let w = a.kit.fonts.width(&label, 13.0, Weight::Medium) + 42.0;
         let b = rect(h.x + 16.0, h.bottom() - 44.0, w, 30.0);
@@ -116,17 +117,17 @@ pub(crate) fn draw(a: &mut App, c: &mut Canvas, from: Option<&'static str>, to: 
             x -= 34.0;
         }
     }
-    seam(a, c, None, Some(Glyph::Swap), Some(Act::SwapWords));
+    seam(a, c, None, Some(Glyph::Swap), Some(Act::Translate(TranslateAct::Swap)));
 }
 
 /// The languages to choose from, for one side of the card.
 pub fn languages(a: &App, to: bool) -> Vec<Action> {
     let mut v = Vec::new();
     if !to {
-        v.push(action(Glyph::Search, "Detect the language", "", Act::From(None)));
+        v.push(action(Glyph::Search, "Detect the language", "", Act::Translate(TranslateAct::From(None))));
     }
     let now = if to { None } else { a.features.translate.from };
-    v.extend(a.features.translate.languages.iter().map(|l| action(if now == Some(l.1) { Glyph::Check } else { Glyph::Translate }, l.0, "", if to { Act::To(l.1) } else { Act::From(Some(l.1)) })));
+    v.extend(a.features.translate.languages.iter().map(|l| action(if now == Some(l.1) { Glyph::Check } else { Glyph::Translate }, l.0, "", Act::Translate(if to { TranslateAct::To(l.1) } else { TranslateAct::From(Some(l.1)) }))));
     v
 }
 

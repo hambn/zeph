@@ -112,8 +112,8 @@ impl Feature for Maths {
         acts::chord(a, letter, mods)
     }
 
-    fn key(&self, a: &mut App, key: Key, letter: char, mods: Mods, host: &mut dyn Host) -> bool {
-        drawing::key(a, key, letter, mods, host)
+    fn key(&self, a: &mut App, key: Key, letter: char, mods: Mods, _: &mut dyn Host) -> bool {
+        drawing::key(a, key, letter, mods)
     }
 
     fn wheel(&self, a: &mut App, at: (f32, f32), dy: f32, smooth: bool) -> bool {
