@@ -6,9 +6,12 @@
 # Each job names only those right before it in `needs`: GitHub draws a line for
 # every name, and one that skips a column runs behind the boxes in between.
 #
-# A pull request and `main` go through all but the last. A tag like v1.2.3 is
-# published as well, when all before it went well. The packages of every run can
-# be downloaded from its page.
+# When all before it went well, the last one publishes
+#   - a tag like v1.2.3 as a stable version, and
+#   - a push to `main` that changes the app as a nightly one. It is named after the
+#     last stable one and the number of commits since, like nightly-1.2.3.4.
+# A pull request goes through all but that. The packages of every run can be
+# downloaded from its page.
 name: Build
 
 run-name: ${{ github.event_name == 'push' && github.ref_type == 'tag' && format('Release {0}', github.ref_name) || '' }}
@@ -44,24 +47,37 @@ jobs:
     outputs:
       version: ${{ steps.plan.outputs.version }}
       build: ${{ steps.plan.outputs.build }}
+      # What it is published as; empty if it is not.
+      tag: ${{ steps.plan.outputs.tag }}
     steps:
-      - name: Get the code
+      - name: Get the code and its history
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 2
+          fetch-depth: 0
           persist-credentials: false
       - name: Decide what to do
         id: plan
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' apps/desktop/Cargo.toml | head -1)
-          build=true why="Tests Zeph $version and makes its packages. Nothing is published."
+          build=true tag="" why="Tests Zeph $version and makes its packages. Nothing is published."
           case $GITHUB_EVENT_NAME/$GITHUB_REF_TYPE in
             push/tag)
               if [ "$GITHUB_REF_NAME" != "v$version" ]; then
                 echo "::error::The tag is $GITHUB_REF_NAME, but apps/desktop/Cargo.toml says $version"
                 exit 1
               fi
+              tag=$GITHUB_REF_NAME
               why="Tests Zeph $version, makes its packages and **publishes** them."
+              ;;
+            push/branch)
+              # Nothing is left to publish if this is a stable version, or if the app is as it was in the last one.
+              stable=$(git describe --tags --abbrev=0 --match 'v*')
+              last=$(git describe --tags --abbrev=0 --match 'v*' --match 'nightly-*')
+              count=$(git rev-list --count "$stable..HEAD")
+              if [ "$count" != 0 ] && ! git diff --quiet "$last" HEAD -- apps/desktop LICENSE THIRD-PARTY-NOTICES.txt ':!*.md'; then
+                version=${stable#v}.$count tag=nightly-$version
+                why="Tests Zeph $version, makes its packages and **publishes** them as a nightly version."
+              fi
               ;;
             pull_request/*)
               # Against the branch it would be merged into.
@@ -70,7 +86,7 @@ jobs:
               fi
               ;;
           esac
-          printf '%s\n' "version=$version" "build=$build" | tee -a "$GITHUB_OUTPUT"
+          printf '%s\n' "version=$version" "build=$build" "tag=$tag" | tee -a "$GITHUB_OUTPUT"
           printf '## Plan\n\n%s\n' "$why" >> "$GITHUB_STEP_SUMMARY"
 
   linux:
@@ -80,6 +96,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     outputs:
       version: ${{ needs.plan.outputs.version }}
+      tag: ${{ needs.plan.outputs.tag }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -90,6 +107,8 @@ jobs:
     defaults:
       run:
         working-directory: apps/desktop
+    env:
+      ZEPH_VERSION: ${{ needs.plan.outputs.version }}
     steps:
       - &code
         name: Get the code
@@ -115,12 +134,11 @@ jobs:
         run: ./pack
       - name: Try the two that need no installing
         run: |
-          [ "$("dist/Zeph-Linux-$ARCH.AppImage" version)" = "zeph $VERSION" ]
+          [ "$("dist/Zeph-Linux-$ARCH.AppImage" version)" = "zeph $ZEPH_VERSION" ]
           tar xzf "dist/Zeph-Linux-$ARCH.tar.gz" -C "$RUNNER_TEMP"
-          [ "$("$RUNNER_TEMP/Zeph-Linux-$ARCH/zeph" version)" = "zeph $VERSION" ]
+          [ "$("$RUNNER_TEMP/Zeph-Linux-$ARCH/zeph" version)" = "zeph $ZEPH_VERSION" ]
         env:
           ARCH: ${{ matrix.arch }}
-          VERSION: ${{ needs.plan.outputs.version }}
       - name: Keep the packages
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
@@ -136,6 +154,7 @@ jobs:
     runs-on: ubuntu-26.04
     outputs:
       version: ${{ needs.plan.outputs.version }}
+      tag: ${{ needs.plan.outputs.tag }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -147,6 +166,7 @@ jobs:
       run:
         working-directory: apps/desktop
     env:
+      ZEPH_VERSION: ${{ needs.plan.outputs.version }}
       ARCH: ${{ matrix.arch }}
       RUST_TARGET: ${{ matrix.machine }}-pc-windows-gnullvm
       CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_RUSTFLAGS: -C target-feature=+crt-static
@@ -193,6 +213,8 @@ jobs:
     name: Try · ${{ matrix.system.name }} ${{ matrix.on.arch }}
     needs: linux
     runs-on: ${{ matrix.on.runner }}
+    outputs:
+      tag: ${{ needs.linux.outputs.tag }}
     timeout-minutes: 10
     strategy:
       fail-fast: false
@@ -251,20 +273,24 @@ jobs:
             & $t.FullName | Out-Host
             if ($LASTEXITCODE) { throw "$($t.Name) failed" }
           }
-      - name: Install it, then remove it
+      - name: Install it over the last stable one, then remove it
         run: |
-          function Run($what) {
-            $p = Start-Process msiexec -ArgumentList "$what Zeph-Windows-$env:ARCH.msi /qn /norestart /l*v msi.log" -PassThru
+          function Run($what, $file) {
+            $p = Start-Process msiexec -ArgumentList "$what $file /qn /norestart /l*v msi.log" -PassThru
             # Not -Wait: that waits for the launcher too, which stays.
             $null = $p.Handle
             $p.WaitForExit()
             if ($p.ExitCode) { Get-Content msi.log -Tail 60; throw "msiexec $what gave $($p.ExitCode)" }
           }
           $exe = "$env:LOCALAPPDATA\Programs\Zeph\zeph.exe"
-          Run /i
+          $file = "Zeph-Windows-$env:ARCH.msi"
+          Invoke-WebRequest "https://github.com/$env:GITHUB_REPOSITORY/releases/latest/download/$file" -OutFile last.msi
+          Run /i last.msi
+          "Before: $(& $exe version)"
+          Run /i $file
           $is = (& $exe version | Out-String).Trim()
           if ($is -ne "zeph $env:VERSION") { throw "It says $is" }
-          Run /x
+          Run /x $file
           if (Test-Path $exe) { throw "It is still there" }
       - name: Try the portable one
         run: |
@@ -276,9 +302,11 @@ jobs:
   publish:
     name: Publish
     needs: [try-linux, try-windows]
-    if: github.event_name == 'push' && github.ref_type == 'tag'
+    if: needs.try-linux.outputs.tag != ''
     runs-on: ubuntu-26.04
     timeout-minutes: 10
+    env:
+      TAG: ${{ needs.try-linux.outputs.tag }}
     permissions:
       contents: write
       # To sign where the packages were built.
@@ -309,17 +337,32 @@ jobs:
           done
       - name: Say what is new
         run: |
-          before=$(git describe --tags --abbrev=0 --match 'v*' "$GITHUB_REF_NAME^" 2>/dev/null || true)
+          before=$(git describe --tags --abbrev=0 --match 'v*' "$GITHUB_SHA^" 2>/dev/null || true)
           {
+            if [[ $TAG == nightly-* ]]; then
+              printf 'A nightly version, made from the newest changes. It is less tested and can have bugs. New since Zeph %s:\n\n' "${before#v}"
+            fi
             # The app shows the lines that begin with a dash. The commit that sets the version says nothing new.
-            git log --no-merges --invert-grep --grep='^Zeph [0-9.]*$' --format='- %s' "${before:+$before..}$GITHUB_REF_NAME" -- apps/desktop
+            git log --no-merges --invert-grep --grep='^Zeph [0-9.]*$' --format='- %s' "${before:+$before..}$GITHUB_SHA" -- apps/desktop
             cat .github/release-notes.md
           } > notes.md
           cat notes.md
       - name: Publish the release
         run: |
+          case $TAG in
+            nightly-*) kind=(--prerelease --target "$GITHUB_SHA" --title "Zeph ${TAG#nightly-} nightly") ;;
+            *) kind=(--verify-tag --title "Zeph ${TAG#v}") ;;
+          esac
           # It is a draft until every file is there.
-          url=$(gh release create "$GITHUB_REF_NAME" --verify-tag --title "Zeph ${GITHUB_REF_NAME#v}" --notes-file notes.md packages/* LICENSE THIRD-PARTY-NOTICES.txt)
+          url=$(gh release create "$TAG" "${kind[@]}" --notes-file notes.md packages/* LICENSE THIRD-PARTY-NOTICES.txt)
           printf '## Published\n\n%s\n' "$url" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}
+      - name: Keep only the newest five nightly versions
+        if: startsWith(env.TAG, 'nightly-')
+        run: |
+          gh release list --limit 100 --json tagName,publishedAt,isPrerelease --jq '
+            map(select(.isPrerelease and (.tagName | startswith("nightly-")))) | sort_by(.publishedAt) | reverse | .[5:][].tagName' |
+            while read -r old; do gh release delete "$old" --cleanup-tag --yes; done
         env:
           GH_TOKEN: ${{ github.token }}

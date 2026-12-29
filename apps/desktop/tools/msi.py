@@ -297,7 +297,7 @@ def installer(program, icon, version, arch):
              ("Zeph", None, "Zeph", None, 1, 1, "HOME", 0))
     db.table("FeatureComponents", "Feature_:*s38 Component_:*s72", ("Zeph", "Zeph"))
     db.table("File", "File:*s72 Component_:s72 FileName:l255 FileSize:i4 Version:S72 Language:S20 Attributes:I2 Sequence:i2",
-             ("zeph.exe", "Zeph", "zeph.exe", len(program), version + ".0", "1033", 512, 1))
+             ("zeph.exe", "Zeph", "zeph.exe", len(program), ".".join((version.split(".") + ["0"])[:4]), "1033", 512, 1))
     db.table("Media", "DiskId:*i2 LastSequence:i2 DiskPrompt:L64 Cabinet:S255 VolumeLabel:S32 Source:S72", (1, 1, None, "#zeph.cab", None, None))
     db.table("Registry", "Registry:*s72 Root:i2 Key:l255 Name:L255 Value:L0 Component_:s72",
              ("Product", 1, "Software\\Zeph", "Product", "[ProductCode]", "Zeph"))
@@ -334,7 +334,8 @@ def installer(program, icon, version, arch):
              ("WriteRegistryValues", None, 5000), ("RegisterUser", None, 6000), ("RegisterProduct", None, 6100), ("PublishFeatures", None, 6300),
              ("PublishProduct", None, 6400), ("InstallFinalize", None, 6600), ("Setup", here, 6610))
     # What was set up without an installer has only our own entry.
-    again, back = f'(Installed OR SAME OR (LISTED="{version}" AND NOT OLDER AND NOT NEWER))', "NEWER"
+    # Windows compares three parts of a version. The fourth, of a nightly one, is only in our entry.
+    again, back = f'(Installed OR (SAME AND NOT LISTED) OR (LISTED="{version}" AND NOT OLDER AND NOT NEWER))', "NEWER"
     update = f"(OLDER OR LISTED) AND NOT NEWER AND NOT {again}"
     db.table("InstallUISequence", steps,
              ("FindRelatedProducts", None, 25), ("AppSearch", None, 50), ("CostInitialize", None, 800), ("FileCost", None, 900), ("CostFinalize", None, 1000),
