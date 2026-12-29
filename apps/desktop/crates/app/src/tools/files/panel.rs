@@ -51,12 +51,16 @@ pub fn details(a: &mut App, i: &Item, r: &Row, d: &mut Details) {
         }
         if !i.dir {
             d.facts.push(("Size".into(), files::size(f.size)));
+            // Early, as below a picture there is room for three.
+            let mut tags = f.tags.0.clone();
+            tags.sort_by_key(|t| t.0);
+            d.facts.extend(tags.into_iter().take(5).map(|(t, v)| (t.name().into(), v)));
             if f.lines > 0 {
                 d.facts.push(("Lines".into(), f.lines.to_string()));
             }
             d.facts.push(("Changed".into(), time::ago(f.modified, &a.world.zone)));
-            // The row of what was found inside tells the line instead.
-            let first = if a.facts_at.is_some() { 0 } else { d.facts.len() };
+            // Rows of what was found in it, or in its details, don't tell that.
+            let first = if r.note == i.place() { d.facts.len() } else { 0 };
             d.facts.insert(first, ("Where".into(), i.place()));
             d.tags.push((Glyph::File, f.kind.clone(), None));
             // These narrow the search down to others like it.

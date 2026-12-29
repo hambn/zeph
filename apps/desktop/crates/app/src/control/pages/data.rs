@@ -17,7 +17,7 @@ impl ControlApp {
         if f.habits {
             habits = habits.button("Forget", ask("Forget what you use most? Suggestions start from nothing again.", "Forget", Do::ForgetHabits));
         }
-        let mut cache = Row::line(Glyph::Stack, "Kept for speed", format!("{} of file names, covers and pages; it comes back by itself", files::size(f.cache)));
+        let mut cache = Row::line(Glyph::Stack, "Kept for speed", format!("{} of file names, their details, covers and pages; it comes back by itself", files::size(f.cache)));
         if f.cache > 0 {
             cache = cache.button("Empty", Do::EmptyCache);
         }

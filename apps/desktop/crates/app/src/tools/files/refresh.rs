@@ -4,9 +4,13 @@
 use crate::item::Mode;
 use crate::launcher::App;
 use crate::prefs;
+use crate::desk;
 use crate::work::{Done, Lane};
 use engine::files;
-use std::time::Duration;
+use std::time::{Duration, Instant};
+
+/// So long after the start other programs have started too.
+const FIRST: Duration = Duration::from_secs(30);
 
 /// How often drives are looked through that cannot tell what changed.
 pub fn every(a: &App) -> Duration {
@@ -15,6 +19,34 @@ pub fn every(a: &App) -> Duration {
         "Every day" => 86400,
         _ => 600,
     })
+}
+
+impl App {
+    /// Look for new files now and then while nobody sees the launcher, so that
+    /// all is there when somebody does. Gives after how many milliseconds to
+    /// come back.
+    pub fn keep_ready(&mut self, unseen: bool) -> Option<u32> {
+        // One that does not stay has better things to do in its last seconds.
+        let on = self.world.has(Mode::Files) && prefs::get(&self.world.set, "files.refresh") != "Only while in use";
+        if !unseen || !on || !self.world.stays() || desk::pretending() {
+            return None;
+        }
+        let now = Instant::now();
+        let next = *self.tools.files.next.get_or_insert(now + FIRST);
+        if now < next {
+            return Some((next - now).as_millis() as u32 + 1);
+        }
+        self.tools.files.next = Some(now + every(self));
+        if !sys::on_battery() {
+            if files::stale() {
+                self.index();
+            } else {
+                // What takes long is not done more often than that.
+                self.follow(every(self).max(Duration::from_secs(3600)));
+            }
+        }
+        Some(every(self).as_millis() as u32)
+    }
 }
 
 pub fn refresh(a: &mut App) {
@@ -34,7 +66,7 @@ pub fn refresh(a: &mut App) {
         if files::stale() {
             a.index();
         } else if files::due() {
-            a.follow();
+            a.follow(every(a));
         }
     }
 }

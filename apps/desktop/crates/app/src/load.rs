@@ -101,6 +101,7 @@ heap! {
     engine::apps::Action: name exec;
     engine::files::Item: path name;
     engine::files::Hit: item line;
+    engine::files::Found: files details;
     host::system::Panel: id name about icon group line;
     engine::clips::Clip: text;
     engine::library::Kept: word text;

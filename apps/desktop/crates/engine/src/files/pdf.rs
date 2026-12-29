@@ -4,13 +4,17 @@
 //! together, and what the letters of each font stand for. Where a word or a
 //! line ends is not written there, so it is seen from where the letters go.
 
+mod info;
+pub use info::info;
+
 use std::collections::HashMap;
 use std::rc::Rc;
 use sys::inflate::zlib;
 
 #[derive(Clone, Debug, PartialEq)]
 enum Obj {
-    Number(f32),
+    /// Places in a large file need all of these digits.
+    Number(f64),
     Name(String),
     Text(Vec<u8>),
     List(Vec<Obj>),
@@ -31,7 +35,10 @@ impl Dict {
 
 impl Obj {
     fn number(&self) -> Option<f32> {
-        if let Obj::Number(n) = self { Some(*n) } else { None }
+        if let Obj::Number(n) = self { Some(*n as f32) } else { None }
+    }
+    fn whole(&self) -> Option<u64> {
+        if let Obj::Number(n) = self { (*n >= 0.0).then_some(*n as u64) } else { None }
     }
     fn name(&self) -> Option<&str> {
         if let Obj::Name(n) = self { Some(n) } else { None }
@@ -226,12 +233,12 @@ impl<'a> Reader<'a> {
     }
 }
 
-fn number(w: &[u8]) -> Option<f32> {
+fn number(w: &[u8]) -> Option<f64> {
     if !matches!(w.first()?, b'0'..=b'9' | b'+' | b'-' | b'.') {
         return None;
     }
     let t = std::str::from_utf8(w).ok()?;
-    t.parse().ok().or_else(|| t.trim_start_matches('-').parse().ok().map(|n: f32| -n)).filter(|n: &f32| n.is_finite())
+    t.parse().ok().or_else(|| t.trim_start_matches('-').parse().ok().map(|n: f64| -n)).filter(|n: &f64| n.is_finite())
 }
 
 fn hex(b: &[u8]) -> Vec<u8> {
@@ -798,7 +805,7 @@ impl Pages<'_> {
                         for o in v {
                             match o {
                                 Obj::Text(t) => self.show(t, &s, &mut at),
-                                Obj::Number(n) => at = times(&[1.0, 0.0, 0.0, 1.0, -n / 1000.0 * s.size * s.stretch, 0.0], &at),
+                                Obj::Number(n) => at = times(&[1.0, 0.0, 0.0, 1.0, -*n as f32 / 1000.0 * s.size * s.stretch, 0.0], &at),
                                 _ => {}
                             }
                         }

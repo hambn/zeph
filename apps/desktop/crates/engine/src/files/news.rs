@@ -17,7 +17,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// News that have grown larger than this become part of the list.
-const SMALL: usize = 2 << 20;
+pub const SMALL: usize = 2 << 20;
 /// Even lists that are kept up to date are made anew after so long.
 const WEEK: u64 = 7 * 86400;
 /// How often the notes of the drives are read for the second list.
@@ -174,7 +174,7 @@ pub fn counted(base: &Path, list: &str, mut f: impl FnMut(Part)) -> io::Result<(
     each(&List::open(&list::path(base, list))?, &news, &mut f)
 }
 
-fn each(main: &List, news: &[u8], f: &mut impl FnMut(Part)) -> io::Result<()> {
+pub fn each(main: &List, news: &[u8], f: &mut impl FnMut(Part)) -> io::Result<()> {
     let told = Told::by(news);
     main.each(|p| {
         if !told.has(p.dir) {
@@ -281,7 +281,7 @@ fn apply(base: &Path, list: &str, walk: &Walk, changed: &Changed, slow: bool) ->
     let size = news.len() + more.len() as usize;
     more.finish(&path)?;
     let more = List::open(&path)?;
-    let done = if size <= SMALL { add(&mut news, &more).and_then(|_| dirs::write(&list::news_path(base, list), &news)) } else { merge(base, list, &main, &news, &more) };
+    let done = if size <= SMALL { add(&mut news, &more).and_then(|_| dirs::write(&list::news_path(base, list), &news)) } else { merge(base, list, &main, &news, Some(&more)) };
     drop(more);
     let _ = std::fs::remove_file(path);
     done.map(|_| new)
@@ -297,7 +297,7 @@ fn add(news: &mut Vec<u8>, more: &List) -> io::Result<()> {
 }
 
 /// Make one list of all.
-fn merge(base: &Path, list: &str, main: &List, news: &[u8], more: &List) -> io::Result<()> {
+pub fn merge(base: &Path, list: &str, main: &List, news: &[u8], more: Option<&List>) -> io::Result<()> {
     let mut out = Out::new(base, list)?;
     let mut done = Ok(());
     each(main, news, &mut |p| {
@@ -305,10 +305,12 @@ fn merge(base: &Path, list: &str, main: &List, news: &[u8], more: &List) -> io::
             done = out.put(&p);
         }
     })?;
-    more.each(|p| {
-        if done.is_ok() {
-            done = out.put(&p);
-        }
+    more.map_or(Ok(()), |m| {
+        m.each(|p| {
+            if done.is_ok() {
+                done = out.put(&p);
+            }
+        })
     })?;
     done?;
     out.finish(&list::path(base, list))?;
@@ -471,5 +473,18 @@ mod tests {
         // Notes that were begun anew say nothing about before.
         state.drives[0].1.0 += 1;
         assert!(super::follow(&s.base, OWN, &s.walk(), &mut state, false).is_err());
+    }
+
+    /// How long it takes to look for changes on this computer, with the lists
+    /// in `XDG_CACHE_HOME`.
+    #[test]
+    #[ignore]
+    fn measure_catching_up() {
+        super::super::build_index(&|| {}).unwrap();
+        for (what, after) in [("own", 3600), ("own again", 3600), ("everything", 0)] {
+            let (t, cpu) = (Instant::now(), sys::thread_time());
+            let new = catch_up(Duration::from_secs(after)).unwrap();
+            eprintln!("{what}: {new} in {:?}, {:?} of the processor", t.elapsed(), sys::thread_time() - cpu);
+        }
     }
 }

@@ -40,7 +40,8 @@ pub const ABOUT: About = About {
 const PREFS: &[Pref] = prefs! {
     "files.words" "Keywords" "Typed before a space on the first page" Text("f, file, files"), "f, file, files, find";
     "files.skip" "Folders to leave out" "By name or by path, with commas between them" Text("Archive, ~/Work/old"), "";
-    "files.refresh" "Look for new files" "How often folders are looked through for changes, while in use. Drives that tell what changed (NTFS on Windows) don't wait for it" Choice(&["Every 10 minutes", "Every hour", "Every day"]), "Every 10 minutes";
+    "files.refresh" "Look for new files" "So that they are found at once, also while Zeph is closed. Never on battery then, and only when nothing else needs the computer" Choice(&["Every 10 minutes", "Every hour", "Every day", "Only while in use"]), "Every 10 minutes";
+    "files.details" "Search details" "Who made it, its title, when a photo was taken and with what: read from music, pictures, videos and documents beforehand, and kept on this computer" Switch, "yes";
     "files.inside" "Search inside files" "After names, look for the words in texts and documents. Files are read only while you search, and nothing is sent anywhere" Choice(&["Everywhere", "Only in Files", "Never"]), "Everywhere";
     "files.home" "In every search" "Files among the results of the first page" Switch, "yes";
 };
@@ -76,6 +77,7 @@ impl Tool for Files {
     }
 
     fn settle(&self, a: &mut App) {
+        files::keep_details(prefs::on(&a.world.set, "files.details"));
         if files::leave_out(&prefs::list(&a.world.set, "files.skip")) && a.world.opened > 0 {
             a.index();
         }

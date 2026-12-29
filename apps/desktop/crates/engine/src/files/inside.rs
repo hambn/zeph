@@ -4,6 +4,7 @@
 //! files are, and work all the time. The files are read when somebody searches,
 //! those first that are most likely meant, and it ends when enough was found.
 
+use super::details::Searching;
 use super::find::{Ask, Open, Want, open};
 use super::index::{FILLED, OWN, REST, Tells};
 use super::list::{Line, Part, Sort as PartSort, Told, lines, parts};
@@ -312,6 +313,7 @@ pub fn inside(a: &Ask, tell: impl FnMut(Vec<Hit>)) -> Vec<Hit> {
 
 pub fn inside_in(base: &Path, a: &Ask, mut tell: impl FnMut(Vec<Hit>)) -> Vec<Hit> {
     let Some(words) = Words::new(a.text) else { return Vec::new() };
+    let _first = Searching::begin();
     let mut collect = Collect::new(a);
     let old = before(a);
     let (time, bytes) = if a.brief { BRIEF } else { FULL };

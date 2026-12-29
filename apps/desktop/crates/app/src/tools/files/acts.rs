@@ -36,7 +36,11 @@ pub fn trash(a: &mut App, v: Vec<String>) {
             bad = Some(e);
         }
     }
-    a.tools.files.found.retain(|i| !v.contains(&i.path));
+    let found = &mut a.tools.files.found;
+    // So many of the first ones stay.
+    found.sure = found.files.iter().take(found.sure).filter(|i| !v.contains(&i.path)).count();
+    found.files.retain(|i| !v.contains(&i.path));
+    found.details.retain(|h| !v.contains(&h.item.path));
     a.tools.files.inside.retain(|h| !v.contains(&h.item.path));
     a.tools.files.recent.retain(|i| !v.contains(&i.0.path));
     match bad {

@@ -103,6 +103,28 @@ pub fn lower_priority() {
     }
 }
 
+/// The same, and for the drive as well: for work that nobody waits for.
+pub fn lowest_priority() {
+    lower_priority();
+    #[cfg(all(target_os = "linux", target_arch = "x86_64"))]
+    const IOPRIO_SET: c_long = 251;
+    #[cfg(all(target_os = "linux", not(target_arch = "x86_64")))]
+    const IOPRIO_SET: c_long = 30;
+    // The calling thread, and the class of those that read when nobody else does.
+    #[cfg(target_os = "linux")]
+    unsafe {
+        syscall(IOPRIO_SET, 1 as c_long, 0 as c_long, (3 << 13) as c_long);
+    }
+}
+
+/// Whether the computer runs from its battery.
+pub fn on_battery() -> bool {
+    let says = |dir: &Path, what: &str, is: &str| std::fs::read_to_string(dir.join(what)).is_ok_and(|t| t.trim() == is);
+    // Mice and keyboards have batteries too, and say that those are theirs.
+    let empties = |dir: &Path| says(dir, "type", "Battery") && says(dir, "status", "Discharging") && !says(dir, "scope", "Device");
+    std::fs::read_dir("/sys/class/power_supply").into_iter().flatten().flatten().any(|e| empties(&e.path()))
+}
+
 // ---- memory maps -------------------------------------------------------
 
 /// A mapped region: a read-only file, or shared memory for pixels.

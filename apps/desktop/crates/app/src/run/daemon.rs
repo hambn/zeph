@@ -60,6 +60,9 @@ pub fn run(first: Option<&str>) {
             l.app.close();
             trim = Some(Instant::now() + SETTLES);
         }
+        if std::mem::take(&mut l.app.gives_back) && !l.host.visible() {
+            trim = trim.or(Some(Instant::now()));
+        }
         // Not at once: whoever opens it again soon would wait for it all.
         if trim.is_some_and(|t| t <= Instant::now()) {
             trim = None;
@@ -71,6 +74,7 @@ pub fn run(first: Option<&str>) {
         // Nobody is to notice that a newer version takes its place.
         let unseen = !l.host.visible() && !l.host.holds_copy() && l.app.want_show.is_none();
         let update = l.app.keep_new(unseen);
+        let ready = l.app.keep_ready(unseen);
         // Something copied from here lives only as long as this program does.
         let leaving = !l.host.visible() && !l.app.world.stays() && !l.host.holds_copy();
         closed = leaving.then(|| closed.unwrap_or_else(Instant::now));
@@ -91,7 +95,7 @@ pub fn run(first: Option<&str>) {
             Some(l.app.idle())
         };
         let trims = trim.map(|t| t.saturating_duration_since(Instant::now()).as_millis() as u32 + 1);
-        let wait = wait.into_iter().chain(update).chain(trims).min();
+        let wait = wait.into_iter().chain(update).chain(ready).chain(trims).min();
         l.host.no_pictures = !l.app.tools.clipboard.pictures || !l.app.world.has(Mode::Clipboard);
         l.host.events(wait, &mut events);
         if l.host.lost {

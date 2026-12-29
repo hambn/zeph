@@ -1,5 +1,6 @@
 //! What a file is and holds.
 
+use super::tags::{self, Tags};
 use super::{Item, list, text};
 use crate::{dirs, mime, os};
 use std::io::Read;
@@ -19,6 +20,8 @@ pub struct Facts {
     pub pixels: Option<(usize, usize)>,
     pub lines: usize,
     pub text: String,
+    /// What it says about itself.
+    pub tags: Tags,
 }
 
 /// `at` is a place in it that was found, which the text should show.
@@ -60,6 +63,9 @@ pub fn facts(path: &str, at: Option<usize>) -> Option<Facts> {
                 f.kind = "Text".into();
             }
         }
+    }
+    if tags::may(&text::ending(path).to_lowercase()) && let Some((mut file, m)) = text::open(path) {
+        f.tags = tags::read(&mut file, m.len());
     }
     if let Some(t) = at.and_then(|at| text::near(path, at)) {
         f.text = t;

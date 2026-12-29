@@ -155,21 +155,10 @@ pub fn forget() {
 /// Whether Windows blurs now. Where it doesn't, glass would be black.
 pub fn works() -> bool {
     static DRAWS: OnceLock<bool> = OnceLock::new();
-    #[repr(C)]
-    struct Power {
-        states: [u8; 4],
-        seconds: [u32; 2],
-    }
-    #[link(name = "kernel32", kind = "raw-dylib")]
-    unsafe extern "system" {
-        fn GetSystemPowerStatus(out: *mut Power) -> i32;
-    }
-    let mut power = Power { states: [0; 4], seconds: [0; 2] };
-    unsafe { GetSystemPowerStatus(&mut power) };
     let wanted = registry::number(Root::User, "Software\\Microsoft\\Windows\\CurrentVersion\\Themes\\Personalize", "EnableTransparency") != Some(0);
     let forced = registry::number(Root::Machine, "SOFTWARE\\Microsoft\\Windows\\Dwm", "ForceEffectMode") == Some(2);
     // Saving the battery turns it off, and so does working from afar.
-    wanted && power.states[3] == 0 && (forced || unsafe { GetSystemMetrics(0x1000) } == 0 && *DRAWS.get_or_init(has_graphics)) && rounds()
+    wanted && !sys::saves_battery() && (forced || unsafe { GetSystemMetrics(0x1000) } == 0 && *DRAWS.get_or_init(has_graphics)) && rounds()
 }
 
 /// Whether there is a graphics processor, and not only Windows drawing itself.

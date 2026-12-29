@@ -31,6 +31,7 @@ unsafe extern "system" {
     fn GetProcessHeap() -> Handle;
     fn HeapCompact(heap: Handle, flags: u32) -> usize;
     fn K32EmptyWorkingSet(process: Handle) -> i32;
+    fn GetSystemPowerStatus(out: *mut Power) -> i32;
 }
 
 #[link(name = "user32", kind = "raw-dylib")]
@@ -39,6 +40,29 @@ unsafe extern "system" {
     fn GetWindowThreadProcessId(window: Handle, pid: *mut u32) -> u32;
     fn IsWindowVisible(window: Handle) -> i32;
     fn PostMessageW(window: Handle, message: u32, w: usize, l: isize) -> i32;
+}
+
+#[repr(C)]
+struct Power {
+    states: [u8; 4],
+    seconds: [u32; 2],
+}
+
+/// Whether it is plugged in, how full the battery is, and whether it is saved.
+fn power() -> [u8; 4] {
+    let mut p = Power { states: [0xff, 0xff, 0xff, 0], seconds: [0; 2] };
+    unsafe { GetSystemPowerStatus(&mut p) };
+    p.states
+}
+
+/// Whether the computer runs from its battery.
+pub fn on_battery() -> bool {
+    power()[0] == 0
+}
+
+/// Whether Windows does less to make the battery last.
+pub fn saves_battery() -> bool {
+    power()[3] != 0
 }
 
 /// How long the processor worked for the calling thread.
@@ -109,6 +133,12 @@ pub fn trim_memory() {
 /// Run the calling thread only when nothing else wants the processor.
 pub fn lower_priority() {
     unsafe { SetThreadPriority(GetCurrentThread(), -2) };
+}
+
+/// The same, and for the drive as well: for work that nobody waits for.
+pub fn lowest_priority() {
+    // THREAD_MODE_BACKGROUND_BEGIN
+    unsafe { SetThreadPriority(GetCurrentThread(), 0x10000) };
 }
 
 // ---- memory maps -------------------------------------------------------

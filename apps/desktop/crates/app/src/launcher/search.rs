@@ -3,7 +3,7 @@
 use crate::extensions::list::{extended, extension_row};
 use crate::tools::apps::list::found_apps;
 use crate::tools::colours::list::colors_named;
-use crate::tools::files::list::{INSIDE, inside, walked};
+use crate::tools::files::list::{DETAILS, INSIDE, by_details, inside, walked};
 use crate::tools::library::list::kept_row;
 use crate::tools::session::list::power_rows;
 use crate::tools::system::list::panels;
@@ -175,8 +175,9 @@ pub fn all(a: &App, text: &str) -> List {
         _ => 3,
     });
     let known = |p: &str| a.tools.files.places.iter().any(|x| x.path.trim_end_matches('/') == p);
-    let files = a.tools.files.found.iter().filter(|i| !known(&i.path)).filter(|i| a.tools.files.found_for == text || score(&q, &fold(&i.name)) > 45.0);
+    let files = a.tools.files.found.files.iter().filter(|i| !known(&i.path)).filter(|i| a.tools.files.found_for == text || score(&q, &fold(&i.name)) > 45.0);
     groups.push(Group::last("Files", files.take(9).cloned().map(file_row).collect()));
+    groups.push(Group::last(DETAILS, by_details(a, text).into_iter().take(5).collect()));
     if q.len() > 2 && a.world.has(Mode::Windows) && prefs::on(&a.world.set, "windows.home") {
         groups.push(Group::of("Windows", windows(a, text).into_iter().filter(|r| r.0 >= 60.0).collect(), 3));
     }
@@ -186,7 +187,7 @@ pub fn all(a: &App, text: &str) -> List {
     }
     // Below all others: these come late, and must not take the place of one
     // that is about to be opened.
-    groups.push(Group::last(INSIDE, inside(a, text, &a.tools.files.found)));
+    groups.push(Group::last(INSIDE, inside(a, text)));
     let mut heads = Vec::new();
     for g in groups.into_iter().filter(|g| !g.rows.is_empty()) {
         heads.push((out.len(), g.name.to_string()));

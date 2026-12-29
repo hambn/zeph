@@ -49,6 +49,8 @@ pub struct App {
     pub tools: tools::State,
     pub extensions: extensions::State,
     pub auto: Auto,
+    /// Something large is done, so that memory can be given back.
+    pub gives_back: bool,
 
     // ---- what is asked ----
     pub mode: Mode,
@@ -115,6 +117,7 @@ impl App {
             tools: tools::State::load(),
             extensions: extensions::State::default(),
             auto: Auto::default(),
+            gives_back: false,
             mode: Mode::Home,
             field: Field::default(),
             filters: Vec::new(),

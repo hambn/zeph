@@ -3,13 +3,19 @@
 //! The first list is looked through name by name, with room for slips of the
 //! finger. The second one is twenty times as long, so it is searched for the
 //! words as they are, which takes no longer.
+//!
+//! What fits is told in this order: names, then files in folders with such a
+//! path, then what files say about themselves, and guesses last.
 
+mod details;
+
+use super::details::Searching;
 use super::index::{self, OWN, REST};
 use super::list::{self, Line, List, Part, Quick, Sort, Told, parts};
-use super::{Item, helping, within};
+use super::{Hit, Item, helping, within};
 use crate::kinds::Kind;
 use crate::{dirs, os, search};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::OsStr;
 use std::hash::BuildHasherDefault;
 use std::path::Path;
@@ -75,6 +81,18 @@ pub struct Ask<'a> {
     pub mine: u64,
 }
 
+/// What was found, the best first.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Found {
+    /// By their names, or by those of their folders.
+    pub files: Vec<Item>,
+    /// So many of these come before the details: the others are guesses, or
+    /// hidden, or belong to programs.
+    pub sure: usize,
+    /// By what they say about themselves.
+    pub details: Vec<Hit>,
+}
+
 /// How many files may be looked at for one search, which reads the disk.
 const LOOKS: usize = 500_000;
 /// A name with this score holds what was typed, or its words begin with it.
@@ -88,6 +106,11 @@ const BEGINS: f32 = 65.0;
 const BEHIND: f32 = 50.0;
 /// The very name that was typed is likely meant, wherever it is.
 const EXACT_BEHIND: f32 = 25.0;
+/// Files in a folder with such a path come after names that fit, however good
+/// the folder is, and each folder below it is worth less.
+const PLACED: f32 = 24.0;
+/// So many of these folders are looked into, the best ones.
+const FOLDERS: usize = 8;
 /// How many threads search.
 const THREADS: usize = 4;
 /// What was found so far is shown when the rest takes longer than this.
@@ -119,6 +142,8 @@ struct Query<'a> {
     bits: u64,
     /// When there are several: each, to find in names and folders.
     words: Vec<(String, Word)>,
+    /// They were put in quotes: only all of them, just so, count.
+    exact: bool,
     /// The folder's path has to hold this.
     in_dir: Option<(String, Word)>,
     want: &'a Want,
@@ -137,7 +162,8 @@ struct Query<'a> {
 
 impl<'a> Query<'a> {
     fn new(a: &Ask<'a>) -> Query<'a> {
-        let q = search::fold(&dirs::ours(a.text.trim()));
+        let quoted = a.text.trim().strip_prefix('"').map(|t| t.trim_end_matches('"'));
+        let q = search::fold(&dirs::ours(quoted.unwrap_or(a.text).trim()));
         // A slash asks for the folder as well: "music/live".
         let (in_dir, text) = match q.rsplit_once('/') {
             Some((d, n)) => (Some(d.trim_start_matches('~').to_string()).filter(|d| !d.is_empty()), n.trim().to_string()),
@@ -157,6 +183,7 @@ impl<'a> Query<'a> {
             bits: bits(text.replace(' ', "").as_bytes()),
             newest: text.is_empty() && in_dir.is_none(),
             hidden: text.starts_with('.') || a.want.under.as_deref().is_some_and(index::is_rest),
+            exact: quoted.is_some(),
             in_dir: in_dir.map(|d| (d.clone(), Word::new(d.as_bytes()))),
             home: dirs::text(&dirs::home()),
             now: SystemTime::now(),
@@ -203,9 +230,10 @@ impl<'a> Query<'a> {
 
     /// Which of several words begin one in the folder's path, as bits.
     fn placed(&self, dir: &str) -> u32 {
-        if self.words.len() < 2 {
-            return 0;
-        }
+        if self.words.len() < 2 || self.exact { 0 } else { self.in_path(dir) }
+    }
+
+    fn in_path(&self, dir: &str) -> u32 {
         let dir = dir.strip_prefix(&self.home).unwrap_or(dir);
         let folded = if dir.is_ascii() { None } else { Some(search::fold(dir)) };
         let dir = folded.as_deref().unwrap_or(dir).as_bytes();
@@ -244,8 +272,27 @@ impl<'a> Query<'a> {
     /// What changed lately is more likely meant. With how many days ago that was.
     fn fresh(&self, m: &std::fs::Metadata) -> (f32, f32) {
         let days = m.modified().ok().and_then(|t| self.now.duration_since(t).ok()).map_or(0.0, |d| d.as_secs_f32() / 86400.0);
-        (6.0 / (1.0 + days / 7.0), days)
+        (lately(days), days)
     }
+
+    /// How many folders further down than one whose path has all the words
+    /// this one is.
+    fn below(&self, dir: &str) -> Option<usize> {
+        let all = (1u32 << self.words.len()) - 1;
+        if self.text.chars().count() < 3 || self.in_dir.is_some() || self.exact || self.in_path(dir) != all {
+            return None;
+        }
+        let mut at = dir;
+        let mut n = 0;
+        while let Some((above, _)) = at.rsplit_once('/').filter(|a| self.in_path(a.0) == all) {
+            (at, n) = (above, n + 1);
+        }
+        Some(n)
+    }
+}
+
+fn lately(days: f32) -> f32 {
+    6.0 / (1.0 + days / 7.0)
 }
 
 /// Whether a text holds a word, and if so whether one there begins with it.
@@ -262,15 +309,19 @@ fn begins(text: &[u8], w: &Word) -> Option<bool> {
 }
 
 /// The best ones found so far.
-struct Best {
-    all: Vec<(f32, Item)>,
+struct Best<T> {
+    all: Vec<(f32, T)>,
     keep: usize,
     /// What it takes to get in.
     floor: f32,
 }
 
-impl Best {
-    fn add(&mut self, s: f32, i: Item) {
+impl<T> Best<T> {
+    fn new(keep: usize, floor: f32) -> Best<T> {
+        Best { all: Vec::new(), keep, floor }
+    }
+
+    fn add(&mut self, s: f32, i: T) {
         self.all.push((s, i));
         if self.all.len() > self.keep * 2 {
             self.sort();
@@ -287,20 +338,29 @@ impl Best {
 /// The best matches in the lists. `early` is handed what the first one gave
 /// when the second takes long; it stays where it was in what comes then.
 /// Without a name to look for, what changed last comes first.
-pub fn find(a: &Ask, early: impl FnOnce(Vec<Item>)) -> Vec<Item> {
+pub fn find(a: &Ask, early: impl FnOnce(Found)) -> Found {
     find_in(&dirs::cache(), a, early)
 }
 
-pub fn find_in(base: &Path, a: &Ask, early: impl FnOnce(Vec<Item>)) -> Vec<Item> {
+pub fn find_in(base: &Path, a: &Ask, early: impl FnOnce(Found)) -> Found {
     let q = Query::new(a);
     if q.text.is_empty() && q.in_dir.is_none() && !a.want.any() {
-        return Vec::new();
+        return Found::default();
     }
+    let _first = Searching::begin();
     let begun = Instant::now();
     let used = opened(&q, a.used);
     let floor = |v: &[(f32, Item)]| if v.len() >= a.limit * 2 { v[a.limit * 2 - 1].0 } else { f32::MIN };
-    let mut own = pass(&q, &open(base, OWN), Look::Names, a.limit, f32::MIN, &mut || {});
+    let (mut own, folders) = pass(&q, &open(base, OWN), Look::Names, a.limit, f32::MIN, &mut || {});
     own.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let sure = |o: &(f32, Item)| q.newest || o.0 > FITS - 20.0;
+    // Not when there is no room for them.
+    let placed = if own.iter().take_while(|o| sure(o)).count() < a.limit { placed(&q, folders, if a.brief { 3 } else { a.limit / 3 }) } else { Vec::new() };
+    let details = details::look(&q, base, a.limit);
+    if !details.is_empty() {
+        // Then nobody has to guess.
+        own.retain(sure);
+    }
 
     let mut shown: Vec<Item> = Vec::new();
     let mut rest = Vec::new();
@@ -310,35 +370,59 @@ pub fn find_in(base: &Path, a: &Ask, early: impl FnOnce(Vec<Item>)) -> Vec<Item>
         let mut early = Some(early);
         let mut soon = || {
             if begun.elapsed() > EARLY && !q.over() && let Some(tell) = early.take() {
-                let sure = used.iter().chain(own.iter().filter(|o| q.newest || o.0 > FITS - 20.0)).cloned().collect();
-                shown = settle(&q, sure, a.limit);
-                tell(shown.clone());
+                shown = settle(&q, used.iter().chain(own.iter().filter(|o| sure(o))).chain(&placed).cloned().collect(), a.limit);
+                tell(Found { files: shown.clone(), sure: shown.len(), details: details.clone() });
             }
         };
-        rest = pass(&q, &lists, Look::Words, a.limit, floor(&own), &mut soon);
-        if used.len() + own.len() + rest.len() < 5 && !a.brief && q.text.len() > 4 {
-            rest = pass(&q, &lists, Look::Guesses, a.limit, f32::MIN, &mut soon);
+        rest = pass(&q, &lists, Look::Words, a.limit, floor(&own), &mut soon).0;
+        if details.is_empty() && used.len() + own.len() + placed.len() + rest.len() < 5 && !a.brief && !q.exact && q.text.len() > 4 {
+            rest = pass(&q, &lists, Look::Guesses, a.limit, f32::MIN, &mut soon).0;
         }
     }
     if q.over() {
-        return Vec::new();
+        return Found::default();
     }
     if a.brief {
         rest.retain(|r| r.0 > 0.0);
         rest.sort_by(|a, b| b.0.total_cmp(&a.0));
         rest.truncate(3);
     }
-    let all = settle(&q, used.into_iter().chain(own).chain(rest).collect(), a.limit + shown.len());
-    let new: Vec<Item> = all.into_iter().filter(|i| !shown.contains(i)).collect();
-    shown.extend(new);
+    // Behind the folders, which behind names that fit.
+    let late = own.iter().filter(|o| !sure(o)).chain(rest.iter().filter(|r| r.0 < PLACED * 2.0)).map(|i| &i.1.path);
+    let late: HashSet<String> = late.filter(|p| !used.iter().any(|u| u.1.path == **p)).cloned().collect();
+    let all = settle(&q, used.into_iter().chain(own).chain(placed).chain(rest).collect(), a.limit + shown.len());
+    let (late, first): (Vec<Item>, Vec<Item>) = all.into_iter().filter(|i| !shown.contains(i)).partition(|i| late.contains(&i.path));
+    shown.extend(first);
+    let sure = shown.len().min(a.limit);
+    shown.extend(late);
     shown.truncate(a.limit);
-    shown
+    Found { files: shown, sure, details }
+}
+
+/// What changed last in the best of the folders whose path has the words.
+fn placed(q: &Query, mut folders: Vec<(f32, String)>, limit: usize) -> Vec<(f32, Item)> {
+    folders.sort_by(|a, b| b.0.total_cmp(&a.0));
+    let mut out: Vec<(f32, Item)> = Vec::new();
+    for (s, dir) in folders.into_iter().take(FOLDERS) {
+        for e in std::fs::read_dir(&dir).into_iter().flatten().flatten().take(2000) {
+            let name = e.file_name();
+            let Some(name) = name.to_str().filter(|n| !os::files::hidden(&e, n)) else { continue };
+            // Folders in it are found by their own names, or not meant.
+            let Ok(m) = e.metadata() else { continue };
+            if m.is_file() && q.want.name(false, &search::fold(name)) && q.want.facts(&m, q.now) {
+                out.push((s + q.fresh(&m).0, item(&dir, name, false)));
+            }
+        }
+    }
+    out.sort_by(|a, b| b.0.total_cmp(&a.0));
+    out.truncate(limit);
+    out
 }
 
 /// The best of these that are still there.
 fn settle(q: &Query, mut v: Vec<(f32, Item)>, limit: usize) -> Vec<Item> {
     v.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let mut had = std::collections::HashSet::new();
+    let mut had = HashSet::new();
     let there = |(s, i): (f32, Item)| {
         if os::files::asleep(&i.path) {
             return Some((s, i));
@@ -360,6 +444,9 @@ fn opened(q: &Query, used: &[(String, f32)]) -> Vec<(f32, Item)> {
     let one = |(path, much): &(String, f32)| {
         let (dir, name) = path.trim_end_matches('/').rsplit_once('/')?;
         let low = search::fold(name);
+        if q.exact && !low.contains(&q.text) {
+            return None;
+        }
         let s = q.score(&low, bits(low.as_bytes())).filter(|s| *s >= FITS).or_else(|| q.score_placed(&low, q.placed(dir)).filter(|_| q.words.len() > 1))?;
         if !q.enters(dir) || os::files::asleep(path) {
             return None;
@@ -400,27 +487,26 @@ enum Look {
     Guesses,
 }
 
-/// Go through lists on several threads. What does not reach `floor` is left
-/// out. This thread calls `soon` now and then.
-fn pass(q: &Query, lists: &[Open], look: Look, limit: usize, floor: f32, soon: &mut dyn FnMut()) -> Vec<(f32, Item)> {
+/// Go through every part of some lists on several threads, each with what it
+/// has to `make`, and get that back. This thread calls `soon` now and then.
+fn across<S: Send>(q: &Query, lists: &[Open], make: impl Fn() -> S + Sync, part: impl Fn(&mut S, &Part, bool) + Sync, soon: &mut dyn FnMut()) -> Vec<S> {
     let told: Vec<Told> = lists.iter().map(|l| Told::by(&l.news)).collect();
     // The last one of each list is its news.
     let jobs: Vec<(usize, usize)> = lists.iter().enumerate().flat_map(|(i, l)| (0..=l.list.blocks()).map(move |b| (i, b))).collect();
     let (at, all) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
     let work = |soon: &mut dyn FnMut()| {
-        let mut s = Scan { q, look, rest: false, low: Vec::with_capacity(1024), best: Best { all: Vec::new(), keep: limit * 2, floor } };
+        let mut s = make();
         let mut block = Vec::new();
         while let Some((l, b)) = jobs.get(at.fetch_add(1, Relaxed)).filter(|_| !q.over()) {
             let (open, told) = (&lists[*l], &told[*l]);
-            s.rest = open.rest;
             if *b == open.list.blocks() {
-                parts(&open.news).filter(|p| p.sort != Sort::Gone).for_each(|p| s.part(&p));
+                parts(&open.news).filter(|p| p.sort != Sort::Gone).for_each(|p| part(&mut s, &p, open.rest));
             } else if open.list.read(*b, &mut block).is_ok() {
-                parts(&block).filter(|p| !told.has(p.dir)).for_each(|p| s.part(&p));
+                parts(&block).filter(|p| !told.has(p.dir)).for_each(|p| part(&mut s, &p, open.rest));
             }
             soon();
         }
-        all.lock().unwrap().append(&mut s.best.all);
+        all.lock().unwrap().push(s);
     };
     let threads = std::thread::available_parallelism().map_or(1, |n| n.get()).min(THREADS).min(jobs.len() / 2);
     std::thread::scope(|s| {
@@ -432,6 +518,22 @@ fn pass(q: &Query, lists: &[Open], look: Look, limit: usize, floor: f32, soon: &
     all.into_inner().unwrap()
 }
 
+/// Look for names. What does not reach `floor` is left out. Gives the folders
+/// as well whose path has all the words.
+fn pass(q: &Query, lists: &[Open], look: Look, limit: usize, floor: f32, soon: &mut dyn FnMut()) -> (Vec<(f32, Item)>, Vec<(f32, String)>) {
+    let make = || Scan { q, look, rest: false, low: Vec::with_capacity(1024), best: Best::new(limit * 2, floor), folders: Best::new(FOLDERS, f32::MIN) };
+    let part = |s: &mut Scan, p: &Part, rest| {
+        s.rest = rest;
+        s.part(p);
+    };
+    let (mut all, mut folders) = (Vec::new(), Vec::new());
+    for mut s in across(q, lists, make, part, soon) {
+        all.append(&mut s.best.all);
+        folders.append(&mut s.folders.all);
+    }
+    (all, folders)
+}
+
 /// One thread's way through a list.
 struct Scan<'a> {
     q: &'a Query<'a>,
@@ -439,7 +541,8 @@ struct Scan<'a> {
     rest: bool,
     /// Room to work in.
     low: Vec<u8>,
-    best: Best,
+    best: Best<Item>,
+    folders: Best<String>,
 }
 
 impl Scan<'_> {
@@ -451,6 +554,13 @@ impl Scan<'_> {
         // Close to home and folders come before deep files.
         let deep = p.dir.trim_end_matches('/').matches('/').count() as f32 * 0.8 - q.warm.get(p.dir).map_or(0.0, |w| w * 5.0);
         let placed = q.placed(p.dir);
+        if self.look == Look::Names && !q.text.is_empty() && !os::files::asleep(p.dir) && let Some(n) = q.below(p.dir) {
+            let days = q.now.duration_since(SystemTime::UNIX_EPOCH).map_or(0.0, |d| d.as_nanos() as f32 / 86400e9) - p.time as f32 / 86400e9;
+            let s = PLACED - n as f32 * 2.0 - deep + lately(if p.time > list::AGAIN { days.max(0.0) } else { 365.0 });
+            if s > self.folders.floor {
+                self.folders.add(s, p.dir.into());
+            }
+        }
         // Those whose age or size counts too.
         let mut looks: Vec<(f32, &str, bool)> = Vec::new();
         if self.look == Look::Words && !q.text.is_empty() {
@@ -523,6 +633,9 @@ impl Scan<'_> {
     fn line<'p>(&mut self, p: &Part<'p>, l: &Line<'p>, has: u64, deep: f32, placed: u32, looks: &mut Vec<(f32, &'p str, bool)>) {
         let q = self.q;
         let (Ok(name), Ok(low)) = (std::str::from_utf8(l.name), std::str::from_utf8(&self.low)) else { return };
+        if q.exact && !low.contains(&q.text) {
+            return;
+        }
         if !q.want.name(l.dir, low) || (q.text.is_empty() && l.hidden && !q.hidden) {
             return;
         }
@@ -588,7 +701,8 @@ mod tests {
     fn names_are_found() {
         let long = format!("{0}/{0}/{0}/a far away treasure.txt", "a folder with quite a long name so that the path gets longer than Windows likes".repeat(2));
         let s = scene("names", &["Work/Kite Report 2024.pdf", "Work/kite.txt", "Fun/my kites/x.png", "Fun/Čajovna Résumé.docx", "Fun/письмо другу.txt", "Fun/報告書.pdf", &long]);
-        assert_eq!(s.find("kite"), ["Work/kite.txt", "Work/Kite Report 2024.pdf", "Fun/my kites"]);
+        // At the end what is in a folder with that name.
+        assert_eq!(s.find("kite"), ["Work/kite.txt", "Work/Kite Report 2024.pdf", "Fun/my kites", "Fun/my kites/x.png"]);
         assert_eq!(s.find("2024 report"), ["Work/Kite Report 2024.pdf"]);
         assert_eq!(s.find("reprot 2024"), Vec::<String>::new());
         assert_eq!(s.find("resume"), ["Fun/Čajovna Résumé.docx"]);
@@ -603,13 +717,30 @@ mod tests {
         assert_eq!(s.find("fun zebra").len(), 0);
         // Narrowed down.
         let under = |p: String| Want { under: Some(p), ..Default::default() };
-        assert_eq!(s.find_with("kite", under(s.at("Fun")), &[]), ["Fun/my kites"]);
+        assert_eq!(s.find_with("kite", under(s.at("Fun")), &[]), ["Fun/my kites", "Fun/my kites/x.png"]);
         assert_eq!(s.find_with("kite", under(s.at("Wor")), &[]).len(), 0);
-        assert_eq!(s.find_with("kite", under(String::new()), &[]).len(), 3, "everywhere");
+        assert_eq!(s.find_with("kite", under(String::new()), &[]).len(), 4, "everywhere");
         assert_eq!(s.find_with("kite", Want { ends: vec!["pdf".into()], days: Some(1), below: Some(6), ..Default::default() }, &[]), ["Work/Kite Report 2024.pdf"]);
         assert_eq!(s.find_with("kite", Want { over: Some(6), ..Default::default() }, &[]).len(), 0);
         #[cfg(windows)]
-        assert_eq!(s.find_with("kite", under(s.at("fun").to_uppercase()), &[]), ["Fun/my kites"]);
+        assert_eq!(s.find_with("kite", under(s.at("fun").to_uppercase()), &[]), ["Fun/my kites", "Fun/my kites/x.png"]);
+        // Just so.
+        assert_eq!(s.find("\"kite report\""), ["Work/Kite Report 2024.pdf"]);
+        assert_eq!(s.find("\"report kite\"").len(), 0);
+    }
+
+    /// A path leads to what is in it, the nearest first, but not into folders
+    /// of programs.
+    #[test]
+    fn paths_are_found() {
+        let s = scene("paths", &["Trips/Rome 2023/a.jpg", "Trips/Rome 2023/food/b.jpg", "Trips/Rome 2023/.c.jpg", "Trips/Paris/d.jpg", "Rome.txt", "Rome/node_modules/e.jpg", "Work/trip.txt"]);
+        assert_eq!(s.find("trips rome"), ["Trips/Rome 2023", "Trips/Rome 2023/a.jpg", "Trips/Rome 2023/food/b.jpg"]);
+        let v = s.find("rome");
+        assert_eq!(v[..3], ["Rome", "Trips/Rome 2023", "Rome.txt"]);
+        assert!(v.contains(&"Trips/Rome 2023/a.jpg".into()) && !v.contains(&"Rome/node_modules/e.jpg".into()), "{v:?}");
+        let ends = Want { ends: vec!["jpg".into()], ..Default::default() };
+        let v = s.find_with("trips", ends, &[]);
+        assert_eq!((v.len(), v[2].as_str()), (3, "Trips/Rome 2023/food/b.jpg"));
     }
 
     /// Hidden files and those of programs are found after the user's own, and
@@ -641,9 +772,9 @@ mod tests {
         let s = scene("early", &["a kite.txt", ".kite", ".x/kite"]);
         let q = Ask { text: "kite", want: &Want::default(), limit: 2, brief: false, used: &[], turn: &AtomicU64::new(1), mine: 1 };
         let all = find_in(&s.base, &q, |_| {});
-        assert_eq!(all.len(), 2);
-        assert_eq!(all[0].name, "a kite.txt");
-        assert!(find_in(&s.base, &Ask { mine: 2, ..q }, |_| panic!("over")).is_empty());
+        assert_eq!(all.files.len(), 2);
+        assert_eq!(all.files[0].name, "a kite.txt");
+        assert_eq!(find_in(&s.base, &Ask { mine: 2, ..q }, |_| panic!("over")), Found::default());
     }
 
     /// Skipping a name early must not lose one that would have been found.
@@ -678,16 +809,17 @@ mod tests {
         }
         for q in std::env::var("ZEPH_FIND").unwrap_or("kite,readme,.zshrc,config.toml,a report,xq,project notes,libstdc".into()).split(',') {
             let mut took = Vec::new();
-            let mut all = Vec::new();
+            let mut all = Found::default();
             for _ in 0..15 {
                 let t = Instant::now();
                 let ask = Ask { text: q, want: &Want::default(), limit: 60, brief: false, used: &[], turn: &AtomicU64::new(1), mine: 1 };
-                all = find_in(&base, &ask, |v| eprintln!("  early {} after {:?}", v.len(), t.elapsed()));
+                all = find_in(&base, &ask, |v| eprintln!("  early {} after {:?}", v.files.len(), t.elapsed()));
                 took.push(t.elapsed());
             }
             took.sort();
-            eprintln!("{q}: {} in {:?} ({:?})", all.len(), took[7], took[0]);
-            all.iter().take(6).for_each(|i| eprintln!("    {}", i.path));
+            eprintln!("{q}: {} and {} in {:?} ({:?})", all.files.len(), all.details.len(), took[7], took[0]);
+            all.files.iter().take(6).for_each(|i| eprintln!("    {}", i.path));
+            all.details.iter().take(6).for_each(|h| eprintln!("    {}: {}", h.item.path, h.line));
         }
     }
 }

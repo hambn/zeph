@@ -1,5 +1,6 @@
 //! Finding files and folders, and describing them.
 
+mod details;
 mod facts;
 mod find;
 #[cfg(any(windows, test))]
@@ -12,13 +13,16 @@ mod pdf;
 mod places;
 #[cfg(test)]
 mod scene;
+mod tags;
 mod text;
+pub use details::{has_details, keep_details, read_details};
 pub use facts::{Facts, facts};
-pub use find::{Ask, Want, find};
+pub use find::{Ask, Found, Want, find};
 pub use inside::{Hit, inside, renew};
 pub use index::{Root, Roots, SYSTEM, Tells, build_index, endings, leave_out};
 pub use news::{Changed, Mark, catch_up, due, stale};
 pub use places::{Place, newest};
+pub use tags::{Tag, Tags};
 pub use text::forget;
 pub use crate::os::files::{BIN, asleep, empty_trash, places, recent, thumbnail, trash};
 

@@ -5,8 +5,9 @@ use crate::launcher::App;
 use crate::launcher::filters::Filter;
 use crate::prefs;
 use crate::tools::files::list::walked;
+use crate::tools::files::refresh;
 use crate::work::{Done, Lane};
-use engine::files::{self, Hit, Item};
+use engine::files::{self, Found, Hit};
 use std::collections::HashSet;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
@@ -60,7 +61,7 @@ impl App {
         // What came while the launcher is open. Searches again only when
         // something did.
         if files::due() {
-            self.follow();
+            self.follow(refresh::every(self));
         }
         let turn = self.tools.files.turn.clone();
         let brief = self.mode != Mode::Files;
@@ -70,7 +71,7 @@ impl App {
             if turn.load(Ordering::Relaxed) != mine {
                 return None;
             }
-            let found = |v: Vec<Item>| {
+            let found = |v: Found| {
                 let q = q.clone();
                 Box::new(move |a: &mut App| {
                     let f = &mut a.tools.files;

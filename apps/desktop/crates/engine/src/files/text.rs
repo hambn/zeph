@@ -248,7 +248,7 @@ struct Entry {
     len: u64,
 }
 
-struct Zip<'a> {
+pub(super) struct Zip<'a> {
     file: &'a mut File,
     all: Vec<Entry>,
 }
@@ -262,7 +262,7 @@ fn n32(b: &[u8], i: usize) -> Option<u64> {
 }
 
 impl Zip<'_> {
-    fn open(file: &mut File, len: u64) -> Option<Zip<'_>> {
+    pub(super) fn open(file: &mut File, len: u64) -> Option<Zip<'_>> {
         let mut zip = Zip { file, all: Vec::new() };
         let tail = zip.bytes(len.saturating_sub(66_000), len.min(66_000))?;
         let end = tail.windows(4).rposition(|w| w == b"PK\x05\x06")?;
@@ -278,6 +278,15 @@ impl Zip<'_> {
         Some(zip)
     }
 
+    pub(super) fn names(&self) -> impl Iterator<Item = &str> {
+        self.all.iter().map(|e| e.name.as_str())
+    }
+
+    /// How much room it takes in there.
+    pub(super) fn size(&self, name: &str) -> Option<u64> {
+        self.all.iter().find(|e| e.name == name).map(|e| e.len)
+    }
+
     fn bytes(&mut self, at: u64, len: u64) -> Option<Vec<u8>> {
         let mut b = Vec::new();
         self.file.seek(SeekFrom::Start(at)).ok()?;
@@ -285,7 +294,7 @@ impl Zip<'_> {
         (b.len() as u64 == len).then_some(b)
     }
 
-    fn read(&mut self, name: &str) -> Option<String> {
+    pub(super) fn read(&mut self, name: &str) -> Option<String> {
         let e = self.all.iter().find(|e| e.name == name)?;
         let (at, len, packed) = (e.at, e.len, e.packed);
         let head = self.bytes(at, 30)?;

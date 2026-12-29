@@ -1,8 +1,9 @@
 //! What was found, and the files that are at hand before anything is typed.
 
-use engine::files::{self, Hit, Item, Place};
+use engine::files::{self, Found, Hit, Item, Place};
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
+use std::time::Instant;
 
 #[derive(Default)]
 pub struct State {
@@ -11,14 +12,16 @@ pub struct State {
     pub recent: Vec<(Item, u64)>,
     /// The newest thing among the downloads.
     pub download: Option<(Item, u64)>,
-    pub found: Vec<Item>,
-    /// What the files in `found` were found for.
+    pub found: Found,
+    /// What `found` was found for.
     pub found_for: String,
     /// Files with what was typed in them, and what that was.
     pub inside: Vec<Hit>,
     pub inside_for: String,
     /// Counts the searches: one that is no longer the last gives up.
     pub turn: Arc<AtomicU64>,
+    /// When to look for new files again while nobody sees the launcher.
+    pub next: Option<Instant>,
 }
 
 impl State {

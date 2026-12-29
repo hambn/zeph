@@ -1,6 +1,6 @@
 //! A home folder to change, and a place for its lists. Only for tests.
 
-use super::find::{Ask, Want, find_in};
+use super::find::{Ask, Found, Want, find_in};
 use super::index::{self, Root, Roots, Tells, Walk};
 use super::{list, news};
 use crate::dirs;
@@ -32,8 +32,12 @@ impl Scene {
     }
 
     pub fn file(&self, p: &str) {
+        self.put(p, b"12345");
+    }
+
+    pub fn put(&self, p: &str, what: &[u8]) {
         fs::create_dir_all(dirs::above(&self.at(p))).unwrap();
-        fs::write(self.at(p), "12345").unwrap();
+        fs::write(self.at(p), what).unwrap();
     }
 
     pub fn roots(&self) -> Roots {
@@ -70,8 +74,12 @@ impl Scene {
     }
 
     pub fn find_with(&self, q: &str, want: Want, used: &[(String, f32)]) -> Vec<String> {
-        let ask = Ask { text: q, want: &want, limit: 60, brief: false, used, turn: &AtomicU64::new(1), mine: 1 };
-        find_in(&self.base, &ask, |_| {}).into_iter().map(|i| i.path[self.home.len() + 1..].to_string()).collect()
+        self.found(q, &want, used).files.into_iter().map(|i| i.path[self.home.len() + 1..].to_string()).collect()
+    }
+
+    pub fn found(&self, q: &str, want: &Want, used: &[(String, f32)]) -> Found {
+        let ask = Ask { text: q, want, limit: 60, brief: false, used, turn: &AtomicU64::new(1), mine: 1 };
+        find_in(&self.base, &ask, |_| {})
     }
 }
 
