@@ -23,6 +23,7 @@ impl ControlApp {
                 let t = if v == mine { format!("Another build of {v} is installed") } else { format!("Version {v} is installed") };
                 Row::line(Glyph::Download, t, format!("This file holds {mine}, and can take its place. Your settings and history stay.")).button(if numbers(v) < numbers(mine) { "Update" } else { "Use this one" }, Do::Install)
             }
+            _ if f.package.is_some() => Row::line(Glyph::Check, "Installed", "By a package of your system, for everyone who uses this computer"),
             _ => Row::line(Glyph::Check, "Installed", format!("In {}, for you alone", dirs::short(&setup::home_of_program().parent().unwrap_or(std::path::Path::new("/")).to_string_lossy()))).button("Repair", Do::Install),
         });
         if f.installed {
@@ -48,7 +49,7 @@ impl ControlApp {
             v.push(Group {
                 title: "Remove".into(),
                 rows: vec![
-                    Row::line(Glyph::Trash, "Remove Zeph", "Takes it out of your applications and ends it. Your settings and history stay.").button("Remove", ask).red(),
+                    Row::line(Glyph::Trash, "Remove Zeph", if f.package.is_some() { "Removes the package, for which your system asks for a password. Your settings and history stay." } else { "Takes it out of your applications and ends it. Your settings and history stay." }).button("Remove", ask).red(),
                     Row::line(Glyph::Trash, "Remove everything", "Also settings, extensions and history, then closes this window").button("Remove all", all).red(),
                 ],
             });

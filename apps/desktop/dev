@@ -3,7 +3,9 @@
 here=$(cd "$(dirname "$0")" && pwd)
 export RUSTUP_HOME="$here/.toolchain/rustup" CARGO_HOME="$here/.toolchain/cargo"
 export PATH="$CARGO_HOME/bin:$PATH"
-# For building the Windows version: ./dev cargo build --release --target x86_64-pc-windows-gnullvm
+# For building the Windows version: ./dev cargo build --release --target x86_64-pc-windows-gnullvm, or aarch64
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER="$here/.toolchain/mingw/bin/x86_64-w64-mingw32-clang"
+export CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_LINKER="$here/.toolchain/mingw/bin/aarch64-w64-mingw32-clang"
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_RUSTFLAGS="-C target-feature=+crt-static"
+export CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_RUSTFLAGS="-C target-feature=+crt-static"
 exec "$@"

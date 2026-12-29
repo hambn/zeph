@@ -251,10 +251,17 @@ pub fn take_out() {
     registry::remove(User, LISTED);
 }
 
-pub fn remove() {
+/// No package of Windows is in the way: the installer's is removed with it.
+pub fn package() -> Option<crate::update::Package> {
+    None
+}
+
+/// Says whether it is gone.
+pub fn remove() -> bool {
     take_away();
     sweep();
     println!("Removed Zeph. Your clipboard history and what it learned are still in {}", dirs::short(&dirs::text(&dirs::own())));
+    true
 }
 
 /// All of `remove` but the file of this program, which `sweep` deletes.

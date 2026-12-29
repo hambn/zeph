@@ -2,7 +2,14 @@
 
 A launcher, search and quick tools for Linux and Windows.
 
-**[Download the latest version](https://github.com/hambn/zeph/releases/latest)**: the `.AppImage` for Linux, or the `.msi` for Windows. Both are for 64-bit Intel and AMD processors.
+**[Download the latest version](https://github.com/hambn/zeph/releases/latest)**
+
+| System | Files |
+| --- | --- |
+| Linux | `.AppImage` for any, `.deb` for Debian and Ubuntu, `.rpm` for Fedora and openSUSE, `.tar.gz` for the program alone |
+| Windows 11 | `.msi`, or `-portable.zip` to run it without installing |
+
+`x86_64` is for Intel and AMD processors, `arm64` for ARM ones.
 
 | Folder | Holds |
 | --- | --- |
@@ -12,9 +19,9 @@ To build it yourself:
 
 ```sh
 cd apps/desktop
-./pack                         # makes the AppImage, for Linux
-dist/Zeph-x86_64.AppImage      # opens its window; press Install
-./pack windows                 # makes dist/Zeph-x86_64.msi, for Windows
+./pack                               # makes the packages for Linux
+dist/Zeph-Linux-x86_64.AppImage      # opens its window; press Install
+./pack windows                       # makes those for Windows
 ```
 
 ## Licence

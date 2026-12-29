@@ -50,7 +50,9 @@ pub fn main(args: &[String]) {
         }
         "remove" => {
             talk::quit();
-            setup::remove();
+            if !setup::remove() {
+                std::process::exit(1);
+            }
         }
         "version" | "--version" | "-V" => println!("zeph {}", env!("CARGO_PKG_VERSION")),
         _ => {

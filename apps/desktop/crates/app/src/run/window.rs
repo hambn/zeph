@@ -71,8 +71,9 @@ pub fn open(page: &str) {
     if app.want_erase {
         drop(host);
         talk::quit();
-        setup::remove();
-        setup::erase();
+        if setup::remove() {
+            setup::erase();
+        }
     }
 }
 

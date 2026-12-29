@@ -288,6 +288,8 @@ pub enum Menu {
 #[derive(Clone, Default)]
 pub struct Facts {
     pub installed: bool,
+    /// The system's package that holds it, if one does.
+    pub package: Option<crate::update::Package>,
     /// The version that is installed, when this is another build.
     pub other: Option<String>,
     pub login: bool,

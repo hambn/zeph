@@ -19,9 +19,13 @@ pub fn numbers(version: &str) -> Vec<u32> {
     version.split('.').filter_map(|n| n.parse().ok()).collect()
 }
 
-/// What this computer needs of a version.
-fn file_name() -> String {
-    format!("Zeph-{}.{}", std::env::consts::ARCH, if cfg!(windows) { "msi" } else { "AppImage" })
+/// What this computer needs of a version, as `pack` names it.
+pub fn file_name(ending: &str) -> String {
+    let arch = match std::env::consts::ARCH {
+        "aarch64" => "arm64",
+        a => a,
+    };
+    format!("Zeph-{}-{arch}.{ending}", if cfg!(windows) { "Windows" } else { "Linux" })
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -48,9 +52,9 @@ impl Release {
         Ok(Release { version, notes, size: asset.get("size").num().unwrap_or(0.0) as u64, file: file.into(), url: asset.get("browser_download_url").str().into(), digest: digest.to_lowercase() })
     }
 
-    /// The one that was published last.
-    pub fn latest() -> Result<Release, String> {
-        Release::read(&fetch(LATEST)?, &file_name())
+    /// The one that was published last, as a file of this kind.
+    pub fn latest(ending: &str) -> Result<Release, String> {
+        Release::read(&fetch(LATEST)?, &file_name(ending))
     }
 
     pub fn newer_than(&self, version: &str) -> bool {

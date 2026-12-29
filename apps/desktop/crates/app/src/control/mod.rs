@@ -321,6 +321,7 @@ impl ControlApp {
         let copies = clips::Clips::load().list.len();
         self.facts = Facts {
             installed: setup::installed(),
+            package: setup::package(),
             other: setup::other_build(),
             login: setup::at_login(),
             stay: self.set.get("launcher.stay") != Some("no"),
