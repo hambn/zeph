@@ -51,5 +51,5 @@ pub(super) fn renew(src: &Path) -> Result<(), String> {
     if !o.status.success() {
         return Err(last_line(&o.stderr));
     }
-    if sys::quietly(Command::new(src.join(format!("dist/Zeph-{}.AppImage", std::env::consts::ARCH))).arg("setup")) { Ok(()) } else { Err("The new version was built, but could not be installed".into()) }
+    if sys::quietly(Command::new(src.join("dist").join(engine::net::releases::file_name("AppImage"))).arg("setup")) { Ok(()) } else { Err("The new version was built, but could not be installed".into()) }
 }

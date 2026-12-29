@@ -19,9 +19,26 @@ pub fn on(s: &Settings) -> bool {
     s.get(AUTO) == Some("yes")
 }
 
+/// What put Zeph on this computer, if it was the system's own way to install.
+#[derive(Clone, Copy, PartialEq)]
+#[cfg_attr(windows, allow(dead_code))]
+pub enum Package {
+    Deb,
+    Rpm,
+    /// One that somebody else makes, and has newer versions of.
+    Other,
+}
+
 /// The version that was published last, if it is newer than this one.
 pub fn look() -> Result<Option<Release>, String> {
-    Ok(Some(Release::latest()?).filter(|r| r.newer_than(env!("CARGO_PKG_VERSION"))))
+    let ending = match setup::package() {
+        Some(Package::Deb) => "deb",
+        Some(Package::Rpm) => "rpm",
+        Some(Package::Other) => return Err("Newer versions come with those of your system".into()),
+        None if cfg!(windows) => "msi",
+        None => "AppImage",
+    };
+    Ok(Some(Release::latest(ending)?).filter(|r| r.newer_than(env!("CARGO_PKG_VERSION"))))
 }
 
 /// Written when the launcher last asked.
@@ -81,7 +98,8 @@ impl App {
             return Some((next - now).min(HOUR) as u32 * 1000);
         }
         // One that was only built, or opened from a file, is left as it is.
-        if !setup::at_home() || !setup::installed() {
+        // One from a package takes the password of the user each time.
+        if !setup::at_home() || !setup::installed() || setup::package().is_some() {
             self.auto.next = Some(now + DAY);
             return Some(HOUR as u32 * 1000);
         }

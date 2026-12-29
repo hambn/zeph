@@ -30,9 +30,17 @@ pub fn own() -> PathBuf {
     static OWN: OnceLock<PathBuf> = OnceLock::new();
     OWN.get_or_init(|| match std::env::var("ZEPH_HOME") {
         Ok(h) if !h.is_empty() => slashes(&h).into(),
+        _ if carried().is_some_and(|d| d.is_dir()) => carried().unwrap_or_default(),
         _ => PathBuf::from(known(LOCAL).unwrap_or_else(|| text(&home().join("AppData/Local")))).join("Zeph"),
     })
     .clone()
+}
+
+/// The folder beside the program that makes it portable: while it is there,
+/// all that Zeph keeps goes in it.
+fn carried() -> Option<PathBuf> {
+    let me = std::env::current_exe().ok()?;
+    Some(PathBuf::from(text(&me)).with_file_name("zeph-data"))
 }
 
 /// Our own state: usage, clipboard, colours.

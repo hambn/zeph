@@ -4,7 +4,7 @@ use crate::control::{Commits, ControlApp, News};
 use crate::control::parts::{Below, Control, Do, Group, Nav, Row};
 use crate::item::Icon;
 use crate::ui::glyphs::Glyph;
-use crate::update;
+use crate::update::{self, Package};
 use engine::{dirs, files};
 use paint::canvas::Color;
 
@@ -31,18 +31,22 @@ impl ControlApp {
     pub(in crate::control) fn update(&self) -> Vec<Group> {
         let mine = env!("CARGO_PKG_VERSION");
         let mut rows = vec![Row::line(Glyph::Star, format!("Zeph {mine}"), "One program, with nothing in it from others")];
-        if self.facts.installed {
+        if self.facts.package == Some(Package::Other) {
+            rows.push(Row::line(Glyph::Download, "Updates", "A package of your system holds Zeph, and newer versions come the same way"));
+        } else if self.facts.installed {
             rows.push(state(&self.news, "Asks GitHub, where Zeph is published, for a newer version", Do::Check, |r| {
                 let lines = r.notes.iter().take(LINES).cloned().collect::<Vec<_>>();
-                let row = Row::line(Glyph::Download, format!("Zeph {} is there", r.version), format!("Fetches {} and puts it in place. Your settings, keys and history stay.", files::size(r.size))).button("Update", Do::Update);
+                let row = Row::line(Glyph::Download, format!("Zeph {} is there", r.version), format!("Fetches {} and puts it in place{}. Your settings, keys and history stay.", files::size(r.size), if self.facts.package.is_some() { ", for which your system asks for a password" } else { "" })).button("Update", Do::Update);
                 if lines.is_empty() { row } else { row.below(Below::Lines(lines)) }
             }));
+        } else {
+            rows.push(Row::line(Glyph::Download, "Updates", "Once Zeph is installed, it can fetch newer versions").button("Install", Do::Go(Nav::Setup)));
+        }
+        if self.facts.installed && self.facts.package.is_none() {
             let on = update::on(&self.set);
             let mut auto = Row::new("Update by itself", "Asks once a day, and puts a newer version in place while Zeph and this window are closed", Control::Turn(Do::Auto, on)).reset(on, Do::Auto);
             auto.icon = Some(Icon::Line(Glyph::Restart, Color(0xc8f0f2f6)));
             rows.push(auto);
-        } else {
-            rows.push(Row::line(Glyph::Download, "Updates", "Once Zeph is installed, it can fetch newer versions").button("Install", Do::Go(Nav::Setup)));
         }
         let mut v = vec![Group { title: String::new(), rows }];
         if let Some(src) = &self.facts.source {

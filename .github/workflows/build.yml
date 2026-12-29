@@ -1,0 +1,333 @@
+# Everything GitHub does with Zeph, from left to right:
+#
+#   plan ─┬─ test ──────────────────────────┬─ publish
+#         ├─ linux ──── try-linux ──────────┤
+#         └─ windows ── try-windows ────────┘
+#
+# A pull request and `main` go through all but the last. A tag like v1.2.3 is
+# published as well, when all before it went well. The packages of every run can
+# be downloaded from its page.
+name: Build
+
+run-name: ${{ github.event_name == 'push' && github.ref_type == 'tag' && format('Release {0}', github.ref_name) || '' }}
+
+on:
+  push:
+    branches: [main]
+    tags: ["v*"]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to a pull request makes the run before it pointless.
+concurrency:
+  group: build-${{ github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+defaults:
+  run:
+    # Named, so that a failure inside a pipe counts.
+    shell: bash
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  plan:
+    name: Plan
+    runs-on: ubuntu-26.04
+    timeout-minutes: 5
+    outputs:
+      version: ${{ steps.plan.outputs.version }}
+      build: ${{ steps.plan.outputs.build }}
+      publish: ${{ steps.plan.outputs.publish }}
+    steps:
+      - name: Get the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Decide what to do
+        id: plan
+        run: |
+          version=$(sed -n 's/^version = "\(.*\)"/\1/p' apps/desktop/Cargo.toml | head -1)
+          build=true publish=false why="Tests Zeph $version and makes its packages. Nothing is published."
+          case $GITHUB_EVENT_NAME/$GITHUB_REF_TYPE in
+            push/tag)
+              if [ "$GITHUB_REF_NAME" != "v$version" ]; then
+                echo "::error::The tag is $GITHUB_REF_NAME, but apps/desktop/Cargo.toml says $version"
+                exit 1
+              fi
+              publish=true why="Tests Zeph $version, makes its packages and **publishes** them."
+              ;;
+            pull_request/*)
+              # Against the branch it would be merged into.
+              if git diff --quiet HEAD^1 HEAD -- apps/desktop .github LICENSE THIRD-PARTY-NOTICES.txt ':!*.md'; then
+                build=false why="Nothing that the app is made of has changed, so there is nothing to build."
+              fi
+              ;;
+          esac
+          printf '%s\n' "version=$version" "build=$build" "publish=$publish" | tee -a "$GITHUB_OUTPUT"
+          printf '## Plan\n\n%s\n' "$why" >> "$GITHUB_STEP_SUMMARY"
+
+  test:
+    name: Test · Linux ${{ matrix.arch }}
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include: &linux
+          - { arch: x86_64, runner: ubuntu-26.04 }
+          - { arch: arm64, runner: ubuntu-26.04-arm }
+    steps:
+      - &code
+        name: Get the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - parallel:
+          - &rust
+            name: Get Rust
+            run: |
+              if ! command -v rustup; then
+                curl -fsSL --retry 3 https://sh.rustup.rs | sh -s -- -y --profile minimal --default-toolchain none
+                echo "$HOME/.cargo/bin" >> "$GITHUB_PATH"
+                PATH="$HOME/.cargo/bin:$PATH"
+              fi
+              rustup toolchain install stable --profile minimal ${RUST_TARGET:+--target "$RUST_TARGET"}
+              rustup default stable
+          - name: Get the list of file types
+            run: dpkg -s shared-mime-info > /dev/null 2>&1 || { sudo apt-get update -qq && sudo apt-get install -y -qq shared-mime-info; }
+      - name: Test
+        run: cargo test --workspace --locked
+        working-directory: apps/desktop
+
+  linux:
+    name: Linux · ${{ matrix.arch }}
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include: *linux
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - *code
+      - *rust
+      - name: Make the .AppImage, .deb, .rpm and .tar.gz
+        run: ./pack
+      - name: Try the two that need no installing
+        run: |
+          [ "$("dist/Zeph-Linux-$ARCH.AppImage" version)" = "zeph $VERSION" ]
+          tar xzf "dist/Zeph-Linux-$ARCH.tar.gz" -C "$RUNNER_TEMP"
+          [ "$("$RUNNER_TEMP/Zeph-Linux-$ARCH/zeph" version)" = "zeph $VERSION" ]
+        env: &which
+          ARCH: ${{ matrix.arch }}
+          VERSION: ${{ needs.plan.outputs.version }}
+      - name: Keep the packages
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: Zeph-Linux-${{ matrix.arch }}
+          path: apps/desktop/dist/Zeph-*
+          if-no-files-found: error
+
+  # Made on Linux, as it is by hand.
+  windows:
+    name: Windows · ${{ matrix.arch }}
+    needs: plan
+    if: needs.plan.outputs.build == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, machine: x86_64 }
+          - { arch: arm64, machine: aarch64 }
+    defaults:
+      run:
+        working-directory: apps/desktop
+    env:
+      ARCH: ${{ matrix.arch }}
+      RUST_TARGET: ${{ matrix.machine }}-pc-windows-gnullvm
+      CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_RUSTFLAGS: -C target-feature=+crt-static
+      CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_RUSTFLAGS: -C target-feature=+crt-static
+    steps:
+      - *code
+      - parallel:
+          - *rust
+          - name: Get the compiler for Windows
+            run: |
+              curl -fsSL --retry 3 -o "$RUNNER_TEMP/mingw.tar.xz" "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/$MINGW.tar.xz"
+              echo "$MINGW_SHA256  $RUNNER_TEMP/mingw.tar.xz" | sha256sum -c
+              tar xf "$RUNNER_TEMP/mingw.tar.xz" -C "$RUNNER_TEMP"
+              for machine in x86_64 aarch64; do
+                echo "CARGO_TARGET_${machine^^}_PC_WINDOWS_GNULLVM_LINKER=$RUNNER_TEMP/$MINGW/bin/$machine-w64-mingw32-clang"
+              done >> "$GITHUB_ENV"
+            env:
+              MINGW: llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64
+              MINGW_SHA256: 7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be
+      - name: Make the .msi and the portable .zip
+        run: ./pack windows "$ARCH"
+      - name: Make the tests, to run on Windows
+        run: |
+          mkdir -p dist/tests
+          cargo test --workspace --tests --locked --no-run --target "$RUST_TARGET" --message-format json |
+            jq -r 'select(.profile.test and .executable) | .executable' | xargs cp -t dist/tests
+          ls dist/tests
+      - parallel:
+          - name: Keep the packages
+            uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+            with:
+              name: Zeph-Windows-${{ matrix.arch }}
+              path: apps/desktop/dist/Zeph-*
+              if-no-files-found: error
+          - name: Keep the tests
+            uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+            with:
+              name: tests-Windows-${{ matrix.arch }}
+              path: apps/desktop/dist/tests
+              if-no-files-found: error
+              retention-days: 1
+
+  try-linux:
+    name: Try · ${{ matrix.system.name }} ${{ matrix.on.arch }}
+    needs: [plan, linux]
+    runs-on: ${{ matrix.on.runner }}
+    timeout-minutes: 10
+    strategy:
+      fail-fast: false
+      matrix:
+        system:
+          - { name: Debian, image: "debian:13", package: deb }
+          - { name: Fedora, image: "fedora:43", package: rpm }
+          - { name: openSUSE, image: "opensuse/tumbleweed", package: rpm }
+        on: *linux
+    steps:
+      - *code
+      - name: Get the packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: Zeph-Linux-${{ matrix.on.arch }}
+          path: packages
+      - name: Install it, run it, remove it
+        run: |
+          docker run --rm -v "$PWD:/here:ro" "$IMAGE" /here/apps/desktop/tools/try.sh "/here/packages/$FILE" "$VERSION"
+        env:
+          IMAGE: ${{ matrix.system.image }}
+          FILE: Zeph-Linux-${{ matrix.on.arch }}.${{ matrix.system.package }}
+          VERSION: ${{ needs.plan.outputs.version }}
+
+  try-windows:
+    name: Try · Windows ${{ matrix.arch }}
+    needs: [plan, windows]
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { arch: x86_64, runner: windows-latest }
+          - { arch: arm64, runner: windows-11-arm }
+    defaults:
+      run:
+        shell: pwsh
+    env: *which
+    steps:
+      - parallel:
+          - name: Get the packages
+            uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+            with:
+              name: Zeph-Windows-${{ matrix.arch }}
+          - name: Get the tests
+            uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+            with:
+              name: tests-Windows-${{ matrix.arch }}
+              path: tests
+      - name: Test
+        run: |
+          foreach ($t in Get-ChildItem tests\*.exe) {
+            & $t.FullName | Out-Host
+            if ($LASTEXITCODE) { throw "$($t.Name) failed" }
+          }
+      - name: Install it, then remove it
+        run: |
+          function Run($what) {
+            $p = Start-Process msiexec -ArgumentList "$what Zeph-Windows-$env:ARCH.msi /qn /norestart /l*v msi.log" -PassThru
+            # Not -Wait: that waits for the launcher too, which stays.
+            $null = $p.Handle
+            $p.WaitForExit()
+            if ($p.ExitCode) { Get-Content msi.log -Tail 60; throw "msiexec $what gave $($p.ExitCode)" }
+          }
+          $exe = "$env:LOCALAPPDATA\Programs\Zeph\zeph.exe"
+          Run /i
+          $is = (& $exe version | Out-String).Trim()
+          if ($is -ne "zeph $env:VERSION") { throw "It says $is" }
+          Run /x
+          if (Test-Path $exe) { throw "It is still there" }
+      - name: Try the portable one
+        run: |
+          Expand-Archive "Zeph-Windows-$env:ARCH-portable.zip" .
+          $folder = "Zeph-Windows-$env:ARCH-portable"
+          $is = (& "$folder\zeph.exe" version | Out-String).Trim()
+          if ($is -ne "zeph $env:VERSION") { throw "It says $is" }
+
+  publish:
+    name: Publish
+    needs: [plan, test, try-linux, try-windows]
+    if: needs.plan.outputs.publish == 'true'
+    runs-on: ubuntu-26.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+      # To sign where the packages were built.
+      id-token: write
+      attestations: write
+    steps:
+      - name: Get the code and its history
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Get all packages
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: Zeph-*
+          path: packages
+          merge-multiple: true
+      - name: Sign where they were built
+        uses: actions/attest@1e69f48acb82d1966a394da916b4c1698aa569d6 # v4.2.2
+        with:
+          subject-path: packages/*
+      - name: Write a .sha256 beside each
+        working-directory: packages
+        run: |
+          # Installed copies look for their file by its name: none may be missing.
+          for file in Linux-{arm64,x86_64}.{AppImage,deb,rpm,tar.gz} Windows-{arm64,x86_64}{.msi,-portable.zip}; do
+            sha256sum "Zeph-$file" | tee "Zeph-$file.sha256"
+          done
+      - name: Say what is new
+        run: |
+          before=$(git describe --tags --abbrev=0 --match 'v*' "$GITHUB_REF_NAME^" 2>/dev/null || true)
+          {
+            # The app shows the lines that begin with a dash.
+            git log --no-merges --format='- %s' "${before:+$before..}$GITHUB_REF_NAME" -- apps/desktop
+            cat .github/release-notes.md
+          } > notes.md
+          cat notes.md
+      - name: Publish the release
+        run: |
+          # It is a draft until every file is there.
+          url=$(gh release create "$GITHUB_REF_NAME" --verify-tag --title "Zeph ${GITHUB_REF_NAME#v}" --notes-file notes.md packages/* LICENSE THIRD-PARTY-NOTICES.txt)
+          printf '## Published\n\n%s\n' "$url" >> "$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}

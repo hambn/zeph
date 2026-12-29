@@ -4,10 +4,17 @@
 use super::before;
 use crate::item::{MODES, Mode};
 use crate::rivals;
+use crate::update::Package;
 use engine::dirs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+use std::sync::OnceLock;
 
 pub const ICON: &str = include_str!("../zeph.svg");
+
+/// Where a package of the system puts the program.
+const SHARED: &str = "/usr/bin/zeph";
+const SHARE: &str = "/usr/share";
 
 struct Places {
     program: PathBuf,
@@ -44,7 +51,45 @@ fn image() -> PathBuf {
     }
 }
 
+/// The package this program came in, if it did.
+pub fn package() -> Option<Package> {
+    static KIND: OnceLock<Package> = OnceLock::new();
+    let ours = own_file().is_some_and(|me| me == Path::new(SHARED) && me.is_file()) && Path::new(SHARE).join("applications/zeph.desktop").is_file();
+    ours.then(|| {
+        *KIND.get_or_init(|| {
+            if Path::new("/var/lib/dpkg/info/zeph.list").is_file() {
+                Package::Deb
+            } else if sys::quietly(Command::new("rpm").args(["-q", "zeph"])) {
+                Package::Rpm
+            } else {
+                Package::Other
+            }
+        })
+    })
+}
+
+/// Have the system's own installer do something, once the user gave the password.
+fn as_root(args: &[&str]) -> bool {
+    sys::quietly(Command::new("pkexec").args(args))
+}
+
+fn first_of<'a>(names: &[&'a str]) -> Option<&'a str> {
+    names.iter().copied().find(|n| Path::new("/usr/bin").join(n).is_file())
+}
+
 fn places() -> Places {
+    let login = dirs::config().join("autostart/zeph.desktop");
+    if package().is_some() {
+        let share = Path::new(SHARE);
+        return Places {
+            program: SHARED.into(),
+            word: SHARED.into(),
+            entry: share.join("applications/zeph.desktop"),
+            settings: share.join("applications/zeph-settings.desktop"),
+            icon: share.join("icons/hicolor/scalable/apps/zeph.svg"),
+            login,
+        };
+    }
     let word = dirs::home().join(".local/bin/zeph");
     let image = image();
     Places {
@@ -53,7 +98,7 @@ fn places() -> Places {
         entry: dirs::data_home().join("applications/zeph.desktop"),
         settings: dirs::data_home().join("applications/zeph-settings.desktop"),
         icon: dirs::data_home().join("icons/hicolor/scalable/apps/zeph.svg"),
-        login: dirs::config().join("autostart/zeph.desktop"),
+        login,
     }
 }
 
@@ -84,6 +129,14 @@ fn entry(program: &Path) -> String {
 /// The entry that the AppImage carries for the tools that look inside: the app's.
 pub fn entry_inside() -> String {
     settings(Path::new("zeph")).replacen("\nIcon=zeph\n", concat!("\nIcon=zeph\nX-AppImage-Version=", env!("CARGO_PKG_VERSION"), "\n"), 1)
+}
+
+/// The two entries and the icon as a package has them, below this folder.
+pub fn write_entries(root: &Path) -> std::io::Result<()> {
+    let share = root.join("usr/share");
+    put(&share.join("applications/zeph.desktop"), entry(Path::new(SHARED)).as_bytes(), 0o644)?;
+    put(&share.join("applications/zeph-settings.desktop"), settings(Path::new(SHARED)).as_bytes(), 0o644)?;
+    put(&share.join("icons/hicolor/scalable/apps/zeph.svg"), ICON.as_bytes(), 0o644)
 }
 
 /// Unpack the AppImage into a folder here, as every AppImage can.
@@ -162,7 +215,7 @@ pub fn other_build() -> Option<String> {
     if size(&me)? == size(&p)? && std::fs::read(&me).ok()? == std::fs::read(&p).ok()? {
         return None;
     }
-    let o = std::process::Command::new(&p).arg("version").stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok()?;
+    let o = Command::new(&p).arg("version").stdin(std::process::Stdio::null()).stderr(std::process::Stdio::null()).output().ok()?;
     Some(String::from_utf8_lossy(&o.stdout).trim().rsplit(' ').next().unwrap_or("").to_string())
 }
 
@@ -206,8 +259,23 @@ fn put(path: &Path, data: &[u8], mode: u32) -> std::io::Result<()> {
 /// the launcher that waits and starts the new one; an open window stays.
 pub fn renew(file: &Path, _window: bool) -> Result<(), String> {
     use std::os::unix::fs::PermissionsExt;
+    if let Some(kind) = package() {
+        let path = file.to_string_lossy();
+        let done = match (kind, first_of(&["dnf", "zypper"])) {
+            (Package::Deb, _) => as_root(&["apt-get", "install", "-y", &path]),
+            (_, Some("dnf")) => as_root(&["dnf", "install", "-y", &path]),
+            (_, Some(_)) => as_root(&["zypper", "--non-interactive", "install", "--allow-unsigned-rpm", &path]),
+            _ => as_root(&["rpm", "-U", &path]),
+        };
+        if !done {
+            return Err(format!("The new version was fetched, but not installed. The package is {}", dirs::short(&path)));
+        }
+        // The new program ends the launcher that waits, and starts in its place.
+        sys::quietly(Command::new(SHARED).arg("setup"));
+        return Ok(());
+    }
     let ready = std::fs::set_permissions(file, std::fs::Permissions::from_mode(0o755)).is_ok();
-    if ready && sys::quietly(std::process::Command::new(file).arg("setup")) { Ok(()) } else { Err("The new version was fetched, but could not be installed".into()) }
+    if ready && sys::quietly(Command::new(file).arg("setup")) { Ok(()) } else { Err("The new version was fetched, but could not be installed".into()) }
 }
 
 /// Install, and give the program that should now wait in the background.
@@ -220,6 +288,10 @@ pub fn setup() -> Option<PathBuf> {
         // Someone who turned the start at login off keeps it off.
         let stays = engine::settings::Settings::load().get("launcher.stay") != Some("no");
         let new = !(p.program.is_file() || p.word.is_file());
+        if package().is_some() {
+            // The rest is in its place, and not ours to change.
+            return if stays && (p.login.is_file() || started == Some(true)) { put(&p.login, login(&p.program).as_bytes(), 0o644) } else { Ok(()) };
+        }
         let login_too = stays && (p.login.is_file() || started.unwrap_or(new));
         if own_file().as_ref() != Some(&p.program) || !p.program.is_file() {
             put(&p.program, &std::fs::read("/proc/self/exe")?, 0o755)?;
@@ -249,6 +321,10 @@ pub fn setup() -> Option<PathBuf> {
         return None;
     }
     before::move_out();
+    if package().is_some() {
+        println!("A package of your system holds Zeph. `zeph settings` gives it a shortcut, and starts it at login.");
+        return Some(p.program);
+    }
     println!("Installed for you alone:");
     for f in [&p.program, &p.entry, &p.settings, &p.icon, &p.login].into_iter().filter(|f| f.is_file()) {
         println!("  {}", dirs::short(&f.to_string_lossy()));
@@ -285,8 +361,26 @@ pub fn erase() {
     }
 }
 
-pub fn remove() {
+/// Says whether it is gone. A package stays if the user gave no password.
+pub fn remove() -> bool {
     let p = places();
+    if let Some(kind) = package() {
+        let done = match (kind, first_of(&["dnf", "zypper"])) {
+            (Package::Deb, _) => as_root(&["apt-get", "remove", "-y", "zeph"]),
+            (Package::Rpm, Some("dnf")) => as_root(&["dnf", "remove", "-y", "zeph"]),
+            (Package::Rpm, Some(_)) => as_root(&["zypper", "--non-interactive", "remove", "zeph"]),
+            (Package::Rpm, None) => as_root(&["rpm", "-e", "zeph"]),
+            (Package::Other, _) => false,
+        };
+        if !done {
+            eprintln!("zeph: the package was not removed. Remove `zeph` the way it was installed");
+            return false;
+        }
+        rivals::undo();
+        let _ = std::fs::remove_file(&p.login);
+        println!("Removed the package. Your clipboard history and what it learned are still in {}", dirs::short(&dirs::state().to_string_lossy()));
+        return true;
+    }
     rivals::undo();
     let word = (p.word != p.program).then_some(&p.word);
     for f in [&p.entry, &p.settings, &p.login, &p.icon].into_iter().chain(word).chain([&p.program]) {
@@ -297,6 +391,7 @@ pub fn remove() {
         }
     }
     println!("Your clipboard history and what it learned are still in {}", dirs::short(&dirs::state().to_string_lossy()));
+    true
 }
 
 #[cfg(test)]

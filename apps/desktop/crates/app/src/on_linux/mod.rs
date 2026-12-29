@@ -10,6 +10,7 @@ pub use platform::linux::client::Client;
 use crate::run::fail;
 use door::Door;
 use host::Shape;
+use std::path::Path;
 use std::time::Duration;
 
 /// Whether windows get their edges, corners and shadow from the desktop.
@@ -35,9 +36,10 @@ pub fn hold_keys(_: &Door) {}
 pub fn complain(_why: &str) {}
 
 /// Commands that only make sense here. Whether this was one.
-pub fn command(first: &str, _args: &[String]) -> bool {
+pub fn command(first: &str, args: &[String]) -> bool {
     match first {
         "appimage-entry" => print!("{}", setup::entry_inside()),
+        "package-entries" => setup::write_entries(Path::new(args.get(1).map_or(".", String::as_str))).unwrap_or_else(|e| fail(format!("could not write the entries: {e}"))),
         "--appimage-offset" if setup::appimage() => println!("{}", setup::offset()),
         "--appimage-extract" if setup::appimage() => setup::unpack().unwrap_or_else(|e| fail(format!("could not unpack: {e}"))),
         _ => return false,

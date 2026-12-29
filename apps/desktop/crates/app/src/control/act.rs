@@ -189,11 +189,11 @@ impl ControlApp {
     fn remove(&mut self) {
         run::tell("quit");
         self.later("Removing…", || {
-            setup::remove();
-            Box::new(|a: &mut ControlApp| {
+            let gone = setup::remove();
+            Box::new(move |a: &mut ControlApp| {
                 a.check_facts();
                 a.check_keys();
-                a.tell("Removed. This window can install it again, until you close it");
+                a.tell(if gone { "Removed. This window can install it again, until you close it" } else { "The package was not removed" });
             })
         });
     }

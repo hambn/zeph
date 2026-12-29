@@ -1,25 +1,56 @@
 #!/bin/sh
-# Makes what people install, in dist/: one file that needs nothing from the system it runs on.
-#   ./pack           the AppImage, for Linux
-#   ./pack windows   the installer for Windows, an .msi; .toolchain/mingw has what it takes
+# Makes what people install, in dist/, each a file that needs nothing from the system it runs on.
+#   ./pack                 for Linux, on this kind of processor: .AppImage, .deb, .rpm, .tar.gz
+#   ./pack windows         for Windows: the .msi, and a .zip to carry around
+#   ./pack windows arm64   the same for ARM. .toolchain/mingw has what both take
 set -e
 cd "$(dirname "$0")"
 cargo=cargo
 [ -d .toolchain ] && cargo="./dev cargo"
+version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
+arch=${2:-$([ "$1" = windows ] && echo x86_64 || uname -m)}
+# The compiler says aarch64, the names of the files arm64.
+case $arch in
+    x86_64) machine=x86_64 ;;
+    arm64 | aarch64) machine=aarch64 arch=arm64 ;;
+    *) echo "pack: no packages for $arch" >&2; exit 1 ;;
+esac
 mkdir -p dist
 
 if [ "$1" = windows ]; then
-    target=x86_64-pc-windows-gnullvm
-    $cargo build --release -p zeph --target $target --target-dir target/pack
-    version=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
-    file="dist/Zeph-x86_64.msi"
-    python3 tools/msi.py "target/pack/$target/release/zeph.exe" crates/app/src/zeph.ico "$version" "$file"
+    target=$machine-pc-windows-gnullvm
+    name="dist/Zeph-Windows-$arch"
+    $cargo build --release -p zeph --target "$target" --target-dir target/pack
+    program="target/pack/$target/release/zeph.exe"
+    python3 tools/msi.py "$program" crates/app/src/zeph.ico "$version" "$arch" "$name.msi"
+
+    folder="target/pack/$target/portable"
+    rm -rf "$folder"
+    mkdir -p "$folder/zeph-data"
+    cp "$program" ../../LICENSE ../../THIRD-PARTY-NOTICES.txt "$folder"
+    echo "While this folder is beside zeph.exe, all that Zeph keeps goes in here." > "$folder/zeph-data/about.txt"
+    python3 tools/packages.py "$folder" "$version" "$arch" "$name-portable.zip"
 else
-    target="$(uname -m)-unknown-linux-gnu"
+    target=$machine-unknown-linux-gnu
+    name="dist/Zeph-Linux-$arch"
     RUSTFLAGS="-C target-feature=+crt-static" $cargo build --release -p zeph --target "$target" --target-dir target/pack
     program="target/pack/$target/release/zeph"
-    file="dist/Zeph-$(uname -m).AppImage"
     "$program" appimage-entry > target/pack/zeph.desktop
-    python3 tools/appimage.py "$program" target/pack/zeph.desktop crates/app/src/zeph.svg "$file"
+    python3 tools/appimage.py "$program" target/pack/zeph.desktop crates/app/src/zeph.svg "$name.AppImage"
+
+    folder="target/pack/$target/portable"
+    rm -rf "$folder"
+    mkdir -p "$folder"
+    cp "$program" ../../LICENSE ../../THIRD-PARTY-NOTICES.txt "$folder"
+    python3 tools/packages.py "$folder" "$version" "$arch" "$name.tar.gz"
+
+    # As it is on the disk of who installs the package.
+    folder="target/pack/$target/system"
+    rm -rf "$folder"
+    mkdir -p "$folder/usr/bin" "$folder/usr/share/licenses/zeph"
+    cp "$program" "$folder/usr/bin"
+    cp ../../LICENSE ../../THIRD-PARTY-NOTICES.txt "$folder/usr/share/licenses/zeph"
+    "$program" package-entries "$folder"
+    python3 tools/packages.py "$folder" "$version" "$arch" "$name.deb" "$name.rpm"
 fi
-ls -lh "$file"
+ls -lh "$name"*

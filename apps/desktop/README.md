@@ -5,28 +5,48 @@ A launcher, search and quick tools for Linux and Windows, in Rust. It has no UI 
 ## Try it on Linux
 
 ```sh
-./pack                         # makes the AppImage, using the Rust kept in .toolchain/
-dist/Zeph-x86_64.AppImage      # opens the app; press Install
+./pack                               # makes the packages, using the Rust kept in .toolchain/
+dist/Zeph-Linux-x86_64.AppImage      # opens the app; press Install
 ```
 
-It is an AppImage that needs nothing else, not even FUSE, so it can be copied to another computer with the same kind of processor. Open it to install, update, repair or remove.
+`./pack` makes four files, for the kind of processor it runs on:
+
+| File | For |
+| --- | --- |
+| `.AppImage` | Any Linux, for you alone. The one that can update by itself |
+| `.deb` | Debian, Ubuntu and what comes from them, for everyone on the computer |
+| `.rpm` | Fedora and openSUSE, the same |
+| `.tar.gz` | The program alone, to unpack and run anywhere |
+
+There is no Flatpak: its sandbox would keep Zeph from seeing and starting your apps, setting keys and running commands, which is most of what it does.
+
+The AppImage needs nothing else, not even FUSE, so it can be copied to another computer with the same kind of processor. Open it to install, update, repair or remove.
 
 Installed, there are two entries in your menu, both the same program:
 
 - **Zeph**, the app: it installs, sets up, updates and removes, and opens or stops the launcher.
 - **Zeph Launcher**, the popup you search with.
 
-Making it takes `python3`; `tools/appimage.py` writes the file.
+Making them takes `python3`; `tools/appimage.py` and `tools/packages.py` write the files.
 
-Installing puts the AppImage in `~/Applications`, a link to it at `~/.local/bin/zeph`, plus the two menu entries, an icon and a login entry, for you alone. `zeph setup` and `zeph remove` do the same from a terminal. Installing over an older version keeps the keys, the settings and the history; removing gives the keys back. Remove in the app keeps your settings and history; Remove everything deletes the history and caches and puts the settings and extensions in the trash.
+Installing from the AppImage puts it in `~/Applications`, a link to it at `~/.local/bin/zeph`, plus the two menu entries, an icon and a login entry, for you alone. `zeph setup` and `zeph remove` do the same from a terminal. Installing over an older version keeps the keys, the settings and the history; removing gives the keys back. Remove in the app keeps your settings and history; Remove everything deletes the history and caches and puts the settings and extensions in the trash.
+
+A `.deb` or `.rpm` puts the program at `/usr/bin/zeph`. Its keys and settings are still your own, and `zeph remove`, or Remove in the app, takes the package away after asking for your password.
 
 ## Try it on Windows
 
 ```sh
-./pack windows                 # on Linux: makes dist/Zeph-x86_64.msi
+./pack windows                 # on Linux: makes dist/Zeph-Windows-x86_64.msi and the portable .zip
+./pack windows arm64           # the same for ARM
 ```
 
-Open the `.msi` and answer **Yes**. It needs no administrator, and offers to open the app when it is done; everything else is set there. `msiexec /i Zeph-x86_64.msi /qn` installs without a question. Windows warns about an unknown publisher, because the file is not signed: **More info**, then **Run anyway**. Opening a newer `.msi` updates Zeph and keeps your keys, settings and history.
+Open the `.msi` and answer **Yes**. It needs no administrator, and offers to open the app when it is done; everything else is set there. `msiexec /i Zeph-Windows-x86_64.msi /qn` installs without a question. Windows warns about an unknown publisher, because the file is not signed: **More info**, then **Run anyway**. Opening a newer `.msi` updates Zeph and keeps your keys, settings and history.
+
+The program is in `%LOCALAPPDATA%\Programs\Zeph`, everything it keeps in `%LOCALAPPDATA%\Zeph`. In the app, Remove keeps your settings and history, and Remove everything deletes the history and caches and puts the settings and extensions in the Recycle Bin. Uninstalling from the settings of Windows asks first, then does the same as Remove everything.
+
+The portable `.zip` installs nothing: unpack it and open `zeph.exe`. While the folder `zeph-data` is beside the program, all that Zeph keeps goes in there, so the whole folder can be moved to another place. It is not updated from the app; unpack a newer one over it.
+
+Making them takes `python3` and [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) at `.toolchain/mingw`, with the Rust target `x86_64-pc-windows-gnullvm`, or `aarch64-pc-windows-gnullvm` for ARM; `tools/msi.py` and `tools/packages.py` write the files. `tools/icon.py` remakes the icon after the drawing changed.
 
 ## Updates
 
@@ -35,11 +55,9 @@ An installed Zeph fetches newer versions from [the releases](https://github.com/
 - **Check** asks for a newer version and shows what is new; **Update** puts it in place. On Windows the app closes for a moment and opens again.
 - **Update by itself**, off until you turn it on, does that without you: the launcher asks once a day, and installs while neither it nor the app is open.
 
+A `.deb` or `.rpm` is updated from the same page, through the package manager and with your password, so not by itself. A `.tar.gz` is replaced by hand.
+
 Keys, settings and history stay. What was fetched has to match the SHA-256 that GitHub gives for it, or it is thrown away. The files are not signed, so this trusts GitHub and the account that publishes there. Versions up to 0.7.1 cannot do this: open the newer file once.
-
-The program is in `%LOCALAPPDATA%\Programs\Zeph`, everything it keeps in `%LOCALAPPDATA%\Zeph`. In the app, Remove keeps your settings and history, and Remove everything deletes the history and caches and puts the settings and extensions in the Recycle Bin. Uninstalling from the settings of Windows asks first, then does the same as Remove everything.
-
-Making it takes `python3` and [llvm-mingw](https://github.com/mstorsjo/llvm-mingw) at `.toolchain/mingw`, with the Rust target `x86_64-pc-windows-gnullvm`; `tools/msi.py` writes the file. `tools/icon.py` remakes the icon after the drawing changed.
 
 ## Commands
 
@@ -118,6 +136,7 @@ An extension is a folder in `extensions`, beside the settings, with a program in
 | GNOME | Uses an ordinary window; that path was tested in KWin, not in GNOME. No blur, so the glass is denser. No window list. Clipboard history sees only what is copied while Zeph has the focus |
 | Windows 11 | Tested in a virtual machine, without a real graphics card. Not tested: sleep, brightness, logging out, shutting down, switching user |
 | Windows 10 | Not tested |
+| ARM processors | Built for Linux and Windows. The tests run there, but nobody has used it on a real one |
 | macOS | Not started. A port fills the interfaces in `crates/host`, and has its own folder in `platform`, `sys`, `engine` and `app`, as Linux and Windows do |
 
 Hyprland blurs by rule. The way to write rules changed between versions, so check yours:
@@ -193,9 +212,9 @@ ZEPH_TIMES=1 zeph daemon                                  # prints how long fram
 ZEPH_NO_LAYER=1 zeph daemon                               # the window GNOME gets
 ```
 
-GitHub tests every push to `main` and every pull request, and makes both packages (`.github/workflows/check.yml`). To publish a version:
+GitHub does the rest, in `.github/workflows/build.yml`: every push to `main` and every pull request is tested, made into all packages, and those are installed and removed again on Debian, Fedora, openSUSE and Windows. The packages can be downloaded from the page of the run. To publish a version:
 
 1. Set `version` in `Cargo.toml`, run `./dev cargo check` so that `Cargo.lock` follows, and commit both.
 2. Push that commit, then its tag: `git tag v1.2.3 && git push origin main v1.2.3`.
 
-`release.yml` then tests, makes the packages and publishes them, with the commits since the last tag as what is new. Keep the names of the files: installed copies look for them. To try updates without publishing, build with `ZEPH_RELEASES` set to an `https://` address that answers as GitHub's `releases/latest` does.
+The same workflow then goes one step further and publishes the packages, a `.sha256` beside each, with the commits since the last tag as what is new and `.github/release-notes.md` below them. Keep the names of the files: installed copies look for them. `gh attestation verify FILE --repo hambn/zeph` shows that a file was built there. To try updates without publishing, build with `ZEPH_RELEASES` set to an `https://` address that answers as GitHub's `releases/latest` does.

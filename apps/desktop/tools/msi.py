@@ -13,7 +13,7 @@ settings. So the entry there is not the one of Windows, but the one that
 An .msi is a compound file, a small file system in one file. It holds a database
 of tables, its strings, and a cabinet with the files.
 
-usage: msi.py PROGRAM ICON VERSION OUTPUT
+usage: msi.py PROGRAM ICON VERSION x86_64|arm64 OUTPUT
 """
 import struct
 import sys
@@ -266,7 +266,7 @@ def windows(db, version):
     return white
 
 
-def installer(program, icon, version):
+def installer(program, icon, version, arch):
     # Windows trusts that two installers with the same code are the same file, so what makes this one counts as well.
     with open(__file__, "rb") as f:
         made = program + f.read()
@@ -343,15 +343,15 @@ def installer(program, icon, version):
              # Below zero: how it ended.
              ("Ask", here, 1100), ("Working", here, 1200), ("ExecuteAction", None, 1300), ("Done", here, -1), ("Failed", here, -3))
     db.streams = {"zeph.cab": cabinet("zeph.exe", program), "Icon.zeph.ico": icon, "Binary.zeph.ico": icon, "Binary.white.bmp": white}
-    # Page 1252, for x64, packed and without an administrator (2 + 8).
+    # Page 1252, packed and without an administrator (2 + 8).
     about = summary([(1, 1252), (2, "Installation Database"), (3, "Zeph " + version), (4, "Zeph"), (5, "Installer"), (6, "Installs Zeph for you alone"),
-                     (7, "x64;1033"), (9, code(uuid.uuid5(product, "package"))), (14, 500), (15, 10), (18, "msi.py"), (19, 2)])
+                     (7, {"x86_64": "x64", "arm64": "Arm64"}[arch] + ";1033"), (9, code(uuid.uuid5(product, "package"))), (14, 500), (15, 10), (18, "msi.py"), (19, 2)])
     return compound(uuid.UUID("000c1084-0000-0000-c000-000000000046"), db.all_streams(about))
 
 
 if __name__ == "__main__":
-    if len(sys.argv) != 5:
+    if len(sys.argv) != 6:
         sys.exit(__doc__)
     program, icon = (open(p, "rb").read() for p in sys.argv[1:3])
-    with open(sys.argv[4], "wb") as f:
-        f.write(installer(program, icon, sys.argv[3]))
+    with open(sys.argv[5], "wb") as f:
+        f.write(installer(program, icon, sys.argv[3], sys.argv[4]))
