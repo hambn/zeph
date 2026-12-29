@@ -31,6 +31,16 @@ fn state<T>(news: &News<T>, unasked: &str, same: &str, check: Do, newer: impl Fn
 impl ControlApp {
     pub(in crate::control) fn update(&self) -> Vec<Group> {
         let mut rows = Vec::new();
+        if self.facts.installed && self.facts.package != Some(Package::Other) {
+            if let Some(p) = prefs::pref(update::CHANNEL) {
+                let mut r = self.row_of(p);
+                r.icon = Some(Icon::Line(Glyph::Stack, Color(0xc8f0f2f6)));
+                if update::is_nightly() && !update::nightly(&self.set) {
+                    r.note = "You have a nightly version now, and keep it until a newer stable one is out".into();
+                }
+                rows.push(r);
+            }
+        }
         if self.facts.package == Some(Package::Other) {
             rows.push(Row::line(Glyph::Download, "Updates", "A package of your system holds Zeph, and newer versions come the same way"));
         } else if self.facts.installed {
@@ -47,16 +57,6 @@ impl ControlApp {
             let mut auto = Row::new("Update by itself", "Asks every hour, and puts a newer version in place while Zeph and this window are closed", Control::Turn(Do::Auto, on)).reset(on, Do::Auto);
             auto.icon = Some(Icon::Line(Glyph::Restart, Color(0xc8f0f2f6)));
             rows.push(auto);
-        }
-        if self.facts.installed && self.facts.package != Some(Package::Other) {
-            if let Some(p) = prefs::pref(update::CHANNEL) {
-                let mut r = self.row_of(p);
-                r.icon = Some(Icon::Line(Glyph::Stack, Color(0xc8f0f2f6)));
-                if update::is_nightly() && !update::nightly(&self.set) {
-                    r.note = "You have a nightly version now, and keep it until a newer stable one is out".into();
-                }
-                rows.push(r);
-            }
         }
         let mut v = vec![Group { title: String::new(), rows }];
         if let Some(src) = &self.facts.source {
