@@ -1,8 +1,11 @@
 # Everything GitHub does with Zeph, from left to right:
 #
-#   plan ─┬─ test ──────────────────────────┬─ publish
-#         ├─ linux ──── try-linux ──────────┤
-#         └─ windows ── try-windows ────────┘
+#   plan ─┬─ linux ───┬─ try-linux ────┬─ publish
+#         ├─ test ────┘                │
+#         └─ windows ─── try-windows ──┘
+#
+# Each job names only those right before it in `needs`: GitHub draws a line for
+# every name, and one that skips a column runs behind the boxes in between.
 #
 # A pull request and `main` go through all but the last. A tag like v1.2.3 is
 # published as well, when all before it went well. The packages of every run can
@@ -42,7 +45,6 @@ jobs:
     outputs:
       version: ${{ steps.plan.outputs.version }}
       build: ${{ steps.plan.outputs.build }}
-      publish: ${{ steps.plan.outputs.publish }}
     steps:
       - name: Get the code
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -53,14 +55,14 @@ jobs:
         id: plan
         run: |
           version=$(sed -n 's/^version = "\(.*\)"/\1/p' apps/desktop/Cargo.toml | head -1)
-          build=true publish=false why="Tests Zeph $version and makes its packages. Nothing is published."
+          build=true why="Tests Zeph $version and makes its packages. Nothing is published."
           case $GITHUB_EVENT_NAME/$GITHUB_REF_TYPE in
             push/tag)
               if [ "$GITHUB_REF_NAME" != "v$version" ]; then
                 echo "::error::The tag is $GITHUB_REF_NAME, but apps/desktop/Cargo.toml says $version"
                 exit 1
               fi
-              publish=true why="Tests Zeph $version, makes its packages and **publishes** them."
+              why="Tests Zeph $version, makes its packages and **publishes** them."
               ;;
             pull_request/*)
               # Against the branch it would be merged into.
@@ -69,7 +71,7 @@ jobs:
               fi
               ;;
           esac
-          printf '%s\n' "version=$version" "build=$build" "publish=$publish" | tee -a "$GITHUB_OUTPUT"
+          printf '%s\n' "version=$version" "build=$build" | tee -a "$GITHUB_OUTPUT"
           printf '## Plan\n\n%s\n' "$why" >> "$GITHUB_STEP_SUMMARY"
 
   test:
@@ -108,10 +110,12 @@ jobs:
         working-directory: apps/desktop
 
   linux:
-    name: Linux · ${{ matrix.arch }}
+    name: Build · Linux ${{ matrix.arch }}
     needs: plan
     if: needs.plan.outputs.build == 'true'
     runs-on: ${{ matrix.runner }}
+    outputs:
+      version: ${{ needs.plan.outputs.version }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -130,7 +134,7 @@ jobs:
           [ "$("dist/Zeph-Linux-$ARCH.AppImage" version)" = "zeph $VERSION" ]
           tar xzf "dist/Zeph-Linux-$ARCH.tar.gz" -C "$RUNNER_TEMP"
           [ "$("$RUNNER_TEMP/Zeph-Linux-$ARCH/zeph" version)" = "zeph $VERSION" ]
-        env: &which
+        env:
           ARCH: ${{ matrix.arch }}
           VERSION: ${{ needs.plan.outputs.version }}
       - name: Keep the packages
@@ -142,10 +146,12 @@ jobs:
 
   # Made on Linux, as it is by hand.
   windows:
-    name: Windows · ${{ matrix.arch }}
+    name: Build · Windows ${{ matrix.arch }}
     needs: plan
     if: needs.plan.outputs.build == 'true'
     runs-on: ubuntu-26.04
+    outputs:
+      version: ${{ needs.plan.outputs.version }}
     timeout-minutes: 20
     strategy:
       fail-fast: false
@@ -201,7 +207,7 @@ jobs:
 
   try-linux:
     name: Try · ${{ matrix.system.name }} ${{ matrix.on.arch }}
-    needs: [plan, linux]
+    needs: [linux, test]
     runs-on: ${{ matrix.on.runner }}
     timeout-minutes: 10
     strategy:
@@ -225,11 +231,11 @@ jobs:
         env:
           IMAGE: ${{ matrix.system.image }}
           FILE: Zeph-Linux-${{ matrix.on.arch }}.${{ matrix.system.package }}
-          VERSION: ${{ needs.plan.outputs.version }}
+          VERSION: ${{ needs.linux.outputs.version }}
 
   try-windows:
     name: Try · Windows ${{ matrix.arch }}
-    needs: [plan, windows]
+    needs: windows
     runs-on: ${{ matrix.runner }}
     timeout-minutes: 15
     strategy:
@@ -241,7 +247,9 @@ jobs:
     defaults:
       run:
         shell: pwsh
-    env: *which
+    env:
+      ARCH: ${{ matrix.arch }}
+      VERSION: ${{ needs.windows.outputs.version }}
     steps:
       - parallel:
           - name: Get the packages
@@ -283,8 +291,8 @@ jobs:
 
   publish:
     name: Publish
-    needs: [plan, test, try-linux, try-windows]
-    if: needs.plan.outputs.publish == 'true'
+    needs: [try-linux, try-windows]
+    if: github.event_name == 'push' && github.ref_type == 'tag'
     runs-on: ubuntu-26.04
     timeout-minutes: 10
     permissions:
