@@ -1,10 +1,11 @@
 //! Reading and writing what was chosen.
 
-use super::{ControlApp, FIND, News};
+use super::{ControlApp, FIND, News, PLACE};
 use crate::{desk, item, prefs, update};
 use crate::rivals::{self, Desk};
 use crate::run;
-use engine::settings::Settings;
+use engine::dirs;
+use engine::settings::{self, Settings};
 use host::keys::Code;
 use std::time::Instant;
 
@@ -21,8 +22,13 @@ impl ControlApp {
         self.set = Settings::load();
         let nightly = update::nightly(&self.set);
         for (key, value) in v {
-            let normal = |v: &str| prefs::pref(key).is_some_and(|p| prefs::is_normal(p, v));
-            self.set.set(key, value.as_deref().filter(|v| !normal(v)));
+            // A line that someone wrote a note about is not taken away.
+            let stays = |v: &str| !prefs::says_nothing(key, v) || self.set.is_noted(key);
+            let v = value.as_deref().filter(|v| stays(v));
+            self.set.set(key, v);
+        }
+        if v.iter().any(|(k, _)| settings::arranges(k)) {
+            self.set.arrange();
         }
         if let Err(e) = self.set.save() {
             self.tell(format!("The settings could not be kept: {e}"));
@@ -44,10 +50,7 @@ impl ControlApp {
 
     pub(super) fn switch(&mut self, key: &str) {
         let on = !self.on(key);
-        // Extensions are off by themselves, all else is on.
-        let normal = prefs::on(&Settings::default(), key);
-        let v = if on { "yes" } else { "no" };
-        self.put(key, (on != normal).then_some(v));
+        self.put(key, Some(if on { "yes" } else { "no" }));
     }
 
     /// What a text field shows while nobody types in it.
@@ -57,6 +60,7 @@ impl ControlApp {
         }
         match prefs::pref(id) {
             Some(_) => prefs::get(&self.set, id).to_string(),
+            None if id == PLACE && !self.drafts.contains_key(id) => dirs::short(&settings::folder().to_string_lossy()).into(),
             None => self.drafts.get(id).cloned().unwrap_or_default(),
         }
     }
@@ -72,6 +76,8 @@ impl ControlApp {
             if t != prefs::get(&self.set, &id) {
                 self.put(&id, Some(&t));
             }
+        } else if id == PLACE && t == dirs::short(&settings::folder().to_string_lossy()) {
+            self.drafts.remove(&id);
         } else {
             self.drafts.insert(id, t);
         }
@@ -90,6 +96,22 @@ impl ControlApp {
         self.dirty = true;
     }
 
+    /// Keep the settings in the folder that was typed, or in the usual one.
+    pub(super) fn place(&mut self, usual: bool) {
+        let to = if usual { String::new() } else { self.drafts.get(PLACE).cloned().unwrap_or_default() };
+        match settings::move_to(&to) {
+            Ok(()) => {
+                self.drafts.remove(PLACE);
+                self.tell(format!("The settings are in {} now", dirs::short(&settings::folder().to_string_lossy())));
+            }
+            Err(e) => self.tell(format!("They stay where they are: {e}")),
+        }
+        self.set = Settings::load();
+        run::tell("reload");
+        self.look_up();
+        self.apply();
+    }
+
     /// The settings, and every key that was given to a mode.
     pub(super) fn reset_all(&mut self) {
         let keys: Vec<String> = self.pages.iter().flat_map(|p| p.keys()).chain(self.good.iter().map(|e| prefs::extension(&e.0.id))).chain([update::AUTO, update::CHANNEL].map(String::from)).collect();
@@ -101,8 +123,20 @@ impl ControlApp {
         let default = self.keys.is_default();
         self.arrange("Putting it back…", "Everything is as it came".into(), move || {
             // Each is tried, whatever became of the one before.
-            let given = if default { rivals::make_default(false) } else { Ok(()) };
-            set.into_iter().map(|(id, old)| rivals::change(&id, old, None)).fold(given, Result::and)
+            let given = if default { menu_key(false) } else { Ok(()) };
+            set.into_iter().map(|(id, old)| key(&id, old, None)).fold(given, Result::and)
         });
     }
+}
+
+/// Give an action another key, here and in the settings.
+pub(super) fn key(id: &str, old: Option<Code>, new: Option<Code>) -> Result<(), String> {
+    rivals::change(id, old, new)?;
+    rivals::wanted::keep_key(id, new)
+}
+
+/// Whether the key of the menu opens Zeph, here and in the settings.
+pub(super) fn menu_key(on: bool) -> Result<(), String> {
+    rivals::make_default(on)?;
+    rivals::wanted::keep_menu(on)
 }

@@ -39,7 +39,7 @@ pub fn move_in() {
     door::end("supahelp.sock");
     let kept = settings::folder();
     // Without a file of our own, the whole folder just moves.
-    if let (true, Ok(t)) = (settings::file().is_file(), fs::read_to_string(old(&kept).join("settings"))) {
+    if let (true, Ok(t)) = (kept.is_dir(), fs::read_to_string(old(&kept).join("settings"))) {
         let mut set = Settings::load();
         set.fill(&Settings::read(&t));
         if set.save().is_ok() {

@@ -1,7 +1,7 @@
 //! The user's own links and texts, each under a word.
 
-use crate::{dirs, settings, time, web};
-use std::path::PathBuf;
+use crate::settings::Settings;
+use crate::{time, web};
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Kept {
@@ -9,12 +9,12 @@ pub struct Kept {
     pub text: String,
 }
 
-/// One `word = text` on each line, with `\n` for a new line in a text.
-pub fn file() -> PathBuf {
-    settings::folder().join("library")
-}
+/// How their keys begin in the settings.
+pub const SAVED: &str = "saved.";
 
-fn read(t: &str) -> Vec<Kept> {
+/// What versions up to 0.7.8 wrote: one `word = text` on each line, with `\n`
+/// for a new line in a text.
+pub(crate) fn read(t: &str) -> Vec<Kept> {
     let whole = |s: &str| {
         let mut out = String::with_capacity(s.len());
         let mut c = s.chars();
@@ -43,17 +43,23 @@ fn read(t: &str) -> Vec<Kept> {
     v
 }
 
-fn write(v: &[Kept]) -> String {
-    v.iter().map(|k| format!("{} = {}\n", k.word, k.text.replace('\\', "\\\\").replace('\n', "\\n").replace('\t', "\\t").replace('\r', ""))).collect()
-}
-
 /// As it is kept: one word in small letters.
 pub fn word(s: &str) -> String {
     s.trim().to_lowercase().chars().filter(|c| !c.is_whitespace() && !matches!(c, '=' | '#')).collect()
 }
 
 pub fn load() -> Vec<Kept> {
-    std::fs::read_to_string(file()).map(|t| read(&t)).unwrap_or_default()
+    of(&Settings::load())
+}
+
+pub fn of(s: &Settings) -> Vec<Kept> {
+    let mut v: Vec<Kept> = s.below(SAVED).map(|(w, t)| Kept { word: word(w), text: t.into() }).filter(|k| !k.word.is_empty() && !k.text.is_empty()).collect();
+    v.sort_by(|a, b| a.word.cmp(&b.word));
+    // Where two files have the same word the later one counts.
+    v.reverse();
+    v.dedup_by(|a, b| a.word == b.word);
+    v.reverse();
+    v
 }
 
 /// Keep a text under a word, in place of what was there, or with `None` drop it.
@@ -62,11 +68,11 @@ pub fn set(name: &str, text: Option<&str>) -> std::io::Result<()> {
     if name.is_empty() {
         return Err(std::io::Error::other("it needs a word"));
     }
-    let mut v = load();
-    v.retain(|k| k.word != name);
-    v.extend(text.map(|t| Kept { word: name, text: t.trim_end().to_string() }));
-    std::fs::create_dir_all(settings::folder())?;
-    dirs::write(&file(), write(&v).as_bytes())
+    let mut s = Settings::load();
+    // Someone may have written it in large letters.
+    let key = s.below(SAVED).find(|(w, _)| word(w) == name).map_or(name, |(w, _)| w.to_string());
+    s.set(&format!("{SAVED}{key}"), text.map(str::trim_end));
+    s.save()
 }
 
 impl Kept {
@@ -113,7 +119,10 @@ mod tests {
     #[test]
     fn keeps_and_fills() {
         let v = vec![Kept { word: "a".into(), text: "one\\two\n\tthree = 3".into() }, Kept { word: "jira".into(), text: "https://x.org/find?q=%s".into() }];
-        assert_eq!(read(&write(&v)), v);
+        assert_eq!(read("jira = https://x.org/find?q=%s\n# no\na = one\\\\two\\n\\tthree = 3\n"), v);
+        let mut s = Settings::default();
+        v.iter().rev().for_each(|k| s.set(&format!("{SAVED}{}", k.word), Some(&k.text)));
+        assert_eq!(of(&s), v);
         assert!(v[1].link() && v[1].asks() && !v[0].link());
         assert_eq!(v[1].filled("a b&c", ""), "https://x.org/find?q=a%20b%26c");
         assert_eq!(v[1].filled("", ""), "https://x.org");

@@ -43,7 +43,7 @@ pub struct Page {
 }
 
 impl Page {
-    /// Every key in the settings file that belongs to it.
+    /// Every key in the settings that belongs to it.
     pub fn keys(&self) -> Vec<String> {
         self.mode.and_then(|m| m.about()).map(switch).into_iter().chain(self.prefs.iter().map(|p| p.key.to_string())).collect()
     }
@@ -126,6 +126,9 @@ static GENERAL: &[Pref] = prefs! {
     "text.signs" "Coloured signs" "The small signs of tools and settings; turned off they are all in one grey" Switch, "yes";
 
     "update.channel" "Versions" "Nightly ones come much more often, with the newest changes. They are less tested and can have bugs" Choice(&["Stable", "Nightly"]), "Stable";
+
+    "config.files" "Files" "One for each part is easier to share or to keep in a repository" Choice(&["One file", "One for each part"]), "One file";
+    "config.kind" "Kind" "JSONC can have notes in it. Changing to JSON takes yours out" Choice(&["JSONC", "JSON"]), "JSONC";
 };
 
 /// Every setting: the general ones, then each tool's.
@@ -135,6 +138,21 @@ pub fn all() -> impl Iterator<Item = &'static Pref> {
 
 pub fn pref(key: &str) -> Option<&'static Pref> {
     all().find(|p| p.key == key)
+}
+
+/// Whether a value is a list with commas.
+pub fn is_list(key: &str) -> bool {
+    match pref(key).map(|p| p.kind) {
+        Some(Kind::Many(_)) => true,
+        Some(Kind::Text(_)) => key.ends_with(".words") || matches!(key, "home.first" | "home.never" | "files.skip"),
+        _ => false,
+    }
+}
+
+/// Whether settings can begin so.
+pub fn is_ours(group: &str) -> bool {
+    let is = |k: &str| k.split('.').next() == Some(group);
+    matches!(group, "launcher" | "keys" | "ext" | "saved") || all().any(|p| is(p.key))
 }
 
 /// The key of a mode's own switch.
@@ -166,6 +184,15 @@ pub fn changed(s: &Settings, key: &str) -> bool {
         return on(s, key) != on(&Settings::default(), key);
     }
     s.get(key).is_some_and(|v| pref(key).is_some_and(|p| !is_normal(p, v)))
+}
+
+/// Whether a value for any key says no more than leaving it out would.
+pub fn says_nothing(key: &str, value: &str) -> bool {
+    match pref(key) {
+        Some(p) => is_normal(p, value),
+        None if key.ends_with(".on") => value == if key.starts_with("ext.") { "no" } else { "yes" },
+        None => false,
+    }
 }
 
 /// Whether a value says the same as the normal one. A list does in any order.
@@ -244,8 +271,9 @@ mod tests {
     #[test]
     fn every_setting_has_a_page() {
         let shown: usize = pages().iter().map(|p| p.prefs.len()).sum();
-        // The one for which versions come has its row with the updates.
-        assert_eq!(shown + 1, all().count());
+        // The one for which versions come has its row with the updates, and
+        // those of the files are with the data.
+        assert_eq!(shown + 3, all().count());
         assert!(pref(crate::update::CHANNEL).is_some());
         for p in all() {
             if let Choice(c) = p.kind {

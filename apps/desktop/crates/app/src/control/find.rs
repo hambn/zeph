@@ -44,7 +44,7 @@ fn page_words(n: Nav, name: &str) -> &'static str {
         Nav::Shortcuts => "hotkeys keybindings keyboard",
         Nav::Extensions => "plugins addons add-ons scripts",
         Nav::Load => "memory ram processor cpu disk usage performance speed",
-        Nav::Data => "privacy history clipboard cache forget clear delete backup settings file",
+        Nav::Data => "privacy history clipboard cache forget clear delete backup settings file json jsonc config dotfiles",
         Nav::Update => "version upgrade release automatic channel beta nightly stable",
         Nav::About => "version license licence network privacy source code github bug issue report",
         Nav::Changed => "restore default undo",

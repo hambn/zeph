@@ -1,6 +1,7 @@
 //! The commands, the launcher that waits in the background and the window of
 //! the app.
 
+mod config;
 mod daemon;
 mod talk;
 mod window;
@@ -19,6 +20,8 @@ Zeph, a launcher, search and set of quick tools.
                        show it, in a mode and with a text if you name them
   zeph hide            hide it
   zeph settings [PAGE] set it up, change how it works, update it
+  zeph config [files]  print everything that can be set, as a file of settings
+                       with what each can be, or where these files are
   zeph daemon          wait in the background, without showing
   zeph quit            end the background process
   zeph setup           add it to the applications and start it at login
@@ -57,6 +60,14 @@ pub fn main(args: &[String]) {
         "remove" => {
             talk::quit();
             if !setup::remove() {
+                std::process::exit(1);
+            }
+        }
+        "config" => {
+            let s = engine::settings::Settings::load();
+            print!("{}", if args.get(1).is_some_and(|a| a == "files") { config::files(&s) } else { config::all(&s) });
+            if let Some(w) = s.wrong() {
+                eprintln!("zeph: there is a mistake in {w}");
                 std::process::exit(1);
             }
         }

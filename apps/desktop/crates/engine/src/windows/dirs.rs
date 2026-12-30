@@ -52,8 +52,15 @@ pub fn cache() -> PathBuf {
     made(own().join("Cache"))
 }
 
-/// Where the settings are.
+/// Where the settings are: at the same place as on other systems, so that one
+/// folder of them does for all.
 pub fn chosen() -> PathBuf {
+    let set = std::env::var("ZEPH_HOME").is_ok_and(|h| !h.is_empty());
+    if set || carried().is_some_and(|d| d.is_dir()) { own() } else { home().join(".config/zeph") }
+}
+
+/// Where they were in versions up to 0.7.8.
+pub fn chosen_before() -> PathBuf {
     own()
 }
 

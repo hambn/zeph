@@ -128,6 +128,19 @@ pub fn owner(id: &str, c: Code) -> Option<Action> {
     service().ok()?.owner(c).filter(|o| !same(o, &me))
 }
 
+/// The key of an action that the settings show.
+pub(super) fn shown(id: &str) -> Result<Option<Code>, String> {
+    let all = service()?.keys(&ours(id));
+    Ok(main(&all, &taken().iter().map(|t| t.1).collect::<Vec<_>>()))
+}
+
+/// One that nobody else had before anything that goes back to another, and
+/// never the one of the menu.
+pub(super) fn main(all: &[Code], taken: &[Code]) -> Option<Code> {
+    let of = || all.iter().copied().filter(|c| *c != META_ALONE);
+    of().find(|c| !taken.contains(c)).or_else(|| of().next())
+}
+
 /// Put one key in the place of another, taking it from whoever has it.
 pub fn change(id: &str, old: Option<Code>, new: Option<Code>) -> Result<(), String> {
     let mut sc = service()?;

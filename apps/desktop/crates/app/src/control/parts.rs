@@ -36,6 +36,8 @@ pub enum Do {
     /// Only after a yes: the question, the word for yes, and what then.
     Ask(String, &'static str, Box<Do>),
     Open(String),
+    /// Keep the settings in the folder that was typed, or in the usual one.
+    Place(bool),
     Create,
     Fetch,
     Drop(String),
@@ -96,7 +98,7 @@ pub struct Button {
 pub enum Control {
     None,
     Switch(String),
-    /// A switch for something that is not in the settings file.
+    /// A switch for something that is not in the settings.
     Turn(Do, bool),
     Pick(&'static Pref),
     /// Text kept under this name, and what to say while it is empty.

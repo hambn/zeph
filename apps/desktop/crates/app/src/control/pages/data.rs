@@ -1,9 +1,10 @@
 //! What is kept on this computer.
 
-use crate::control::ControlApp;
-use crate::control::parts::{Do, Group, Row};
+use crate::control::{ControlApp, PLACE};
+use crate::control::parts::{Control, Do, Group, Row};
+use crate::prefs;
 use crate::ui::glyphs::Glyph;
-use engine::{dirs, files};
+use engine::{dirs, files, settings};
 
 impl ControlApp {
     pub(in crate::control) fn data(&self) -> Vec<Group> {
@@ -21,10 +22,29 @@ impl ControlApp {
         if f.cache > 0 {
             cache = cache.button("Empty", Do::EmptyCache);
         }
-        let file = engine::settings::file();
-        vec![
-            Group { title: String::new(), rows: vec![copies, habits, cache] },
-            Group { title: String::new(), rows: vec![Row::line(Glyph::Text, "Settings file", format!("{}, for those who like to edit by hand", dirs::short(&file.to_string_lossy()))).button("Open", Do::Open(file.to_string_lossy().into_owned()))] },
-        ]
+        vec![Group { title: String::new(), rows: vec![copies, habits, cache] }, Group { title: "The settings as files".into(), rows: self.files() }]
+    }
+
+    /// Where the settings are kept, and in how many files.
+    fn files(&self) -> Vec<Row> {
+        let (dir, usual) = (settings::folder(), settings::usual());
+        let names = match &self.set.files()[..] {
+            [] => "Made as soon as you change something".to_string(),
+            v => v.join(", "),
+        };
+        let mut open = Row::line(Glyph::Text, "Your settings", format!("{names}. What is changed in this window is written there, and what you write there counts here")).button("Open", Do::Open(dir.to_string_lossy().into_owned()));
+        if let Some(w) = self.set.wrong() {
+            open.warn = format!("There is a mistake in {w}. Until it is right nothing is changed");
+        }
+        let mut place = Row::new("Folder", "Everything moves along, extensions too. A folder that has settings in it already is taken as it is", Control::Text(PLACE.into(), "~/.config/zeph"));
+        if settings::settled() {
+            place = Row::new("Folder", "The variable ZEPH_CONFIG says where it is", Control::Value(dirs::short(&dir.to_string_lossy()).into()));
+        } else if self.drafts.get(PLACE).is_some_and(|d| !d.is_empty()) {
+            place = place.button("Move there", Do::Place(false));
+        } else {
+            place = place.reset(dir != usual, Do::Place(true));
+        }
+        let rest = [settings::FILES, settings::KIND].into_iter().filter_map(prefs::pref).map(|p| self.row_of(p));
+        [open, place].into_iter().chain(rest).collect()
     }
 }

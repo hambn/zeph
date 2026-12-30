@@ -3,6 +3,7 @@
 //! written down, so that it can be given back.
 
 mod keys;
+pub mod wanted;
 pub use keys::{change, claim, give_back, make_default, ours, owner, same};
 #[cfg(target_os = "linux")]
 pub use keys::inherit;
@@ -67,11 +68,9 @@ impl Keys {
         self.ours.iter().find(|o| o.0 == id).map_or(&[], |o| &o.1)
     }
 
-    /// The key to show and change: one that nobody else had before anything
-    /// that goes back to another, and never the one of the menu.
+    /// The key to show and change.
     pub fn main(&self, id: &str) -> Option<Code> {
-        let of = || self.of(id).iter().copied().filter(|c| *c != META_ALONE);
-        of().find(|c| !self.taken.contains(c)).or_else(|| of().next())
+        keys::main(self.of(id), &self.taken)
     }
 
     pub fn is_default(&self) -> bool {

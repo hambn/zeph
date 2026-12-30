@@ -62,6 +62,40 @@ pub fn name(c: Code) -> String {
     v.join("+")
 }
 
+/// What someone wrote, such as `Super+Space`: capitals and the order make no
+/// difference, and the key with the logo has many names.
+pub fn parse(t: &str) -> Option<Code> {
+    let is = |a: &str, b: &str| a.eq_ignore_ascii_case(b);
+    let holds = |w: &str| match w.to_lowercase().as_str() {
+        "meta" | "super" | "win" | "windows" | "logo" | "cmd" => Some(HELD[0]),
+        "control" | "strg" => Some(HELD[1]),
+        _ => HELD.iter().find(|h| is(h.2, w)).copied(),
+    };
+    let t = t.trim();
+    // The plus is a key as well.
+    let (rest, last) = match t.strip_suffix("++").or((t == "+").then_some("")) {
+        Some(r) => (r, "Plus"),
+        None => t.rsplit_once('+').unwrap_or(("", t)),
+    };
+    let mut held = 0;
+    for w in rest.split('+').map(str::trim).filter(|w| !w.is_empty()) {
+        held |= holds(w)?.0;
+    }
+    let last = last.trim();
+    let mut signs = last.chars();
+    let key = match (signs.next()?, signs.next()) {
+        (c, None) if c.is_ascii_graphic() => c.to_ascii_uppercase() as Code,
+        (c, None) => c.to_uppercase().next()? as Code,
+        ('F' | 'f', _) if last[1..].parse::<Code>().is_ok_and(|n| (1..=35).contains(&n)) => 0x0100_002f + last[1..].parse::<Code>().ok()?,
+        _ => match NAMED.iter().find(|n| is(n.1, last) || is(n.2, last)) {
+            Some(n) => n.0,
+            None if is(last, "Escape") => 0x0100_0000,
+            None => holds(last)?.1,
+        },
+    };
+    Some(held | key)
+}
+
 fn mods(m: Mods) -> Code {
     [(m.shift, SHIFT), (m.ctrl, CTRL), (m.alt, ALT), (m.logo, META)].iter().filter(|b| b.0).map(|b| b.1).sum()
 }
@@ -173,6 +207,11 @@ mod tests {
         assert_eq!(held(m(true, false, false)), None);
         assert_eq!(code(Key::Char('ش'), 'a', m(false, false, true)).map(name), Some(format!("{LOGO}+A")));
         assert_eq!(code(Key::F(2), '\0', m(false, true, false)), Some(150994993));
+        for c in [285212705, 134217760, 16777362, 150994993, META_ALONE, META | 0x2b, CTRL | SHIFT | 0x41, ALT | 0x2c] {
+            assert_eq!(parse(&name(c)), Some(c), "{}", name(c));
+        }
+        assert_eq!((parse("super + space"), parse("win+E"), parse("Ctrl++")), (Some(META | 0x20), Some(META | 0x45), Some(CTRL | 0x2b)));
+        assert_eq!((parse(""), parse("Hyper+X"), parse("Ctrl+nothing"), parse("F99")), (None, None, None, None));
         assert!(in_the_way(0x41) && !in_the_way(META | 0x20) && !in_the_way(META_ALONE));
     }
 }

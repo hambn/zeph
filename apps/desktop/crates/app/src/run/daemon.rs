@@ -34,6 +34,7 @@ pub fn run(first: Option<&str>) {
     let door = Door::open(door::LAUNCHER, &mut host).unwrap_or_else(|e| fail(e));
     let figures = Door::open(door::FIGURES, &mut host).ok();
     here::hold_keys(&door);
+    crate::rivals::wanted::follow(&engine::settings::Settings::load());
     let fonts = fonts();
     let waker = host.waker();
     let mut app = App::new(fonts, Arc::new(move || waker.wake()));

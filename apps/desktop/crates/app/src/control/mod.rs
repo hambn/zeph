@@ -1,6 +1,6 @@
 //! The app: a window of its own, in a process of its own, so that the launcher
-//! carries none of it. It writes the settings file and tells the launcher to
-//! read it again.
+//! carries none of it. It writes the settings and tells the launcher to
+//! read them again.
 
 mod act;
 mod carry;
@@ -168,6 +168,8 @@ pub struct ControlApp {
 }
 
 pub const FIND: &str = "find";
+/// The field with the folder of the settings.
+pub const PLACE: &str = "place";
 /// How many lines of a menu show at once.
 pub const MENU_ROWS: usize = 12;
 /// The size of what is typed.
@@ -335,7 +337,7 @@ impl ControlApp {
             kept: weigh(&dirs::state()) + weigh(&engine::settings::folder()),
             copies,
             habits: !usage::Usage::load().is_empty(),
-            source: self.set.get("update.source").map(PathBuf::from).filter(|p| p.join("Cargo.toml").is_file()),
+            source: std::fs::read_to_string(engine::settings::source()).ok().map(|p| PathBuf::from(p.trim())).filter(|p| p.join("Cargo.toml").is_file()),
         };
     }
 

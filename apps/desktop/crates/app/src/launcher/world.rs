@@ -22,7 +22,7 @@ pub struct World {
     /// How often the window was opened since the start.
     pub opened: usize,
     pub set: Settings,
-    set_stamp: Option<SystemTime>,
+    set_stamp: u64,
     /// The tools that are turned on.
     pub modes: Vec<&'static About>,
     pub zone: Zone,
@@ -67,7 +67,11 @@ impl World {
     }
 
     pub fn read_settings(&mut self) {
-        self.set = Settings::load();
+        let new = Settings::load();
+        // Somebody may be in the middle of writing it.
+        if new.wrong().is_none() || self.set.wrong().is_some() {
+            self.set = new;
+        }
         self.set_stamp = settings::stamp();
         self.modes = prefs::modes(&self.set);
     }

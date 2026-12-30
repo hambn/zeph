@@ -29,7 +29,7 @@ Installed, there are two entries in your menu, both the same program:
 
 Making them takes `python3`; `tools/appimage.py` and `tools/packages.py` write the files.
 
-Installing from the AppImage puts it in `~/Applications`, a link to it at `~/.local/bin/zeph`, plus the two menu entries, an icon and a login entry, for you alone. `zeph setup` and `zeph remove` do the same from a terminal. Installing over an older version keeps the keys, the settings and the history. If you swap the file in `~/Applications` by hand, open the new one once: it takes the place of the one that is gone, so menus and keys work again. Removing gives the keys back. Remove in the app keeps your settings and history; Remove everything deletes the history and caches and puts the settings and extensions in the trash.
+Installing from the AppImage puts it in `~/Applications`, a link to it at `~/.local/bin/zeph`, plus the two menu entries, an icon and a login entry, for you alone. `zeph setup` and `zeph remove` do the same from a terminal. Installing over an older version keeps the keys, the settings and the history. If you swap the file in `~/Applications` by hand, open the new one once: it takes the place of the one that is gone, so menus and keys work again. Removing gives the keys back. Remove in the app keeps your settings and history; Remove everything deletes the history and caches and puts the settings and extensions in the trash, unless you keep them in a folder of your own.
 
 A `.deb` or `.rpm` puts the program at `/usr/bin/zeph`. Its keys and settings are still your own, and `zeph remove`, or Remove in the app, takes the package away after asking for your password.
 
@@ -42,7 +42,7 @@ A `.deb` or `.rpm` puts the program at `/usr/bin/zeph`. Its keys and settings ar
 
 Open the `.msi` and answer **Yes**. It needs no administrator, and offers to open the app when it is done; everything else is set there. `msiexec /i Zeph-Windows-x86_64.msi /qn` installs without a question. Windows warns about an unknown publisher, because the file is not signed: **More info**, then **Run anyway**. Opening a newer `.msi` updates Zeph and keeps your keys, settings and history.
 
-The program is in `%LOCALAPPDATA%\Programs\Zeph`, everything it keeps in `%LOCALAPPDATA%\Zeph`. In the app, Remove keeps your settings and history, and Remove everything deletes the history and caches and puts the settings and extensions in the Recycle Bin. Uninstalling from the settings of Windows asks first, then does the same as Remove everything.
+The program is in `%LOCALAPPDATA%\Programs\Zeph`, your settings in `%USERPROFILE%\.config\zeph`, and everything else it keeps in `%LOCALAPPDATA%\Zeph`. In the app, Remove keeps your settings and history, and Remove everything deletes the history and caches and puts the settings and extensions in the Recycle Bin. Uninstalling from the settings of Windows asks first, then does the same as Remove everything.
 
 The portable `.zip` installs nothing: unpack it and open `zeph.exe`. While the folder `zeph-data` is beside the program, all that Zeph keeps goes in there, so the whole folder can be moved to another place. It is not updated from the app; unpack a newer one over it.
 
@@ -67,6 +67,7 @@ Keys, settings and history stay. What was fetched has to match the SHA-256 that 
 | `zeph` | Opens or closes the launcher, starting it if needed. From a file that is not installed: opens the app |
 | `zeph show clipboard` | Opens a tool; any name from the help works. `zeph show maths 2^10` types something as well |
 | `zeph settings` | Opens the app; `settings translate` goes to a page |
+| `zeph config` | Prints every setting, as a file to start from; `config files` says where yours are |
 | `zeph hide`, `zeph quit` | Closes the launcher, or ends it |
 
 ## Use it
@@ -107,7 +108,26 @@ Files and web results can be filtered: the button beside `?` shows how, or type 
 
 ## The app
 
-Everything can be switched off, and what is off costs nothing: its shortcut, its rows and its background work go with it. The settings also hold themes, keywords, languages, dictionary and search sources, extensions, setup and updates. They are plain text in `~/.config/zeph`, or `%LOCALAPPDATA%\Zeph` on Windows.
+Everything can be switched off, and what is off costs nothing: its shortcut, its rows and its background work go with it. The settings also hold themes, keywords, languages, dictionary and search sources, extensions, setup and updates. All of them are in files you can read, edit and keep with your dotfiles.
+
+### The settings as files
+
+They are in `~/.config/zeph`, also on Windows (`%USERPROFILE%\.config\zeph`), as JSON:
+
+```jsonc
+// zeph.jsonc
+{
+  "look": { "theme": "Midnight" },
+  "keys.open": "Meta+Space",
+  "home.never": ["Steam"]
+}
+```
+
+What you change in the app is written there, in its place, and your notes stay. What you write there counts the next time the launcher opens. `zeph config` prints every setting with what it does and what it can be, as a file to start from; `zeph config files` says where yours are and whether there is a mistake in one. With a mistake in a file, Zeph goes on with what it had read before and never writes over it.
+
+Every `.json` and `.jsonc` in the folder is read, by name, and later ones win, so one file or twenty are the same. Under **Data and files** you choose one file or one for each part, JSONC or plain JSON, and the folder; `ZEPH_CONFIG` names another folder too. Links to files elsewhere are followed and stay links. Shortcuts are in there as well: they are set when Zeph starts, on a new computer too.
+
+History, what Zeph learned and caches are not settings and stay out of this folder.
 
 The app is an ordinary window. Minimize it, maximize it (the button, or a double click at the top) or drag any edge or corner; a right click at the top has the desktop's window menu. It opens as you left it, at the same size and maximized if it was.
 

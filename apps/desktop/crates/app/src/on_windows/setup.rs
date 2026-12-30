@@ -217,13 +217,13 @@ fn list(program: &Path) -> io::Result<()> {
 
 /// What `remove` leaves: history, what was learned, caches, and the settings
 /// with their extensions. Those go to the bin, as someone may have written them.
+/// In a folder of the user's own they stay.
 pub fn erase() {
     let own = dirs::own();
     if !own.ends_with("Zeph") || !own.is_dir() {
         return;
     }
-    for name in ["settings", "extensions"] {
-        let written = own.join(name);
+    for written in [own.join("settings"), own.join("extensions"), engine::settings::usual()] {
         let empty = written.is_dir() && std::fs::read_dir(&written).is_ok_and(|mut d| d.next().is_none());
         if !written.exists() || empty {
             continue;

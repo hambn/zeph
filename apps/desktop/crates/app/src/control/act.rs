@@ -1,6 +1,7 @@
 //! Carrying out what was clicked.
 
 use super::ControlApp;
+use super::change::{key, menu_key};
 use super::newer::{News, look_for_news, renew};
 use super::parts::{Do, Menu, Record};
 use crate::{desk, item};
@@ -8,7 +9,7 @@ use crate::{rivals, run, update};
 use crate::here::setup;
 use crate::prefs::{self, Kind};
 use engine::{apps, clips, dirs, usage};
-use engine::settings::Settings;
+use engine::settings::{self, Settings};
 use host::{Mods, keys as shortcuts};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -33,17 +34,17 @@ impl ControlApp {
             }
             Do::ClearKey(id) => {
                 let old = self.keys.main(&id);
-                self.arrange("Clearing…", "Cleared".into(), move || rivals::change(&id, old, None));
+                self.arrange("Clearing…", "Cleared".into(), move || key(&id, old, None));
             }
             Do::UseKey(id, c) => {
                 let old = self.keys.main(&id);
                 let what = item::MODES.iter().find(|m| m.id() == id).map_or("Zeph", |m| m.name);
-                self.arrange("Setting it…", format!("{} opens {what} now", shortcuts::name(c)), move || rivals::change(&id, old, Some(c)));
+                self.arrange("Setting it…", format!("{} opens {what} now", shortcuts::name(c)), move || key(&id, old, Some(c)));
             }
             Do::Default => {
                 let on = !self.keys.is_default();
                 let t = if on { format!("{} opens Zeph now", shortcuts::LOGO) } else { "Every key is back where it was".into() };
-                self.arrange("Setting it…", t, move || rivals::make_default(on));
+                self.arrange("Setting it…", t, move || menu_key(on));
             }
             Do::Claim(from, keys) => {
                 let t = format!("{} opens Zeph now", rivals::say(&keys));
@@ -58,12 +59,13 @@ impl ControlApp {
                 self.menu = Some(Menu::Ask(text, yes, *then));
             }
             Do::Open(path) => {
-                // The file is only there once something was changed.
-                if path == engine::settings::file().to_string_lossy() && self.set.save().is_err() {
-                    return self.tell("The settings file could not be made");
+                // The folder is only there once something was changed.
+                if path == settings::folder().to_string_lossy() && std::fs::create_dir_all(&path).is_err() {
+                    return self.tell("The folder could not be made");
                 }
                 open(&path);
             }
+            Do::Place(usual) => self.place(usual),
             Do::Create => self.create(),
             Do::Fetch => self.fetch(),
             Do::Shelve => self.shelve(),
@@ -71,7 +73,7 @@ impl ControlApp {
             Do::Drop(id) => self.trash(&id),
             Do::Login => {
                 let on = !self.facts.login;
-                if let Err(e) = setup::set_login(on) {
+                if let Err(e) = login(on) {
                     self.tell(format!("That did not work: {e}"));
                 }
                 self.facts.login = setup::at_login();
@@ -173,7 +175,7 @@ impl ControlApp {
         let on = !self.facts.stay;
         self.put("launcher.stay", (!on).then_some("no"));
         // Starting at login belongs to waiting; it goes and comes with it.
-        if let Err(e) = setup::set_login(on) {
+        if let Err(e) = login(on) {
             if on {
                 self.tell(format!("That did not work: {e}"));
             }
@@ -290,6 +292,12 @@ impl ControlApp {
         }
         self.put(key, Some(&off.join(", ")));
     }
+}
+
+/// Start at login or not, here and in the settings.
+fn login(on: bool) -> Result<(), String> {
+    setup::set_login(on).map_err(|e| e.to_string())?;
+    rivals::wanted::keep_login(on)
 }
 
 /// Open a file, a folder or an address.

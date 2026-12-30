@@ -34,6 +34,11 @@ pub fn chosen() -> PathBuf {
     config().join("zeph")
 }
 
+/// Where they were in versions up to 0.7.8.
+pub fn chosen_before() -> PathBuf {
+    chosen()
+}
+
 fn made(p: PathBuf) -> PathBuf {
     let _ = private(&p);
     p

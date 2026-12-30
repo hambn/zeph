@@ -24,7 +24,7 @@ pub use mouse::{Hit, Pointer};
 pub use world::World;
 
 use crate::desk;
-use crate::{extensions, tools};
+use crate::{extensions, rivals, tools};
 use crate::item::*;
 use crate::launcher::hero::Hero;
 use crate::ui::doc::Reader;
@@ -162,6 +162,7 @@ impl App {
     pub fn reload(&mut self) {
         self.world.read_settings();
         self.apply();
+        rivals::wanted::follow(&self.world.set);
         if !self.world.modes.iter().any(|m| m.mode == self.mode) && self.mode != Mode::Help {
             self.mode = Mode::Home;
         }

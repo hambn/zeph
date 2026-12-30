@@ -3,9 +3,12 @@
 
 pub use crate::os::dirs::*;
 
-/// Write a file so that a crash halfway cannot leave a broken one.
+/// Write a file so that a crash halfway cannot leave a broken one. A link
+/// stays one: what it leads to is written.
 pub fn write(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {
     use std::io::Write;
+    let real = path.is_symlink().then(|| path.canonicalize().ok()).flatten();
+    let path = real.as_deref().unwrap_or(path);
     let tmp = path.with_extension("new");
     let mut f = private_file(&tmp)?;
     f.write_all(data)?;

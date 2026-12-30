@@ -332,10 +332,11 @@ pub fn setup() -> Option<PathBuf> {
         // The settings window can update it from the folder it was built in.
         // One that was fetched has none, whatever was installed before.
         let from = source().map(|s| s.to_string_lossy().into_owned());
-        let mut set = engine::settings::Settings::load();
-        if (copied || from.is_some()) && set.get("update.source") != from.as_deref() {
-            set.set("update.source", from.as_deref());
-            set.save()?;
+        let kept = engine::settings::source();
+        match from {
+            Some(f) => std::fs::write(kept, f)?,
+            None if copied => _ = std::fs::remove_file(kept),
+            None => {}
         }
         if login_too { put(&p.login, login(&p.program).as_bytes(), 0o644) } else { Ok(()) }
     })();
@@ -370,6 +371,7 @@ pub fn setup() -> Option<PathBuf> {
 
 /// What `remove` leaves: history, what was learned, caches, and the settings
 /// with their extensions. Those go to the trash, as someone may have written them.
+/// In a folder of the user's own they stay.
 pub fn erase() {
     let ours = |p: &Path| p.file_name().is_some_and(|n| n == "zeph");
     for d in [dirs::state(), dirs::cache()].into_iter().filter(|d| ours(d)) {
@@ -377,7 +379,7 @@ pub fn erase() {
             eprintln!("zeph: could not remove {}: {e}", d.display());
         }
     }
-    let kept = engine::settings::folder();
+    let kept = engine::settings::usual();
     if ours(&kept) && kept.is_dir() {
         if let Err(e) = engine::files::trash(&kept.to_string_lossy()) {
             eprintln!("zeph: could not move {} to the trash: {e}", kept.display());
