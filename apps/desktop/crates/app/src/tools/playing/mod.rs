@@ -68,6 +68,10 @@ impl Tool for Playing {
         list::tabs_of(a)
     }
 
+    fn resumes(&self) -> bool {
+        false
+    }
+
     fn rows(&self, a: &App, q: &str) -> List {
         flat(list::rows(a, q))
     }

@@ -11,6 +11,7 @@ mod listing;
 mod menus;
 mod motion;
 mod mouse;
+pub mod resume;
 pub mod rows;
 mod search;
 mod shown;
@@ -105,6 +106,10 @@ pub struct App {
     // ---- what is to happen next ----
     pub dirty: bool,
     pub want_hide: bool,
+    /// How it was left, to carry on there.
+    left: Option<resume::Left>,
+    /// The row it was left on, looked for until something is pressed.
+    back: Option<resume::Back>,
     /// Come back in this mode, with a text and something to say.
     pub want_show: Option<(Mode, String, Option<String>)>,
 }
@@ -152,6 +157,8 @@ impl App {
             pill: 112.0,
             dirty: true,
             want_hide: false,
+            left: None,
+            back: None,
             want_show: None,
         };
         a.apply();
@@ -220,6 +227,7 @@ impl App {
             Event::Key { key, letter, mods } => {
                 self.mods = mods;
                 self.pointer.moved = false;
+                self.back = None;
                 self.blink = Instant::now();
                 self.dirty = true;
                 self.key(key, letter, mods, host);
@@ -230,14 +238,17 @@ impl App {
                 self.pointer.at = None;
                 self.dirty = true;
             }
-            Event::Press(b) => self.press(b, host),
+            Event::Press(b) => {
+                self.back = None;
+                self.press(b, host);
+            }
             Event::Release(Button::Left) => {
                 self.pointer.pressed = None;
                 self.dirty = true;
             }
             Event::Release(_) => {}
             Event::Scroll { dy, smooth, .. } => view::wheel(self, dy, smooth),
-            Event::Dismissed => self.want_hide = true,
+            Event::Dismissed => self.put_aside(),
             // The launcher keeps its size.
             Event::Ready | Event::Frame | Event::Resized { .. } => {}
             Event::Copied(c) => {

@@ -53,6 +53,10 @@ impl Tool for Session {
         help::SCENES
     }
 
+    fn resumes(&self) -> bool {
+        false
+    }
+
     fn rows(&self, a: &App, q: &str) -> List {
         flat(list::session(a, q))
     }

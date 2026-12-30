@@ -60,6 +60,7 @@ impl App {
             load::opened(mode);
         }
         // Graphs are a side of maths.
+        self.back = None;
         self.mode = if mode == Mode::Graph { Mode::Maths } else { mode };
         self.came = None;
         self.tab = (mode == Mode::Graph) as usize;
@@ -99,7 +100,9 @@ impl App {
         } else {
             (self.list.rows, self.list.heads) = rows::build(self);
         }
-        self.list.sel = kept.and_then(|k| self.list.rows.iter().position(|r| r.id == k)).unwrap_or(if self.is_home() { self.list.parts.first() } else { 0 });
+        let place = |k: &str| self.list.rows.iter().position(|r| r.id == k);
+        let back = self.back.as_ref().filter(|b| !b.id.is_empty()).and_then(|b| place(&b.id));
+        self.list.sel = back.or_else(|| kept.and_then(|k| place(&k))).unwrap_or(if self.is_home() { self.list.parts.first() } else { 0 });
         self.hero = hero::of(self);
         view::arrange(self);
         if !stay {
@@ -148,6 +151,7 @@ impl App {
                             if a.go_in {
                                 a.focus_browser();
                             }
+                            a.back_inside();
                             a.dirty = true;
                         }
                     }) as Done)
@@ -165,6 +169,7 @@ impl App {
     }
 
     pub fn select(&mut self, i: usize) {
+        self.back = None;
         if i < self.list.rows.len() && i != self.list.sel {
             self.list.sel = i;
             self.look();

@@ -115,7 +115,7 @@ impl App {
         self.pointer.moved = true;
         let Some(h) = self.pointer.hit() else {
             if matches!(self.menu.over, Over::None) {
-                self.want_hide = true;
+                self.put_aside();
             }
             self.menu.over = Over::None;
             return;

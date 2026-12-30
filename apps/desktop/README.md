@@ -137,7 +137,7 @@ The search box (Ctrl+F) finds anything in the app: pages, settings and their val
 
 A little arrow after a name shows that a setting is not as it came, and puts it back. The Reset page, at the end, lists all of those and can put back everything.
 
-- **First page.** What stands on it, on which side, how much of it, and which signs lead where.
+- **First page.** What stands on it, on which side, how much of it, and which signs lead where. **Carry on where you were** is off; turned on, Zeph closed in the middle of something opens again with the same tool, words and row, for 5 minutes, an hour or always. Once you opened or copied something, it starts afresh, and so it does after Playing, Windows and Session.
 - **Shortcuts.** The key that opens Zeph; then one line for each tool with its key inside Zeph and its key from anywhere, which you change by clicking it; then the keys every tool shares. A tool's key is on its own page too, and a change in one place shows in the other.
 - **Appearance.** Style (Glass, Liquid glass, Bubble, Matt, Plasma, Flat), theme, colours and blur; where the window opens, its size, corners and buttons; font and text size.
 - **Tools.** Each has a second tab, How it works, with a demo, a short explanation and examples.

@@ -62,6 +62,7 @@ fn page_words(n: Nav, name: &str) -> &'static str {
 fn setting_words(key: &str) -> &'static str {
     match key {
         "home.layout" => "left right side column panel move position place order swap actions",
+        "home.resume" => "resume continue remember last state reopen restore session",
         "home.suggest" => "actions",
         "update.channel" => "channel beta stable nightly early preview",
         "home.power" | "home.buttons" => "actions power session",

@@ -195,6 +195,14 @@ pub fn main(args: &[String]) {
         if k == "now" {
             continue;
         }
+        // Closed, by itself if it was not, and opened again.
+        if k == "again" {
+            a.put_aside();
+            a.close();
+            a.open(Mode::Home, &mut h);
+            frame(&mut a, &mut h);
+            continue;
+        }
         for e in keys(k) {
             let t = Instant::now();
             a.handle(e, &mut h);

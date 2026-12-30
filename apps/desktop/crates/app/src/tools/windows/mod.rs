@@ -57,6 +57,10 @@ impl Tool for Windows {
         help::SCENES
     }
 
+    fn resumes(&self) -> bool {
+        false
+    }
+
     fn rows(&self, a: &App, q: &str) -> List {
         flat(list::windows(a, q).into_iter().map(|r| r.1).collect())
     }

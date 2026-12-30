@@ -65,6 +65,12 @@ pub trait Tool: Sync {
         None
     }
 
+    /// Whether it makes sense to come back to it as it was left. Not where
+    /// everything has changed by then, or a second Enter could do harm.
+    fn resumes(&self) -> bool {
+        true
+    }
+
     // ---- narrowing its list ----------------------------------------------
 
     /// Whether the button beside the field has filters to offer.

@@ -2,7 +2,7 @@
 
 use crate::{desk, tools};
 use crate::item::{About, MODES, Mode};
-use crate::launcher::home;
+use crate::launcher::{home, resume};
 use crate::ui::glyphs::Glyph;
 use crate::ui::skin;
 use engine::settings::Settings;
@@ -100,6 +100,7 @@ static GENERAL: &[Pref] = prefs! {
     "home.power" "Buttons" "In the corner" Switch, "yes";
     "home.buttons" "Which buttons" "What cannot be undone asks first" Many(home::buttons), "Lock, Hibernate, Log out, Clipboard, Settings, Help";
 
+    "home.resume" "Carry on where you were" "Closed without opening or copying anything, Zeph comes back with the same tool, words and row" Choice(resume::TIMES), "Off";
     "home.keywords" "Keywords" "“d monarch” or “dictionary monarch” goes straight to that tool" Switch, "yes";
     "home.commands" "Commands" "“$ htop” runs in your terminal" Switch, "yes";
 

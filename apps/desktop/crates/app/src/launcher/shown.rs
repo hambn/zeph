@@ -26,7 +26,10 @@ impl App {
         self.pointer.moved = false;
         self.first = true;
         self.last_frame = None;
-        self.enter(if mode == Mode::Help || self.world.has(mode) { mode } else { Mode::Home });
+        match self.left_in(mode) {
+            Some(l) => self.resume(l),
+            None => self.enter(if mode == Mode::Help || self.world.has(mode) { mode } else { Mode::Home }),
+        }
         self.height.jump(self.height.to);
         // What may have changed while nobody looked, checked after the window is up.
         tools::ALL.iter().for_each(|f| f.shown(self));
@@ -43,7 +46,10 @@ impl App {
         self.browser = None;
         self.facts = None;
         self.reader.forget();
-        tools::ALL.iter().for_each(|f| f.forget(self));
+        self.back = None;
+        // What a tool is to carry on with stays.
+        let left = self.left.as_ref().and_then(|l| l.mode);
+        tools::ALL.iter().filter(|f| Some(f.about().mode) != left).for_each(|f| f.forget(self));
         self.extensions.listed = None;
         self.kit.pics.trim(0);
         self.kit.fonts.release();

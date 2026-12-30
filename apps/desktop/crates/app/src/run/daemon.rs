@@ -52,7 +52,7 @@ pub fn run(first: Option<&str>) {
     loop {
         for (c, token) in commands.drain(..) {
             if c == "quit" {
-                return;
+                return l.app.keep_left();
             }
             l.obey(&c, &token);
         }
@@ -83,7 +83,7 @@ pub fn run(first: Option<&str>) {
         if closed.is_some_and(|t| t.elapsed() >= LINGER) && !l.app.kit.work.busy() && l.app.want_show.is_none() {
             commands = l.door.heard();
             if commands.is_empty() {
-                return;
+                return l.app.keep_left();
             }
             closed = None;
             continue;
@@ -121,12 +121,17 @@ impl Launcher {
         let (verb, rest) = command.split_once(' ').unwrap_or((command, ""));
         let (mode, text) = rest.split_once(' ').unwrap_or((rest, ""));
         match verb {
-            "hide" => self.app.want_hide = self.host.visible(),
+            "hide" if self.host.visible() => self.app.put_aside(),
+            "hide" => {}
             "reload" => self.app.reload(),
             "keys" => here::hold_keys(&self.door),
             "forget" => self.app.forget(mode),
             // One that nobody can type into is not what they want to be rid of.
-            "toggle" if self.host.visible() => self.app.want_hide = !self.host.regain(),
+            "toggle" if self.host.visible() => {
+                if !self.host.regain() {
+                    self.app.put_aside();
+                }
+            }
             _ => {
                 let mode = if mode == "graph" { Mode::Graph } else { named(mode).unwrap_or(Mode::Home) };
                 if self.host.visible() {
