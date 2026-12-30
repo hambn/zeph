@@ -1,6 +1,6 @@
 //! What was copied, kept on this machine in files only its owner can read.
 
-use crate::{dirs, md5, time};
+use crate::{dirs, md5, room, time};
 use crate::colors::Shade;
 use std::path::PathBuf;
 
@@ -35,9 +35,8 @@ pub struct Clips {
     dirty: bool,
 }
 
-const HEAD: usize = 4096;
+const HEAD: usize = 1024;
 const MOST_TEXT: usize = 2 << 20;
-const MOST_PICTURE: usize = 24 << 20;
 
 fn dir() -> PathBuf {
     dirs::state().join("clips")
@@ -144,7 +143,18 @@ impl Clips {
                 self.remove(id);
             }
         }
+        self.fit();
         id
+    }
+
+    /// Forget the oldest with a file until there is room for all.
+    fn fit(&mut self) {
+        let held = |c: &Clip| if c.kind == Kind::Image || c.size > c.text.len() { c.size as u64 } else { 0 };
+        while self.list.iter().map(held).sum::<u64>() > room::CLIPS {
+            let Some(i) = self.list.iter().skip(1).rposition(|c| !c.pinned && held(c) > 0) else { return };
+            let id = self.list[i + 1].id;
+            self.remove(id);
+        }
     }
 
     pub fn text(&mut self, t: &str) -> u64 {
@@ -163,11 +173,11 @@ impl Clips {
 
     pub fn files(&mut self, f: &[String]) -> u64 {
         let t = f.join("\n");
-        if t.is_empty() || t.len() > HEAD * 4 { 0 } else { self.put(Kind::Files, t.clone(), t.len(), None) }
+        if t.is_empty() || t.len() > HEAD * 16 { 0 } else { self.put(Kind::Files, t.clone(), t.len(), None) }
     }
 
     pub fn image(&mut self, bytes: &[u8]) -> u64 {
-        if bytes.is_empty() || bytes.len() > MOST_PICTURE { 0 } else { self.put(Kind::Image, md5::hex(bytes), bytes.len(), Some(bytes)) }
+        if bytes.is_empty() || bytes.len() > room::CLIP { 0 } else { self.put(Kind::Image, md5::hex(bytes), bytes.len(), Some(bytes)) }
     }
 
     pub fn get(&self, id: u64) -> Option<&Clip> {

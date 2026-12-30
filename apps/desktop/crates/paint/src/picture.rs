@@ -1,7 +1,10 @@
 //! Decoded images, and resizing them.
 
-use crate::{bmp, jpeg, png, svg};
 use crate::canvas::Color;
+use crate::shrink::{Ask, Shrink};
+use crate::source::Source;
+use crate::{bmp, jpeg, png, svg};
+use std::io::{Read, Seek};
 
 /// Premultiplied ARGB pixels.
 #[derive(Clone, Default)]
@@ -12,7 +15,9 @@ pub struct Picture {
 }
 
 /// No picture this app shows needs more than this; larger ones are refused.
-pub const MAX_PIXELS: usize = 120_000_000;
+pub const MAX_PIXELS: usize = 1_000_000_000;
+/// And that are kept at once.
+pub const MOST_PIXELS: usize = 120_000_000;
 
 impl Picture {
     pub fn new(w: usize, h: usize) -> Picture {
@@ -22,30 +27,48 @@ impl Picture {
     /// Decode whichever format `data` is. `size` is how large it will be shown,
     /// which vector pictures are drawn at.
     pub fn decode(data: &[u8], size: usize) -> Option<Picture> {
-        if data.starts_with(b"\x89PNG") {
-            png::decode(data)
-        } else if data.starts_with(&[0xff, 0xd8]) {
-            jpeg::decode(data)
-        } else if data.starts_with(b"BM") {
-            bmp::decode(data)
-        } else if data.starts_with(&[0x1f, 0x8b]) {
-            svg::render(&sys::inflate::gunzip(data)?, size)
+        Picture::of(Source::of(data), size, &Ask::ALL)
+    }
+
+    /// Read a picture as it is wanted, with little more memory than that takes.
+    pub fn read(from: impl Read + Seek, ask: &Ask) -> Option<Picture> {
+        Picture::of(Source::new(from), ask.w.max(ask.h), ask)
+    }
+
+    fn of(mut s: Source, size: usize, ask: &Ask) -> Option<Picture> {
+        let head = s.ahead(4096);
+        if head.starts_with(b"\x89PNG") {
+            png::read(&mut s, ask)
+        } else if head.starts_with(&[0xff, 0xd8]) {
+            jpeg::read(&mut s, ask)
+        } else if head.starts_with(b"BM") {
+            bmp::open(&mut s, ask)
         } else {
-            let head = &data[..data.len().min(4096)];
-            head.windows(4).any(|w| w == b"<svg" || w == b"<?xm").then(|| svg::render(data, size))?
+            let head = &head[..head.len().min(4096)];
+            let packed = head.starts_with(&[0x1f, 0x8b]);
+            if !packed && !head.windows(4).any(|w| w == b"<svg" || w == b"<?xm") {
+                return None;
+            }
+            let all = s.len();
+            let d = s.take((all < 16 << 20).then_some(all as usize)?)?;
+            let d = if packed { sys::inflate::gunzip(&d)? } else { d };
+            if ask.part.is_some() { svg::part(&d, ask) } else { svg::render(&d, size) }
         }
     }
 
-    /// Width and height without decoding the pixels.
-    pub fn dimensions(data: &[u8]) -> Option<(usize, usize)> {
-        if data.starts_with(b"\x89PNG") && data.len() > 24 {
-            let n = |i: usize| u32::from_be_bytes(data[i..i + 4].try_into().unwrap()) as usize;
-            return Some((n(16), n(20)));
+    /// Width and height without decoding the pixels. A drawing has none.
+    pub fn measure(from: impl Read + Seek) -> Option<(usize, usize)> {
+        let mut s = Source::new(from);
+        let head = s.ahead(26);
+        if head.starts_with(b"\x89PNG") {
+            s.skip(16)?;
+            return Some((s.be32()?, s.be32()?));
         }
-        if data.starts_with(&[0xff, 0xd8]) {
-            return jpeg::dimensions(data);
+        if head.starts_with(b"BM") {
+            let n = |i: usize| Some(i32::from_le_bytes(head.get(i..i + 4)?.try_into().ok()?).unsigned_abs() as usize);
+            return Some((n(18)?, n(22)?));
         }
-        None
+        head.starts_with(&[0xff, 0xd8]).then(|| jpeg::measure(&mut s))?
     }
 
     pub fn sample(&self, x: f32, y: f32) -> u32 {
@@ -69,64 +92,9 @@ impl Picture {
         if (w, h) == (self.w, self.h) || self.w == 0 || self.h == 0 {
             return self.clone();
         }
-        let weights = |from: usize, to: usize| -> Vec<(usize, Vec<f32>)> {
-            let ratio = from as f32 / to as f32;
-            let reach = ratio.max(1.0);
-            (0..to)
-                .map(|i| {
-                    let c = (i as f32 + 0.5) * ratio;
-                    let lo = (c - reach).floor().max(0.0) as usize;
-                    let hi = ((c + reach).ceil() as usize).min(from);
-                    let mut v: Vec<f32> =
-                        (lo..hi).map(|j| (1.0 - ((j as f32 + 0.5 - c) / reach).abs()).max(0.0)).collect();
-                    let sum: f32 = v.iter().sum();
-                    v.iter_mut().for_each(|x| *x /= sum.max(1e-6));
-                    (lo, v)
-                })
-                .collect()
-        };
-        let (cols, rows) = (weights(self.w, w), weights(self.h, h));
-        let split = |p: u32| [(p >> 24) as f32, (p >> 16 & 255) as f32, (p >> 8 & 255) as f32, (p & 255) as f32];
-        // One output row at a time, so a large photo never needs a float copy.
-        let mut out = Picture::new(w, h);
-        let mut lines: std::collections::VecDeque<(usize, Vec<[f32; 4]>)> = Default::default();
-        for (y, (lo, ws)) in rows.iter().enumerate() {
-            while lines.front().is_some_and(|l| l.0 < *lo) {
-                lines.pop_front();
-            }
-            for j in *lo..*lo + ws.len() {
-                if lines.iter().any(|l| l.0 == j) {
-                    continue;
-                }
-                let src = &self.px[j * self.w..(j + 1) * self.w];
-                let line = cols
-                    .iter()
-                    .map(|(lo, ws)| {
-                        let mut a = [0f32; 4];
-                        for (k, &w) in ws.iter().enumerate() {
-                            let p = split(src[lo + k]);
-                            for i in 0..4 {
-                                a[i] += p[i] * w;
-                            }
-                        }
-                        a
-                    })
-                    .collect();
-                lines.push_back((j, line));
-            }
-            for x in 0..w {
-                let mut a = [0f32; 4];
-                for l in &lines {
-                    let k = ws[l.0 - lo];
-                    for i in 0..4 {
-                        a[i] += l.1[x][i] * k;
-                    }
-                }
-                let q = |v: f32| (v + 0.5).clamp(0.0, 255.0) as u32;
-                out.px[y * w + x] = q(a[0]) << 24 | q(a[1]) << 16 | q(a[2]) << 8 | q(a[3]);
-            }
-        }
-        out
+        let mut s = Shrink::new(self.w, self.h, &Ask { w, h, part: Some([0.0, 0.0, 1.0, 1.0]) });
+        self.px.chunks_exact(self.w).enumerate().for_each(|(j, r)| s.row(j, r));
+        s.finish()
     }
 
     /// The largest size with the same shape that fits in `w` by `h`.
@@ -171,4 +139,28 @@ impl Picture {
         }
         Color::from_channels([best[0] / best[3], best[1] / best[3], best[2] / best[3], 255.0])
     }
+}
+
+/// Turn or mirror a picture, as cameras note it.
+pub fn turned(p: Picture, turn: u32) -> Picture {
+    if !(2..=8).contains(&turn) {
+        return p;
+    }
+    let (w, h) = if turn >= 5 { (p.h, p.w) } else { (p.w, p.h) };
+    let mut out = Picture::new(w, h);
+    for y in 0..h {
+        for x in 0..w {
+            let (sx, sy) = match turn {
+                2 => (p.w - 1 - x, y),
+                3 => (p.w - 1 - x, p.h - 1 - y),
+                4 => (x, p.h - 1 - y),
+                5 => (y, x),
+                6 => (y, p.h - 1 - x),
+                7 => (p.w - 1 - y, p.h - 1 - x),
+                _ => (p.w - 1 - y, x),
+            };
+            out.px[y * w + x] = p.px[sy * p.w + sx];
+        }
+    }
+    out
 }

@@ -78,6 +78,7 @@ pub(super) fn parse(src: &str) -> Option<Node> {
                         }
                         break;
                     }
+                    b'/' if b.get(i + 1) != Some(&b'>') => i += 1,
                     b'/' => {
                         i += 2;
                         stack.last_mut()?.kids.push(n);
@@ -93,7 +94,7 @@ pub(super) fn parse(src: &str) -> Option<Node> {
                         while i < b.len() && b[i].is_ascii_whitespace() {
                             i += 1;
                         }
-                        let q = *b.get(i)?;
+                        let q = *b.get(i).filter(|q| matches!(q, b'"' | b'\''))?;
                         let e = i + 1 + src.get(i + 1..)?.find(q as char)?;
                         let key = if key == "xlink:href" { "href" } else { key };
                         n.attrs.push((key.to_string(), unescape(&src[i + 1..e])));

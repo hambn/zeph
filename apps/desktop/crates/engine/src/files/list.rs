@@ -6,19 +6,20 @@
 //! for what file managers hide. A name with letters beyond ASCII is followed by
 //! its plain form, so that looking for bytes finds it.
 //!
-//! Parts are written in blocks, and where those begin is at the very end. So a
-//! search reads one block after the other, on several threads, and never holds
-//! the whole list.
+//! Parts are written in blocks, each of them packed, and where those begin is
+//! at the very end. So a search reads one block after the other, on several
+//! threads, and never holds the whole list.
 
-use crate::{dirs, search};
+use crate::{dirs, room, search};
 use std::collections::HashSet;
 use std::fs::File;
 use std::hash::{BuildHasherDefault, Hasher};
 use std::io::{self, Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
+use sys::pack::{pack, unpack};
 
 const BLOCK: usize = 128 * 1024;
-const MAGIC: &[u8; 8] = b"zephls01";
+const MAGIC: &[u8; 8] = b"zephls02";
 /// Between a name and its plain form.
 const PLAIN: u8 = 0;
 
@@ -155,20 +156,38 @@ pub struct Out {
     at: u64,
     starts: Vec<u64>,
     part: Vec<u8>,
+    packed: Vec<u8>,
+    /// How much room there is for it on the drive.
+    most: u64,
+    /// How long it is unpacked.
+    size: u64,
 }
 
 impl Out {
     pub fn new(base: &Path, name: &str) -> io::Result<Out> {
         let tmp = base.join(format!("{name}.part{}", std::process::id()));
-        Ok(Out { file: dirs::private_file(&tmp)?, tmp, at: 0, starts: Vec::new(), part: Vec::new() })
+        Ok(Out { file: dirs::private_file(&tmp)?, tmp, at: 0, starts: Vec::new(), part: Vec::new(), packed: Vec::new(), most: room::list(base, name), size: 0 })
     }
 
-    /// Whole parts, read together from then on.
+    #[cfg(test)]
+    pub fn most(mut self, most: u64) -> Out {
+        self.most = most;
+        self
+    }
+
+    /// Whole parts, read together from then on. Left out when there is no room.
     pub fn block(&mut self, b: &[u8]) -> io::Result<()> {
         if !b.is_empty() {
+            self.packed.clear();
+            self.packed.extend((b.len() as u32).to_le_bytes());
+            pack(b, &mut self.packed);
+            if self.at + self.packed.len() as u64 > self.most {
+                return Ok(());
+            }
+            self.size += b.len() as u64;
             self.starts.push(self.at);
-            self.file.write_all(b)?;
-            self.at += b.len() as u64;
+            self.file.write_all(&self.packed)?;
+            self.at += self.packed.len() as u64;
         }
         Ok(())
     }
@@ -186,8 +205,19 @@ impl Out {
         Ok(())
     }
 
-    pub fn len(&self) -> u64 {
-        self.at + self.part.len() as u64
+    pub fn is_empty(&self) -> bool {
+        self.at == 0 && self.part.is_empty()
+    }
+
+    /// How long it is by now, unpacked.
+    pub fn size(&self) -> u64 {
+        self.size + self.part.len() as u64
+    }
+
+    /// Whether nothing more is to be looked for: what is left of the room is
+    /// for what comes later.
+    pub fn is_full(&self) -> bool {
+        self.at >= self.most / 16 * 15
     }
 
     /// The list is whole, and takes this place.
@@ -212,6 +242,13 @@ impl Drop for Out {
 /// What a thread collects before it hands over a block.
 pub fn full(b: &[u8]) -> bool {
     b.len() >= BLOCK
+}
+
+/// Where a block is read to.
+#[derive(Default)]
+pub struct Room {
+    packed: Vec<u8>,
+    text: Vec<u8>,
 }
 
 pub struct List {
@@ -241,35 +278,51 @@ impl List {
         if whole { Ok(List { file, starts }) } else { Err(bad()) }
     }
 
+    /// Whether some were left out because there was no room.
+    pub fn is_full(&self, base: &Path, name: &str) -> bool {
+        self.starts.last().is_some_and(|s| *s >= room::list(base, name) / 16 * 15)
+    }
+
     pub fn blocks(&self) -> usize {
         self.starts.len() - 1
     }
 
-    /// Put a block into `to`, whose room is used again. Any thread may ask.
-    pub fn read(&self, block: usize, to: &mut Vec<u8>) -> io::Result<()> {
+    /// Read a block. The room is used again; any thread may ask.
+    pub fn read<'a>(&self, block: usize, room: &'a mut Room) -> io::Result<&'a [u8]> {
         let (from, end) = (self.starts[block], self.starts[block + 1]);
-        to.resize((end - from) as usize, 0);
-        #[cfg(unix)]
-        return std::os::unix::fs::FileExt::read_exact_at(&self.file, to, from);
-        #[cfg(windows)]
-        {
-            let mut done = 0;
-            while done < to.len() {
-                match std::os::windows::fs::FileExt::seek_read(&self.file, &mut to[done..], from + done as u64)? {
-                    0 => return Err(io::ErrorKind::UnexpectedEof.into()),
-                    n => done += n,
-                }
+        let Room { packed, text } = room;
+        packed.resize((end - from) as usize, 0);
+        self.read_at(from, packed)?;
+        let whole = packed.split_first_chunk::<4>().is_some_and(|(len, d)| {
+            let len = u32::from_le_bytes(*len) as usize;
+            // No byte stands for more than this many.
+            len / 256 <= d.len() && unpack(d, len, text)
+        });
+        if whole { Ok(text) } else { Err(io::ErrorKind::InvalidData.into()) }
+    }
+
+    #[cfg(unix)]
+    fn read_at(&self, from: u64, to: &mut [u8]) -> io::Result<()> {
+        std::os::unix::fs::FileExt::read_exact_at(&self.file, to, from)
+    }
+
+    #[cfg(windows)]
+    fn read_at(&self, from: u64, to: &mut [u8]) -> io::Result<()> {
+        let mut done = 0;
+        while done < to.len() {
+            match std::os::windows::fs::FileExt::seek_read(&self.file, &mut to[done..], from + done as u64)? {
+                0 => return Err(io::ErrorKind::UnexpectedEof.into()),
+                n => done += n,
             }
-            Ok(())
         }
+        Ok(())
     }
 
     /// Every part, one after the other.
     pub fn each(&self, mut f: impl FnMut(Part)) -> io::Result<()> {
-        let mut b = Vec::new();
+        let mut room = Room::default();
         for i in 0..self.blocks() {
-            self.read(i, &mut b)?;
-            parts(&b).for_each(&mut f);
+            parts(self.read(i, &mut room)?).for_each(&mut f);
         }
         Ok(())
     }

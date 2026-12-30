@@ -41,7 +41,6 @@ pub enum Is {
     XdgSurface,
     Toplevel,
     FrameCallback,
-    Buffer(usize),
     Scale,
     Effects,
     Device,
@@ -80,7 +79,6 @@ pub struct Globals {
 struct Buffer {
     id: u32,
     map: Map,
-    busy: bool,
     /// Whether something was painted on it.
     painted: bool,
 }
@@ -97,9 +95,8 @@ struct Panel {
     size: (u32, u32),
     scale: f32,
     pixels: (usize, usize),
-    pool: u32,
-    buffers: Vec<Buffer>,
-    /// Nothing of these buffers is on the screen yet.
+    buffer: Option<Buffer>,
+    /// Nothing of this buffer is on the screen yet.
     fresh: bool,
     configured: bool,
     waiting: bool,

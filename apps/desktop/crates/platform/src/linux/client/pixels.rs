@@ -1,4 +1,9 @@
-//! The two pictures a surface switches between, and drawing on them.
+//! The picture a surface shows, and drawing on it.
+//!
+//! There is only one. The desktop takes over the parts that changed when it
+//! shows a frame, and only then asks for the next, so nobody looks at the
+//! pixels while they are painted. A second picture would double what a window
+//! needs, and every change would have to be painted on both.
 
 use super::{Buffer, Client, Is};
 use host::{Event, Frame, Part};
@@ -6,23 +11,16 @@ use sys::Map;
 use std::os::fd::AsRawFd;
 
 impl Client {
-    /// The picture that can be drawn on now, if the desktop wants one.
-    pub(super) fn free_buffer(&self) -> Option<usize> {
-        let p = self.panel.as_ref().filter(|p| p.configured && !p.waiting)?;
-        p.buffers.iter().position(|b| !b.busy)
-    }
-
-    /// Paint picture `i` and put it on screen.
-    pub(super) fn fill(&mut self, i: usize, paint: &mut dyn FnMut(Frame) -> Vec<Part>) {
+    /// Paint the picture and put it on screen.
+    pub(super) fn fill(&mut self, paint: &mut dyn FnMut(Frame) -> Vec<Part>) {
         let cb = self.new(Is::FrameCallback);
         let p = self.panel.as_mut().unwrap();
         let (w, h) = p.pixels;
-        let b = &mut p.buffers[i];
+        let Some(b) = &mut p.buffer else { return };
         let kept = std::mem::replace(&mut b.painted, true);
-        let parts = paint(Frame { px: b.map.pixels(), w, h, scale: p.scale, which: i, kept });
+        let parts = paint(Frame { px: b.map.pixels(), w, h, scale: p.scale, kept });
         // The first one shows all there is.
         let parts = if std::mem::replace(&mut p.fresh, false) { vec![[0, 0, w as i32, h as i32]] } else { parts };
-        b.busy = true;
         p.waiting = true;
         let (surface, id) = (p.surface, b.id);
         self.w.req(surface, 1).u(id).i(0).i(0);
@@ -43,41 +41,32 @@ impl Client {
             return;
         }
         p.scale = s;
-        self.make_buffers();
+        self.make_buffer();
         if self.panel.as_ref().is_some_and(|p| p.configured) {
             self.out.push(Event::Ready);
         }
     }
 
-    pub(super) fn drop_buffers(&mut self) {
-        let Some(p) = &mut self.panel else { return };
-        let old = std::mem::take(&mut p.buffers);
-        let pool = std::mem::take(&mut p.pool);
-        for b in old {
+    pub(super) fn drop_buffer(&mut self) {
+        if let Some(b) = self.panel.as_mut().and_then(|p| p.buffer.take()) {
             self.destroy(b.id, 0);
         }
-        self.destroy(pool, 1);
     }
 
-    pub(super) fn make_buffers(&mut self) {
-        self.drop_buffers();
-        let Some(p) = &self.panel else { return };
+    pub(super) fn make_buffer(&mut self) {
+        self.drop_buffer();
+        let Some(p) = &mut self.panel else { return };
         let (w, h) = ((p.size.0 as f32 * p.scale).round() as usize, (p.size.1 as f32 * p.scale).round() as usize);
+        (p.pixels, p.waiting, p.fresh) = ((w, h), false, true);
         let len = w * h * 4;
-        let mut made = Vec::new();
-        for i in 0..2 {
-            let Ok(fd) = sys::shared_memory(len) else { return };
-            let Ok(map) = Map::fd(fd.as_raw_fd(), len, true) else { return };
-            let (shm, pool, id) = (self.g.shm, self.new(Is::Dead), self.new(Is::Buffer(i)));
-            self.w.req(shm, 0).u(pool).fd(fd).i(len as i32);
-            self.w.req(pool, 0).u(id).i(0).i(w as i32).i(h as i32).i(w as i32 * 4).u(0);
-            self.destroy(pool, 1);
-            made.push(Buffer { id, map, busy: false, painted: false });
+        let Ok(fd) = sys::shared_memory(len) else { return };
+        let Ok(map) = Map::fd(fd.as_raw_fd(), len, true) else { return };
+        let (shm, pool, id) = (self.g.shm, self.new(Is::Dead), self.new(Is::Dead));
+        self.w.req(shm, 0).u(pool).fd(fd).i(len as i32);
+        self.w.req(pool, 0).u(id).i(0).i(w as i32).i(h as i32).i(w as i32 * 4).u(0);
+        self.destroy(pool, 1);
+        if let Some(p) = &mut self.panel {
+            p.buffer = Some(Buffer { id, map, painted: false });
         }
-        let p = self.panel.as_mut().unwrap();
-        p.buffers = made;
-        p.pixels = (w, h);
-        p.waiting = false;
-        p.fresh = true;
     }
 }

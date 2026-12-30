@@ -3,13 +3,14 @@
 use super::pdf;
 use crate::kinds::Kind;
 use crate::net::markup::unescape;
-use crate::{dirs, md5, mime, os};
+use crate::{dirs, md5, mime, os, room};
 use std::fs::{File, Metadata};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, UNIX_EPOCH};
 use sys::inflate::inflate;
+use sys::pack::{pack, unpack};
 
 /// How the words are in a file.
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -125,8 +126,6 @@ fn wide(b: &[u8]) -> Option<String> {
 
 // ---- what was taken out before -----------------------------------------------
 
-/// What all of it may take on the disk.
-const KEPT: u64 = 64 << 20;
 const MONTH: Duration = Duration::from_secs(30 * 86400);
 /// How much there is. None until it was looked at.
 static HELD: Mutex<Option<u64>> = Mutex::new(None);
@@ -134,10 +133,13 @@ static HELD: Mutex<Option<u64>> = Mutex::new(None);
 /// Take the words out of a document, or remember them from the last time.
 fn document(path: &str, sort: Sort, file: &mut File, m: &Metadata, to: &mut Vec<u8>, over: &dyn Fn() -> bool) -> bool {
     let when = m.modified().ok().and_then(|t| t.duration_since(UNIX_EPOCH).ok()).map_or(0, |d| d.as_nanos());
-    let dir = dirs::cache().join("texts");
+    let dir = dirs::cache().join("words-in");
     let kept = dir.join(md5::hex(format!("{path}\n{when}\n{}", m.len()).as_bytes()));
-    if File::open(&kept).and_then(|mut f| f.read_to_end(to)).is_ok() {
-        return !to.is_empty();
+    if let Ok(p) = std::fs::read(&kept) && let Some((len, d)) = p.split_first_chunk::<4>() {
+        let len = u32::from_le_bytes(*len) as usize;
+        if len <= TAKEN && unpack(d, len, to) {
+            return !to.is_empty();
+        }
     }
     to.clear();
     // Never several large ones in memory.
@@ -155,18 +157,22 @@ fn document(path: &str, sort: Sort, file: &mut File, m: &Metadata, to: &mut Vec<
 }
 
 fn keep(dir: &Path, file: &Path, text: &[u8]) {
+    let mut packed = (text.len() as u32).to_le_bytes().to_vec();
+    pack(text, &mut packed);
+    // Even an empty one takes a piece of the drive.
+    let size = (packed.len() as u64).next_multiple_of(4096);
     let mut held = HELD.lock().unwrap();
     let all = held.get_or_insert_with(|| {
         let _ = std::fs::create_dir_all(dir);
         tidy(dir)
     });
-    if *all + text.len() as u64 > KEPT {
+    if *all + size > room::TEXTS {
         return;
     }
     // Whole or not at all: another search may read it at the same time.
     let part = file.with_extension("part");
-    if dirs::private_file(&part).and_then(|mut f| f.write_all(text)).and_then(|_| std::fs::rename(&part, file)).is_ok() {
-        *all += text.len() as u64;
+    if dirs::private_file(&part).and_then(|mut f| f.write_all(&packed)).and_then(|_| std::fs::rename(&part, file)).is_ok() {
+        *all += size;
     }
 }
 
@@ -179,7 +185,7 @@ fn tidy(dir: &Path) -> u64 {
         if m.modified().is_ok_and(|t| t.elapsed().is_ok_and(|t| t > MONTH)) {
             let _ = std::fs::remove_file(e.path());
         } else {
-            all += m.len();
+            all += m.len().next_multiple_of(4096);
         }
     }
     all
@@ -188,7 +194,7 @@ fn tidy(dir: &Path) -> u64 {
 /// Forget all of it, as when files are not to be looked into any more.
 pub fn forget() {
     *HELD.lock().unwrap() = None;
-    let _ = std::fs::remove_dir_all(dirs::cache().join("texts"));
+    let _ = std::fs::remove_dir_all(dirs::cache().join("words-in"));
 }
 
 // ---- documents ---------------------------------------------------------------

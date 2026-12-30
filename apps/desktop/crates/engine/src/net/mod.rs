@@ -12,7 +12,7 @@ use markup::unescape;
 pub use rates::Rates;
 pub use translate::{Translation, translate};
 
-use crate::dirs;
+use crate::{dirs, room};
 use std::process::{Command, Stdio};
 
 pub(crate) fn fetch(url: &str) -> Result<String, String> {
@@ -95,7 +95,7 @@ pub(crate) fn kept(url: &str, ask: bool) -> Result<String, String> {
         Err(_) => {
             let t = fetch(url)?;
             if std::fs::create_dir_all(&dir).and_then(|_| dirs::write(&file, t.as_bytes())).is_ok() {
-                tidy(&dir, 800);
+                room::tidy(&dir, 400, room::WORDS);
             }
             Ok(t)
         }
@@ -110,7 +110,7 @@ pub fn picture(url: &str) -> Option<std::path::PathBuf> {
         let data = bytes(url, 8_000_000).ok()?;
         std::fs::create_dir_all(&dir).ok()?;
         dirs::write(&file, &data).ok()?;
-        tidy(&dir, 60);
+        room::tidy(&dir, 60, room::PICTURES);
     }
     Some(file)
 }
@@ -122,16 +122,7 @@ pub fn keep_picture(data: &[u8]) -> Option<std::path::PathBuf> {
     if !file.is_file() {
         std::fs::create_dir_all(&dir).ok()?;
         dirs::write(&file, data).ok()?;
-        tidy(&dir, 60);
+        room::tidy(&dir, 60, room::PICTURES);
     }
     Some(file)
-}
-
-/// Leave only the newest files in a folder.
-pub(crate) fn tidy(dir: &std::path::Path, keep: usize) {
-    let mut v: Vec<_> = std::fs::read_dir(dir).into_iter().flatten().flatten().filter_map(|e| Some((e.metadata().ok()?.modified().ok()?, e.path()))).collect();
-    v.sort_by(|a, b| b.0.cmp(&a.0));
-    for (_, p) in v.into_iter().skip(keep) {
-        let _ = std::fs::remove_file(p);
-    }
 }

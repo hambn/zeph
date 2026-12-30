@@ -31,8 +31,7 @@ impl Client {
             size,
             scale: 1.0,
             pixels: (0, 0),
-            pool: 0,
-            buffers: Vec::new(),
+            buffer: None,
             fresh: true,
             configured: false,
             waiting: false,
@@ -44,7 +43,7 @@ impl Client {
             coming: None,
             state: (false, false),
         });
-        self.make_buffers();
+        self.make_buffer();
         let _ = self.w.flush();
     }
 
@@ -120,7 +119,7 @@ impl Client {
     }
 
     pub(super) fn close(&mut self) {
-        self.drop_buffers();
+        self.drop_buffer();
         let Some(p) = self.panel.take() else { return };
         self.held = None;
         self.dead = None;
@@ -187,7 +186,7 @@ impl Client {
             if viewport != 0 {
                 self.w.req(viewport, 2).i(size.0 as i32).i(size.1 as i32);
             }
-            self.make_buffers();
+            self.make_buffer();
         }
         self.out.push(Event::Resized { w: inner.0, h: inner.1, full, maximized });
     }

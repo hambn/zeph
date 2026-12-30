@@ -138,9 +138,7 @@ pub struct Frame<'a> {
     pub w: usize,
     pub h: usize,
     pub scale: f32,
-    /// Which of the pictures that a window switches between this is, 0 or 1.
-    pub which: usize,
-    /// Whether it still holds what was last painted on it.
+    /// Whether they still hold what was last painted.
     pub kept: bool,
 }
 

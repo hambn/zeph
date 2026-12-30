@@ -24,6 +24,7 @@ mod os;
 pub use os::shell;
 pub mod pages;
 pub mod panels;
+pub mod room;
 pub mod search;
 pub mod settings;
 pub mod sha256;

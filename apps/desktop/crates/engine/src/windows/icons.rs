@@ -70,5 +70,8 @@ pub fn keep(file: &Path, p: &Pixels) -> bool {
         let un = |v: u32| if a == 0 { 0 } else { ((v * 255 + a / 2) / a).min(255) };
         d.extend((a << 24 | un(px >> 16 & 255) << 16 | un(px >> 8 & 255) << 8 | un(px & 255)).to_le_bytes());
     }
-    file.parent().is_some_and(|f| std::fs::create_dir_all(f).is_ok()) && dirs::write(file, &d).is_ok()
+    let Some(dir) = file.parent() else { return false };
+    let kept = std::fs::create_dir_all(dir).is_ok() && dirs::write(file, &d).is_ok();
+    crate::room::tidy(dir, 2000, crate::room::ICONS);
+    kept
 }

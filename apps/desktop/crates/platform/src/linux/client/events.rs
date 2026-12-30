@@ -130,11 +130,6 @@ impl Client {
                     self.out.push(Event::Frame);
                 }
             }
-            Is::Buffer(i) => {
-                if let Some(b) = self.panel.as_mut().and_then(|p| p.buffers.get_mut(i)).filter(|b| b.id == id) {
-                    b.busy = false;
-                }
-            }
             Is::Scale => {
                 let s = a.u() as f32 / 120.0;
                 self.rescale(s);

@@ -273,7 +273,7 @@ fn keep(base: &Path, walk: &Walk, changed: bool, stop: &dyn Fn() -> bool) -> io:
         }
     })?;
 
-    let mut pen = Pen { base, text: Vec::new(), last: Instant::now(), new: false };
+    let mut pen = Pen { base, text: Vec::new(), last: Instant::now(), new: false, full: false };
     let mut done = Ok(true);
     let news = std::fs::read(list::news_path(base, LIST)).unwrap_or_default();
     let main = match List::open(&path) {
@@ -284,6 +284,7 @@ fn keep(base: &Path, walk: &Walk, changed: bool, stop: &dyn Fn() -> bool) -> io:
             return Err(e);
         }
     };
+    pen.full = main.is_full(base, LIST);
     news::each(&main, &news, &mut |p| {
         if !matches!(done, Ok(true)) {
             return;
@@ -311,6 +312,9 @@ fn keep(base: &Path, walk: &Walk, changed: bool, stop: &dyn Fn() -> bool) -> io:
         // The user's own first, then what changed last.
         new.sort_unstable_by(|a, b| b.cmp(a));
         for (_, _, dir) in new {
+            if pen.full {
+                break;
+            }
             let n = left.get(&quick(&[dir.as_bytes()])).copied().unwrap_or(AGAIN);
             if !pen.folder(&dir, n, None, &mut ends, stop)? {
                 pen.save()?;
@@ -333,6 +337,8 @@ struct Pen<'a> {
     last: Instant,
     /// Something can be found, or not any more, that was different before.
     new: bool,
+    /// There is no room for more folders.
+    full: bool,
 }
 
 impl Pen<'_> {
@@ -381,10 +387,12 @@ impl Pen<'_> {
         news.append(&mut self.text);
         let main = list::path(self.base, LIST);
         // A large list is not to be written again and again as it grows.
-        if news.len() <= news::SMALL.max(std::fs::metadata(&main)?.len() as usize / 8) {
+        if news.len() <= news::SMALL.max(std::fs::metadata(&main)?.len() as usize / 4) {
             return dirs::write(&path, &news);
         }
-        news::merge(self.base, LIST, &List::open(&main)?, &news, None)
+        news::merge(self.base, LIST, &List::open(&main)?, &news, None)?;
+        self.full = List::open(&main)?.is_full(self.base, LIST);
+        Ok(())
     }
 }
 

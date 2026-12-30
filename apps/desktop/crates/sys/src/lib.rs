@@ -2,6 +2,7 @@
 //! compression that files everywhere use, and a quick search in text.
 
 pub mod inflate;
+pub mod pack;
 pub mod seek;
 #[cfg(unix)]
 mod unix;

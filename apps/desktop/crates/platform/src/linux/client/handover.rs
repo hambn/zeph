@@ -39,7 +39,6 @@ impl Client {
         let next = self.w.next_id();
         let p = self.panel.as_ref().filter(|p| p.top != 0 && p.configured)?;
         let (w, h) = (p.size.0 - p.margin[0] - p.margin[2], p.size.1 - p.margin[1] - p.margin[3]);
-        let buffer = |i: usize| p.buffers.get(i).map_or(0, |b| b.id);
         let words: [u32; WORDS] = [
             self.w.fd() as u32,
             next,
@@ -57,8 +56,9 @@ impl Client {
             p.floating.0,
             p.floating.1,
             (p.scale * 120.0).round() as u32,
-            buffer(0),
-            buffer(1),
+            p.buffer.as_ref().map_or(0, |b| b.id),
+            // Versions before had a second one.
+            0,
         ];
         sys::pass_on(self.w.fd()).ok()?;
         Some(words.map(|w| w.to_string()).join(" "))
@@ -84,8 +84,7 @@ impl Client {
             size: (0, 0),
             scale: scale as f32 / 120.0,
             pixels: (0, 0),
-            pool: 0,
-            buffers: Vec::new(),
+            buffer: None,
             fresh: true,
             configured: true,
             waiting: false,

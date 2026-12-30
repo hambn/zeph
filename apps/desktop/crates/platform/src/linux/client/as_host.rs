@@ -25,13 +25,14 @@ impl Host for Client {
     }
 
     fn ready(&self) -> bool {
-        self.free_buffer().is_some()
+        self.panel.as_ref().is_some_and(|p| p.configured && !p.waiting && p.buffer.is_some())
     }
 
     fn draw(&mut self, glass: &[Shape], paint: &mut dyn FnMut(Frame) -> Vec<Part>) {
-        let Some(i) = self.free_buffer() else { return };
-        self.place(glass);
-        self.fill(i, paint);
+        if self.ready() {
+            self.place(glass);
+            self.fill(paint);
+        }
     }
 
     fn cursor(&mut self, c: Cursor) {

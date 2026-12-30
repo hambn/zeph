@@ -289,7 +289,7 @@ pub fn thumbnail(path: &str, size: u32) -> Option<PathBuf> {
         if !super::icons::keep(&file, &p) {
             return None;
         }
-        crate::net::tidy(file.parent()?, 100);
+        crate::room::tidy(file.parent()?, 100, crate::room::LOOKS);
     }
     Some(file)
 }

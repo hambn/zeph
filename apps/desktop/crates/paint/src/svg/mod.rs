@@ -9,6 +9,7 @@ pub use value::color;
 use crate::canvas::{Color, over, scale};
 use crate::path::{Mask, Matrix, Path, Stroke, outline, rasterize};
 use crate::picture::Picture;
+use crate::shrink::Ask;
 use parse::{Node, parse};
 use shape::dashed;
 use value::{Paint, declarations, length, link, numbers, paint, ratio, transform};
@@ -43,6 +44,15 @@ struct Ctx<'a> {
 
 /// Draw at `size` pixels on the longer side.
 pub fn render(data: &[u8], size: usize) -> Option<Picture> {
+    draw(data, size, None)
+}
+
+/// Only a part, which is drawn as sharp as it is wanted.
+pub fn part(data: &[u8], ask: &Ask) -> Option<Picture> {
+    draw(data, ask.w.max(ask.h), Some(ask))
+}
+
+fn draw(data: &[u8], size: usize, ask: Option<&Ask>) -> Option<Picture> {
     let mut text = String::from_utf8_lossy(data).into_owned();
     // Some old icons keep their styles in entities at the top of the file.
     let entities: Vec<(String, String)> = text
@@ -69,8 +79,13 @@ pub fn render(data: &[u8], size: usize) -> Option<Picture> {
     if vw <= 0.0 || vh <= 0.0 || size == 0 || size > 4096 {
         return None;
     }
-    let k = size as f32 / vw.max(vh);
-    let (w, h) = (((vw * k).round() as usize).max(1), ((vh * k).round() as usize).max(1));
+    let part = ask.and_then(|a| Some((a, a.part?)));
+    let k = match part {
+        Some((a, p)) => (a.w as f32 / (vw * (p[2] - p[0]))).min(a.h as f32 / (vh * (p[3] - p[1]))),
+        None => size as f32 / vw.max(vh),
+    };
+    let (vx, vy) = part.map_or((vx, vy), |(_, p)| (vx + p[0] * vw, vy + p[1] * vh));
+    let (w, h) = if let Some((a, _)) = part { (a.w.max(1), a.h.max(1)) } else { (((vw * k).round() as usize).max(1), ((vh * k).round() as usize).max(1)) };
     let mut ids = HashMap::new();
     let mut css = Vec::new();
     collect(&doc, &mut ids, &mut css);

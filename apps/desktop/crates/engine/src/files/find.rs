@@ -508,13 +508,13 @@ fn across<S: Send>(q: &Query, lists: &[Open], make: impl Fn() -> S + Sync, part:
     let (at, all) = (AtomicUsize::new(0), Mutex::new(Vec::new()));
     let work = |soon: &mut dyn FnMut()| {
         let mut s = make();
-        let mut block = Vec::new();
+        let mut room = list::Room::default();
         while let Some((l, b)) = jobs.get(at.fetch_add(1, Relaxed)).filter(|_| !q.over()) {
             let (open, told) = (&lists[*l], &told[*l]);
             if *b == open.list.blocks() {
                 parts(&open.news).filter(|p| p.sort != Sort::Gone).for_each(|p| part(&mut s, &p, open.rest));
-            } else if open.list.read(*b, &mut block).is_ok() {
-                parts(&block).filter(|p| !told.has(p.dir)).for_each(|p| part(&mut s, &p, open.rest));
+            } else if let Ok(block) = open.list.read(*b, &mut room) {
+                parts(block).filter(|p| !told.has(p.dir)).for_each(|p| part(&mut s, &p, open.rest));
             }
             soon();
         }

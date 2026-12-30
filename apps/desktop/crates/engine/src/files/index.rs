@@ -13,7 +13,7 @@ use crate::{dirs, os};
 use std::collections::HashMap;
 use std::io;
 use std::path::Path;
-use std::sync::atomic::{AtomicUsize, Ordering::Relaxed};
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex};
 use std::time::{SystemTime, UNIX_EPOCH};
 
@@ -33,8 +33,6 @@ pub const SET: [&str; 2] = ["etc", "usr/local/etc"];
 pub const SYSTEM: [&str; 17] = ["usr", "etc", "var", "opt", "lib", "lib64", "lib32", "libx32", "bin", "sbin", "boot", "efi", "root", "nix", "gnu", "snap", "tmp"];
 /// What the user leaves out as well: names, or whole paths.
 static LEFT_OUT: Mutex<Vec<String>> = Mutex::new(Vec::new());
-/// More than anyone has. Past this a list ends.
-const MOST: usize = 8_000_000;
 
 /// Say what to leave out. True when that is something new.
 pub fn leave_out(v: &[&str]) -> bool {
@@ -186,6 +184,8 @@ impl Walk {
         }
         let before = self.count.load(Relaxed);
         let todo = Mutex::new(Todo { left: tops, busy: 0 });
+        // Where there is no room for more, there is nothing more to look at.
+        let end = AtomicBool::new(out.is_full());
         let (more, out) = (Condvar::new(), Mutex::new((out, Ok(()))));
         let work = || {
             let mut block = Vec::new();
@@ -195,7 +195,9 @@ impl Walk {
                     o.1 = o.0.block(block);
                 }
                 block.clear();
-                o.1.is_ok()
+                if o.1.is_err() || o.0.is_full() {
+                    end.store(true, Relaxed);
+                }
             };
             let mut t = todo.lock().unwrap();
             loop {
@@ -209,11 +211,12 @@ impl Walk {
                 t.busy += 1;
                 drop(t);
                 let mut inner = Vec::new();
-                if self.count.load(Relaxed) < before + MOST && !dir.contains('\n') && let Some(s) = self.read(&dir, list) {
+                if !end.load(Relaxed) && !dir.contains('\n') && let Some(s) = self.read(&dir, list) {
                     list::put(&mut block, &Part { sort: if s.other { Sort::Other } else { sort }, dir: &dir, time: s.time, names: &s.names });
-                    if !list::full(&block) || hand(&mut block) {
-                        inner = s.inner;
+                    if list::full(&block) {
+                        hand(&mut block);
                     }
+                    inner = s.inner;
                 }
                 t = todo.lock().unwrap();
                 t.busy -= 1;
@@ -311,13 +314,19 @@ pub fn write(base: &Path, roots: Roots, ready: impl FnOnce()) -> io::Result<[Sta
     let ends = std::mem::take(&mut *walk.ends.lock().unwrap());
     let _ = dirs::write(&base.join("endings"), usual(ends).join(" ").as_bytes());
     ready();
-    make(REST, walk.rest(base)?.into_iter().map(|p| (p, Sort::Top)).collect())?;
+    // The last ones are listed first: they are more likely to be looked for,
+    // if there is no room for all.
+    let home = dirs::text(&dirs::home());
+    let mut rest: Vec<String> = walk.rest(base)?.into_iter().collect();
+    rest.sort_by_cached_key(|p| (super::within(p, &home), !FILLED.contains(&dirs::name(p)), p.clone()));
+    make(REST, rest.into_iter().map(|p| (p, Sort::Top)).collect())?;
     Ok([state.clone(), state])
 }
 
 /// Remove what was left when this was ended in the middle of its work, and the
 /// lists of older versions.
 fn tidy(base: &Path) {
+    let _ = std::fs::remove_dir_all(base.join("texts"));
     let old = |e: &std::fs::DirEntry| e.metadata().and_then(|m| m.modified()).is_ok_and(|t| t.elapsed().is_ok_and(|t| t.as_secs() > 600));
     for e in std::fs::read_dir(base).into_iter().flatten().flatten() {
         let name = e.file_name();
@@ -361,6 +370,22 @@ mod tests {
         let many = ["rs", "py", "js", "c", "go", "sh", "lua", "css"].map(|e| (e.to_string(), 900));
         let ends = many.into_iter().chain([("mkv".into(), 3), ("pdf".into(), 1), ("odd".into(), 5000)]).collect();
         assert_eq!(usual(ends), ["pdf", "mkv", "c", "css", "go", "js", "lua", "py"]);
+    }
+
+    /// What there is no room for is not even looked at.
+    #[test]
+    fn a_list_ends_where_its_room_does() {
+        let s = super::super::scene::Scene::new("room", Tells::Time);
+        (0..300).for_each(|i| s.file(&format!("Docs/{i}/some kite.txt")));
+        let listed = |most: Option<u64>| {
+            let mut out = Out::new(&s.base, "own").unwrap();
+            if let Some(m) = most {
+                out = out.most(m);
+            }
+            s.walk().all(OWN, vec![(s.home.clone(), Sort::Top)], &mut out).unwrap()
+        };
+        assert_eq!(listed(None), 601);
+        assert_eq!(listed(Some(0)), 0);
     }
 
     #[test]

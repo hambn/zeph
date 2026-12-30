@@ -53,7 +53,7 @@ pub fn told_rests(age: Duration, all: f32) -> Option<Duration> {
 /// parts that look different from the frame before.
 pub fn paint<A>(a: &mut A, kit: fn(&mut A) -> &mut Kit, f: Frame, draw: fn(&mut A, &mut Canvas)) -> Vec<Part> {
     let mut painted = std::mem::take(&mut kit(a).painted);
-    let sheet = Sheet { px: f.px, w: f.w, h: f.h, scale: f.scale, which: f.which, kept: f.kept };
+    let sheet = Sheet { px: f.px, w: f.w, h: f.h, scale: f.scale, kept: f.kept };
     let parts = painted.paint(sheet, &mut |c| draw(a, c));
     kit(a).painted = painted;
     parts.iter().map(|p| [p.x0, p.y0, p.x1, p.y1]).collect()

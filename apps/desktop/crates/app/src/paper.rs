@@ -32,7 +32,7 @@ impl Paper {
     fn compare(&mut self, paint: &mut dyn FnMut(Frame)) {
         let (w, h) = (self.w, self.px.len() / self.w);
         let mut whole = vec![0; self.px.len()];
-        paint(Frame { px: &mut whole, w, h, scale: self.scale, which: 0, kept: false });
+        paint(Frame { px: &mut whole, w, h, scale: self.scale, kept: false });
         self.wrong += differ("stale", w, (0..whole.len()).filter(|&i| self.px[i] != whole[i]));
         self.check = Some(whole);
     }
@@ -74,7 +74,7 @@ impl Host for Paper {
     fn draw(&mut self, glass: &[Shape], paint: &mut dyn FnMut(Frame) -> Vec<Part>) {
         self.glass = glass.to_vec();
         let (w, h) = (self.w, self.px.len() / self.w);
-        let parts = paint(Frame { px: &mut self.px, w, h, scale: self.scale, which: 0, kept: std::mem::replace(&mut self.kept, true) });
+        let parts = paint(Frame { px: &mut self.px, w, h, scale: self.scale, kept: std::mem::replace(&mut self.kept, true) });
         // Nothing may differ from the frame before outside of what was told.
         let Some(before) = self.check.as_ref().filter(|b| b.len() == self.px.len()) else { return };
         let told = |i: usize| parts.iter().any(|p| (p[0]..p[2]).contains(&((i % w) as i32)) && (p[1]..p[3]).contains(&((i / w) as i32)));

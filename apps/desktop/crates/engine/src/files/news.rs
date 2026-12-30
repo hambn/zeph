@@ -17,7 +17,7 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 /// News that have grown larger than this become part of the list.
-pub const SMALL: usize = 2 << 20;
+pub const SMALL: usize = 768 << 10;
 /// Even lists that are kept up to date are made anew after so long.
 const WEEK: u64 = 7 * 86400;
 /// How often the notes of the drives are read for the second list.
@@ -249,15 +249,18 @@ fn apply(base: &Path, list: &str, walk: &Walk, changed: &Changed, slow: bool) ->
         })?;
         todo.extend(inner.into_iter().filter(|i| !known.contains(*i)).map(String::from));
     }
-    todo.extend(tops.iter().filter(|t| !known.contains(*t)).cloned());
+    // Unless they are not there because there was no room for them.
+    if !main.is_full(base, list) {
+        todo.extend(tops.iter().filter(|t| !known.contains(*t)).cloned());
+    }
 
     // What is new goes to a file of its own, as it may be a whole drive.
     let mut more = Out::new(base, &format!("{list}-more"))?;
     walk.all(list, todo.into_iter().map(|t| (if tops.contains(&t) { Sort::Top } else { Sort::Plain }, t)).map(|(s, t)| (t, s)).collect(), &mut more)?;
-    if again.is_empty() && lost.is_empty() && more.len() == 0 {
+    if again.is_empty() && lost.is_empty() && more.is_empty() {
         return Ok(false);
     }
-    new |= !lost.is_empty() || more.len() > 0;
+    new |= !lost.is_empty() || !more.is_empty();
 
     let mut gone: BTreeSet<String> = parts(&old).filter(|p| p.sort == Sort::Gone).map(|p| p.dir.into()).collect();
     if !lost.is_empty() {
@@ -278,7 +281,7 @@ fn apply(base: &Path, list: &str, walk: &Walk, changed: &Changed, slow: bool) ->
         put(&mut news, &Part { sort: if s.other { Sort::Other } else { *sort }, dir, time: s.time, names: &s.names });
     }
     let path = base.join(format!("{list}-more.list"));
-    let size = news.len() + more.len() as usize;
+    let size = news.len() + more.size() as usize;
     more.finish(&path)?;
     let more = List::open(&path)?;
     let done = if size <= SMALL { add(&mut news, &more).and_then(|_| dirs::write(&list::news_path(base, list), &news)) } else { merge(base, list, &main, &news, Some(&more)) };
@@ -288,10 +291,9 @@ fn apply(base: &Path, list: &str, walk: &Walk, changed: &Changed, slow: bool) ->
 }
 
 fn add(news: &mut Vec<u8>, more: &List) -> io::Result<()> {
-    let mut b = Vec::new();
+    let mut room = list::Room::default();
     for i in 0..more.blocks() {
-        more.read(i, &mut b)?;
-        news.extend_from_slice(&b);
+        news.extend_from_slice(more.read(i, &mut room)?);
     }
     Ok(())
 }

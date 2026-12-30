@@ -221,7 +221,7 @@ impl Host for Client {
         }
         let Some(p) = &mut self.picture else { return };
         let all: Part = [0, 0, size.0, size.1];
-        let mut parts = paint(Frame { px: p.pixels(), w: size.0 as usize, h: size.1 as usize, scale, which: 0, kept });
+        let mut parts = paint(Frame { px: p.pixels(), w: size.0 as usize, h: size.1 as usize, scale, kept });
         let dc = p.dc;
         let look = (!self.no_blur, self.dark);
         let changed = self.dressed != Some(look);

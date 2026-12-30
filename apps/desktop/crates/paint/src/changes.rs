@@ -132,26 +132,21 @@ struct Shown {
     how: Option<(usize, usize, f32, Look)>,
 }
 
-/// What is remembered from frame to frame about the pictures that a window
-/// switches between.
+/// What is remembered from frame to frame about the picture of a window.
 #[derive(Default)]
 pub struct Memory {
-    shown: [Shown; 2],
-    /// Which of them was painted last.
-    last: usize,
+    shown: Shown,
     blurred: Vec<Blurred>,
     /// How often a frame came out differently the second time.
     pub fickle: usize,
 }
 
-/// The pixels to paint on: which of the window's pictures they are, and
-/// whether they still hold what was last painted there.
+/// The pixels to paint on, and whether they still hold what was last painted.
 pub struct Sheet<'a> {
     pub px: &'a mut [u32],
     pub w: usize,
     pub h: usize,
     pub scale: f32,
-    pub which: usize,
     pub kept: bool,
 }
 
@@ -159,7 +154,7 @@ impl Memory {
     /// Paint a frame. `draw` has to draw all of it, and may be asked to more
     /// than once. Returns where it differs from the frame painted before.
     pub fn paint(&mut self, s: Sheet, draw: &mut dyn FnMut(&mut Canvas)) -> Vec<Clip> {
-        let Sheet { px, w, h, scale, which, kept } = s;
+        let Sheet { px, w, h, scale, kept } = s;
         let all = Clip { x0: 0, y0: 0, x1: w as i32, y1: h as i32 };
         let how = Some((w, h, scale, crate::look::now()));
         let mut log = Log { blurred: std::mem::take(&mut self.blurred), ..Log::default() };
@@ -171,10 +166,10 @@ impl Memory {
         };
         let again = |log: Log| Log { blurred: log.blurred, ..Log::default() };
 
-        let mut full = !kept || self.shown[which].how != how;
+        let mut full = !kept || self.shown.how != how;
         if !full {
             log = go(log, Vec::new());
-            let mut parts = differing(&self.shown[which].marks, &log.marks, &all);
+            let mut parts = differing(&self.shown.marks, &log.marks, &all);
             log.see_through(&mut parts);
             if !parts.is_empty() {
                 let first = std::mem::take(&mut log.marks);
@@ -190,10 +185,8 @@ impl Memory {
             log = go(again(log), vec![all]);
             sure = before.is_empty() || before == log.marks;
         }
-        let last = &self.shown[self.last];
-        let changed = if last.how == how { differing(&last.marks, &log.marks, &all) } else { vec![all] };
-        self.shown[which] = Shown { marks: log.marks, how: how.filter(|_| sure) };
-        self.last = which;
+        let changed = if self.shown.how == how { differing(&self.shown.marks, &log.marks, &all) } else { vec![all] };
+        self.shown = Shown { marks: log.marks, how: how.filter(|_| sure) };
         self.blurred = log.blurred;
         self.blurred.retain(|b| log.panes.iter().any(|p| p.sum == b.sum));
         changed

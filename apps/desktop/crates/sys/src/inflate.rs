@@ -1,21 +1,41 @@
 //! Reads and writes the compression used by PNG, gzip and zlib.
 
-struct Bits<'a> {
-    d: &'a [u8],
+/// What is packed, which may come in pieces.
+struct Bits<'f, B> {
+    d: B,
     i: usize,
     hold: u64,
     n: u32,
+    /// Puts the next piece in the place of this one, if there is any.
+    more: &'f mut dyn FnMut(&mut B) -> bool,
+    /// How many bytes were read past the end, for which noughts are given.
+    past: usize,
 }
 
-impl Bits<'_> {
+impl<B: AsRef<[u8]>> Bits<'_, B> {
     #[inline(always)]
     fn fill(&mut self) {
         while self.n <= 56 {
-            let b = self.d.get(self.i).copied().unwrap_or(0);
+            let b = match self.d.as_ref().get(self.i) {
+                Some(b) => *b,
+                None => self.next_piece(),
+            };
             self.i += 1;
             self.hold |= (b as u64) << self.n;
             self.n += 8;
         }
+    }
+
+    #[cold]
+    fn next_piece(&mut self) -> u8 {
+        while self.past == 0 && (self.more)(&mut self.d) {
+            if let Some(b) = self.d.as_ref().first() {
+                self.i = 0;
+                return *b;
+            }
+        }
+        self.past += 1;
+        0
     }
 
     #[inline(always)]
@@ -27,6 +47,49 @@ impl Bits<'_> {
         self.hold >>= n;
         self.n -= n;
         v
+    }
+
+    /// Go on at the next whole byte.
+    fn align(&mut self) {
+        let odd = self.n % 8;
+        self.take(odd);
+    }
+
+    fn ended(&self) -> bool {
+        self.past > 16
+    }
+}
+
+/// What comes out: all of it up to a limit, or handed on in pieces with only
+/// as much kept as can be asked for again.
+struct Out<'f> {
+    v: Vec<u8>,
+    limit: usize,
+    to: Option<&'f mut dyn FnMut(&[u8]) -> bool>,
+    /// How much of what is kept was handed on.
+    done: usize,
+}
+
+const WINDOW: usize = 32 << 10;
+
+impl Out<'_> {
+    /// Room for so many more, or `None` when it is to end.
+    #[inline(always)]
+    fn room(&mut self, n: usize) -> Option<()> {
+        if self.v.len() + n <= self.limit { Some(()) } else { self.hand_on() }
+    }
+
+    #[cold]
+    fn hand_on(&mut self) -> Option<()> {
+        let to = self.to.as_mut()?;
+        if !to(&self.v[self.done..]) {
+            return None;
+        }
+        let from = self.v.len().saturating_sub(WINDOW);
+        self.v.copy_within(from.., 0);
+        self.v.truncate(self.v.len() - from);
+        self.done = self.v.len();
+        Some(())
     }
 }
 
@@ -74,7 +137,7 @@ impl Huffman {
     }
 
     #[inline(always)]
-    fn read(&self, b: &mut Bits) -> Option<u32> {
+    fn read<B: AsRef<[u8]>>(&self, b: &mut Bits<B>) -> Option<u32> {
         if b.n < 16 {
             b.fill();
         }
@@ -113,28 +176,58 @@ const DIST: [(u16, u8); 30] = [
 
 /// Raw deflate data. Refuses to grow past `limit` bytes.
 pub fn inflate(d: &[u8], limit: usize) -> Option<Vec<u8>> {
-    let mut b = Bits { d, i: 0, hold: 0, n: 0 };
-    let mut out: Vec<u8> = Vec::with_capacity((d.len() * 4).min(limit));
+    let mut b = Bits { d, i: 0, hold: 0, n: 0, more: &mut |_| false, past: 0 };
+    let mut out = Out { v: Vec::with_capacity((d.len() * 4).min(limit)), limit, to: None, done: 0 };
+    run(&mut b, &mut out)?;
+    Some(out.v)
+}
+
+/// What zlib packed, in pieces that `next` puts in the place of the last one,
+/// unpacked in pieces that `to` takes for as long as it wants more. Whether it
+/// came to its end.
+pub fn flow(next: &mut dyn FnMut(&mut Vec<u8>) -> bool, to: &mut dyn FnMut(&[u8]) -> bool) -> bool {
+    let mut b = Bits { d: Vec::new(), i: 0, hold: 0, n: 0, more: next, past: 0 };
+    b.take(16);
+    let mut out = Out { v: Vec::with_capacity(4 * WINDOW), limit: 4 * WINDOW, to: Some(to), done: 0 };
+    let whole = run(&mut b, &mut out).is_some();
+    // Also what is there of one that broke off.
+    out.hand_on().is_some() && whole
+}
+
+fn run<B: AsRef<[u8]>>(b: &mut Bits<B>, out: &mut Out) -> Option<()> {
     loop {
-        if b.i > d.len() + 16 {
+        if b.ended() {
             return None;
         }
         let last = b.take(1);
         match b.take(2) {
             0 => {
-                let drop = b.n % 8;
-                b.take(drop);
-                let len = b.take(16) as usize;
+                b.align();
+                let mut len = b.take(16) as usize;
                 b.take(16);
-                // Whole bytes still held go back to the input.
-                b.i -= (b.n / 8) as usize;
-                b.hold = 0;
-                b.n = 0;
-                if out.len() + len > limit {
-                    return None;
+                while len > 0 && b.n > 0 {
+                    out.room(1)?;
+                    out.v.push(b.take(8) as u8);
+                    len -= 1;
                 }
-                out.extend_from_slice(d.get(b.i..b.i + len)?);
-                b.i += len;
+                while len > 0 {
+                    if b.i >= b.d.as_ref().len() {
+                        let first = b.next_piece();
+                        if b.past > 0 {
+                            return None;
+                        }
+                        out.room(1)?;
+                        out.v.push(first);
+                        b.i = 1;
+                        len -= 1;
+                        continue;
+                    }
+                    let part = len.min(b.d.as_ref().len() - b.i).min(WINDOW);
+                    out.room(part)?;
+                    out.v.extend_from_slice(&b.d.as_ref()[b.i..b.i + part]);
+                    b.i += part;
+                    len -= part;
+                }
             }
             kind @ (1 | 2) => {
                 let (lit, dist) = if kind == 1 {
@@ -151,7 +244,7 @@ pub fn inflate(d: &[u8], limit: usize) -> Option<Vec<u8>> {
                     let h = Huffman::new(&cl);
                     let mut lens = Vec::with_capacity(hl + hd);
                     while lens.len() < hl + hd {
-                        match h.read(&mut b)? {
+                        match h.read(b)? {
                             s @ 0..=15 => lens.push(s as u8),
                             16 => {
                                 let p = *lens.last()?;
@@ -166,29 +259,28 @@ pub fn inflate(d: &[u8], limit: usize) -> Option<Vec<u8>> {
                     (Huffman::new(&lens[..hl]), Huffman::new(&lens[hl..hl + hd]))
                 };
                 loop {
-                    let s = lit.read(&mut b)?;
+                    let s = lit.read(b)?;
                     if s < 256 {
-                        out.push(s as u8);
+                        out.room(1)?;
+                        out.v.push(s as u8);
                     } else if s == 256 {
                         break;
                     } else {
                         let (l, e) = *LEN.get(s as usize - 257)?;
                         let len = l as usize + b.take(e as u32) as usize;
-                        let (o, e) = *DIST.get(dist.read(&mut b)? as usize)?;
+                        let (o, e) = *DIST.get(dist.read(b)? as usize)?;
                         let off = o as usize + b.take(e as u32) as usize;
-                        if off > out.len() || out.len() + len > limit {
-                            return None;
-                        }
-                        let from = out.len() - off;
+                        out.room(len)?;
+                        let from = out.v.len().checked_sub(off)?;
                         if off >= len {
-                            out.extend_from_within(from..from + len);
+                            out.v.extend_from_within(from..from + len);
                         } else {
                             for k in 0..len {
-                                out.push(out[from + k]);
+                                out.v.push(out.v[from + k]);
                             }
                         }
                     }
-                    if b.i > d.len() + 16 {
+                    if b.ended() {
                         return None;
                     }
                 }
@@ -196,7 +288,8 @@ pub fn inflate(d: &[u8], limit: usize) -> Option<Vec<u8>> {
             _ => return None,
         }
         if last == 1 {
-            return Some(out);
+            // Noughts that were made up can read like an end.
+            return (b.past as u32 * 8 <= b.n).then_some(());
         }
     }
 }
@@ -287,4 +380,47 @@ pub fn deflate(d: &[u8]) -> Vec<u8> {
     }
     out.extend((b << 16 | a).to_be_bytes());
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn comes_in_pieces_and_goes_in_pieces() {
+        let text: Vec<u8> = (0..300_000u32).flat_map(|i| (i / 7).to_le_bytes()).collect();
+        fn next(from: &mut std::slice::Chunks<u8>, b: &mut Vec<u8>) -> bool {
+            from.next().map(|n| *b = n.to_vec()).is_some()
+        }
+        // Once packed, and once only wrapped.
+        let mut plain = vec![0x78, 1];
+        for (i, c) in text.chunks(60_000).enumerate() {
+            plain.push(((i + 1) * 60_000 >= text.len()) as u8);
+            plain.extend((c.len() as u16).to_le_bytes());
+            plain.extend((!c.len() as u16).to_le_bytes());
+            plain.extend_from_slice(c);
+        }
+        for d in [deflate(&text), plain] {
+            assert!(zlib(&d, text.len()).is_some_and(|t| t == text));
+            assert!(zlib(&d, text.len() - 1).is_none());
+            for piece in [1000, 7, d.len()] {
+                let (mut out, mut from) = (Vec::new(), d.chunks(piece));
+                assert!(flow(&mut |b| next(&mut from, b), &mut |b| {
+                    out.extend_from_slice(b);
+                    true
+                }));
+                assert!(out == text);
+            }
+            // Enough can be enough, and one that is cut off is no end.
+            assert!(!flow(&mut |_| false, &mut |_| true));
+            let (mut n, mut from) = (0, d.chunks(5000));
+            assert!(!flow(&mut |b| next(&mut from, b), &mut |b| {
+                n += b.len();
+                n < 200_000
+            }));
+            assert!((200_000..400_000).contains(&n));
+            let mut from = d[..d.len() / 2].chunks(5000);
+            assert!(!flow(&mut |b| next(&mut from, b), &mut |_| true));
+        }
+    }
 }

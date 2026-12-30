@@ -4,8 +4,9 @@
 use crate::launcher::App;
 use crate::work::{Done, Lane, Work};
 use engine::{files, icons, mime, net};
-use paint::picture::Picture;
+use paint::{Ask, Picture};
 use std::collections::HashMap;
+use std::fs::File;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -32,7 +33,8 @@ pub struct Pics {
     pub more: bool,
 }
 
-const LIMIT: usize = 10 << 20;
+/// What isn't on screen any more goes from here on.
+const LIMIT: usize = 5 << 19;
 
 impl Pics {
     pub fn new() -> Pics {
@@ -91,7 +93,7 @@ impl Pics {
         }
         let start = Instant::now();
         let path = names.iter().find_map(|n| icons::find(n, size as u32)).or_else(|| icons::find("application-x-executable", size as u32));
-        let p = path.and_then(|p| std::fs::read(p).ok()).and_then(|d| Picture::decode(&d, size)).map(|p| if p.w == size && p.h == size { p } else { p.fitted(size, size, true) });
+        let p = path.and_then(|p| Picture::read(File::open(p).ok()?, &Ask::fit(size, size))).map(|p| if p.w == size && p.h == size { p } else { p.fitted(size, size, true) });
         self.left = self.left.map(|l| l.saturating_sub(start.elapsed()));
         self.put(key, p)
     }
@@ -166,8 +168,8 @@ fn load(path: &str, w: usize, h: usize) -> Option<Picture> {
     let kind = mime::of(path);
     let small = w.max(h) <= 256;
     let ready = small.then(|| files::thumbnail(path, 256)).flatten();
-    let own = (kind.starts_with("image/") || looks_drawn(path)) && std::fs::metadata(path).is_ok_and(|m| m.len() < 60 << 20);
-    let read = |from: PathBuf| Picture::decode(&std::fs::read(from).ok()?, w.max(h));
+    let own = (kind.starts_with("image/") || looks_drawn(path)) && std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() < 300 << 20);
+    let read = |from: PathBuf| Picture::read(File::open(from).ok()?, &Ask::fit(w, h));
     // What we cannot read ourselves, the system may.
     let p = ready.or_else(|| own.then(|| path.into())).and_then(read).or_else(|| read(files::thumbnail(path, w.max(h) as u32)?))?;
     Some(if p.w <= w && p.h <= h { p } else { p.fitted(w, h, false) })
