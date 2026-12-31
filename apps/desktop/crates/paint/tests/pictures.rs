@@ -1,12 +1,16 @@
 //! Pictures as they come: whole, small, in part, turned and broken.
 
-use paint::{Ask, Picture, png};
+use paint::{Ask, Picture, moving::Moving, png};
 use std::io::Cursor;
 
 const PLAIN: &[u8] = include_bytes!("pictures/plain.jpg");
 const ROUNDS: &[u8] = include_bytes!("pictures/rounds.jpg");
 const TURNED: &[u8] = include_bytes!("pictures/turned.jpg");
 const LINES: &[u8] = include_bytes!("pictures/rounds.png");
+const LOSSY: &[u8] = include_bytes!("pictures/lossy.webp");
+const EXACT: &[u8] = include_bytes!("pictures/exact.webp");
+const FILM: &[u8] = include_bytes!("pictures/film.gif");
+const FILM_WEBP: &[u8] = include_bytes!("pictures/film.webp");
 
 /// What the pictures show at a place.
 fn color(x: f32, y: f32) -> [i32; 3] {
@@ -37,7 +41,7 @@ fn check(p: &Picture, near: i32, at: impl Fn(f32, f32) -> (f32, f32)) {
 
 #[test]
 fn every_way_gives_the_same_picture() {
-    for (d, near) in [(PLAIN, 14), (ROUNDS, 10), (LINES, 0)] {
+    for (d, near) in [(PLAIN, 14), (ROUNDS, 10), (LINES, 0), (LOSSY, 14), (EXACT, 0)] {
         let p = read(d, &Ask::ALL);
         assert_eq!((p.w, p.h), (50, 34));
         check(&p, near, |x, y| (x, y));
@@ -48,6 +52,28 @@ fn every_way_gives_the_same_picture() {
         let p = read(d, &Ask { w: 100, h: 68, part: Some([0.5, 0.0, 1.0, 1.0]) });
         assert_eq!((p.w, p.h), (100, 68));
         check(&p, near + 8, |x, y| (25.0 + x / 4.0, y / 2.0));
+    }
+}
+
+/// A square that goes to the right over nothing, four at a step.
+#[test]
+fn films_go_on_step_by_step() {
+    for d in [FILM, FILM_WEBP] {
+        assert_eq!(Picture::measure(Cursor::new(d)), Some((24, 10)));
+        let mut m = Moving::new(Cursor::new(d)).unwrap();
+        for _ in 0..2 {
+            for i in 0..4 {
+                assert_eq!(m.next(), Some(70));
+                for (k, p) in m.now.px.iter().enumerate() {
+                    let (x, y) = (k % 24, k / 24);
+                    let there = (i * 4..i * 4 + 6).contains(&x) && (2..7).contains(&y);
+                    assert_eq!(*p, if there { 0xffff0000 } else { 0 }, "{i}: {x},{y}");
+                }
+            }
+            assert_eq!(m.next(), None);
+            m.begin();
+        }
+        assert_eq!(read(d, &Ask::ALL).px[2 * 24], 0xffff0000);
     }
 }
 
@@ -80,10 +106,11 @@ fn broken_ones_do_no_harm() {
         n ^= n << 17;
         (n >> 20) as usize % most
     };
-    let bmp = [&b"BM"[..], &[0; 8], &54u32.to_le_bytes(), &40u32.to_le_bytes(), &9i32.to_le_bytes(), &5i32.to_le_bytes(), &[1, 0, 24, 0], &[0; 24], &[90; 28 * 5]].concat();
+    let bmp =
+        [&b"BM"[..], &[0; 8], &54u32.to_le_bytes(), &40u32.to_le_bytes(), &9i32.to_le_bytes(), &5i32.to_le_bytes(), &[1, 0, 24, 0], &[0; 24], &[90; 28 * 5]].concat();
     let svg = br##"<svg viewBox="0 0 9 9"><g fill="#f00"><path d="M1 1h7v7z"/><circle cx="4" cy="4" r="2" stroke="#fff"/></g></svg>"##;
     let rounds = std::env::var("ZEPH_BREAK").ok().and_then(|n| n.parse().ok()).unwrap_or(150);
-    for whole in [PLAIN, ROUNDS, TURNED, LINES, &bmp, svg] {
+    for whole in [PLAIN, ROUNDS, TURNED, LINES, LOSSY, EXACT, FILM, FILM_WEBP, &bmp, svg] {
         assert!(Picture::read(Cursor::new(whole), &Ask::fit(9, 9)).is_some());
         for _ in 0..rounds {
             let mut d = whole.to_vec();
@@ -98,6 +125,9 @@ fn broken_ones_do_no_harm() {
                 let _ = Picture::read(Cursor::new(&d), &ask);
             }
             let _ = Picture::measure(Cursor::new(&d));
+            if let Some(mut m) = Moving::new(Cursor::new(&d)) {
+                while m.at < 9 && m.next().is_some() {}
+            }
         }
     }
 }

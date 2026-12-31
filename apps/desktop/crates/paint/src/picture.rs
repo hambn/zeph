@@ -3,7 +3,7 @@
 use crate::canvas::Color;
 use crate::shrink::{Ask, Shrink};
 use crate::source::Source;
-use crate::{bmp, jpeg, png, svg};
+use crate::{bmp, gif, jpeg, png, svg, webp};
 use std::io::{Read, Seek};
 
 /// Premultiplied ARGB pixels.
@@ -43,6 +43,10 @@ impl Picture {
             jpeg::read(&mut s, ask)
         } else if head.starts_with(b"BM") {
             bmp::open(&mut s, ask)
+        } else if webp::is(head) {
+            webp::read(&mut s, ask)
+        } else if gif::is(head) {
+            gif::read(&mut s, ask)
         } else {
             let head = &head[..head.len().min(4096)];
             let packed = head.starts_with(&[0x1f, 0x8b]);
@@ -67,6 +71,12 @@ impl Picture {
         if head.starts_with(b"BM") {
             let n = |i: usize| Some(i32::from_le_bytes(head.get(i..i + 4)?.try_into().ok()?).unsigned_abs() as usize);
             return Some((n(18)?, n(22)?));
+        }
+        if webp::is(head) {
+            return webp::measure(&mut s);
+        }
+        if gif::is(head) {
+            return gif::measure(&mut s);
         }
         head.starts_with(&[0xff, 0xd8]).then(|| jpeg::measure(&mut s))?
     }
