@@ -9,6 +9,7 @@ use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::Path;
 use std::sync::Mutex;
 use std::time::{Duration, UNIX_EPOCH};
+use sys::guard::guarded;
 use sys::inflate::inflate;
 use sys::pack::{pack, unpack};
 
@@ -145,7 +146,7 @@ fn document(path: &str, sort: Sort, file: &mut File, m: &Metadata, to: &mut Vec<
     // Never several large ones in memory.
     static LARGE: Mutex<()> = Mutex::new(());
     let _alone = (m.len() > LARGEST / 8).then(|| LARGE.lock());
-    let mut text = take_out(sort, file, m.len(), over).unwrap_or_default();
+    let mut text = guarded(|| take_out(sort, file, m.len(), over)).flatten().unwrap_or_default();
     if over() {
         return false;
     }

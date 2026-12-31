@@ -13,6 +13,7 @@ use crate::kinds::Kind;
 use crate::time::{Date, MONTHS};
 use std::fs::File;
 use std::io::{Read, Seek, SeekFrom};
+use sys::guard::guarded;
 
 /// What is said, in the order in which a row shows it. What comes after
 /// `Camera` is only shown when it was looked for.
@@ -151,7 +152,8 @@ pub fn may(end: &str) -> bool {
 pub fn read(file: &mut File, len: u64) -> Tags {
     let mut t = Tags::default();
     let mut s = Src::new(file, len);
-    let _ = look(&mut s, &mut t);
+    // What was found before a mistake is as good as the rest.
+    let _ = guarded(|| look(&mut s, &mut t));
     t
 }
 

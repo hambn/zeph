@@ -1,6 +1,10 @@
-//! MD5, only because thumbnails are named with it.
+//! MD5, only because thumbnails are named with it, and PDFs locked.
 
 pub fn hex(data: &[u8]) -> String {
+    raw(data).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub fn raw(data: &[u8]) -> [u8; 16] {
     const S: [u32; 16] = [7, 12, 17, 22, 5, 9, 14, 20, 4, 11, 16, 23, 6, 10, 15, 21];
     let mut h = [0x67452301u32, 0xefcdab89, 0x98badcfe, 0x10325476];
     let mut msg = data.to_vec();
@@ -27,7 +31,7 @@ pub fn hex(data: &[u8]) -> String {
             *h = h.wrapping_add(v);
         }
     }
-    h.iter().flat_map(|v| v.to_le_bytes()).map(|b| format!("{b:02x}")).collect()
+    std::array::from_fn(|i| h[i / 4].to_le_bytes()[i % 4])
 }
 
 #[test]

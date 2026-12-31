@@ -1,6 +1,7 @@
 //! What the standard library lacks: a few operating-system calls, the
 //! compression that files everywhere use, and a quick search in text.
 
+pub mod guard;
 pub mod inflate;
 pub mod pack;
 pub mod seek;

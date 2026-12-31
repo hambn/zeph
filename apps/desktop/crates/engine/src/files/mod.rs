@@ -9,7 +9,7 @@ mod index;
 mod inside;
 mod list;
 mod news;
-mod pdf;
+pub mod pdf;
 mod places;
 #[cfg(test)]
 mod scene;

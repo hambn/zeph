@@ -263,7 +263,25 @@ impl Frame {
     }
 }
 
+/// What a picture that comes in several rounds may take, and how many blocks
+/// are gone through in all of them.
+const MOST: usize = 128 << 20;
+const BLOCKS: usize = 1 << 27;
+
+/// Makes pixels of the parts of a picture as they are in the file.
+pub type Parts<'a> = &'a mut dyn FnMut(&[[u8; 4]], &mut [u32]);
+
 pub fn read(s: &mut Source, ask: &Ask) -> Option<Picture> {
+    open(s, ask, None)
+}
+
+/// The same for a picture in a document, which knows best what its colours are
+/// and which way up it is. `parts` gets one, three or four of them for a pixel.
+pub fn parts(s: &mut Source, ask: &Ask, parts: Parts) -> Option<Picture> {
+    open(s, ask, Some(parts))
+}
+
+fn open(s: &mut Source, ask: &Ask, mut own: Option<Parts>) -> Option<Picture> {
     let mut quant = [[1i32; 64]; 4];
     let mut codes: [Option<Codes>; 8] = Default::default();
     let mut parts: Vec<Part> = Vec::new();
@@ -271,6 +289,7 @@ pub fn read(s: &mut Source, ask: &Ask) -> Option<Picture> {
     let (mut restart, mut turn) = (0, 1);
     let mut out: Option<Shrink> = None;
     let mut rounds = false;
+    let mut left = BLOCKS;
     s.seek(2)?;
     while let Some(m) = marker(s) {
         if m == 0xd9 {
@@ -278,7 +297,7 @@ pub fn read(s: &mut Source, ask: &Ask) -> Option<Picture> {
         }
         let Some(b) = s.be16().and_then(|n| s.take(n.checked_sub(2)?)) else { break };
         match m {
-            0xe1 if b.starts_with(b"Exif") => turn = orientation(&b),
+            0xe1 if own.is_none() && b.starts_with(b"Exif") => turn = orientation(&b),
             0xee if b.starts_with(b"Adobe") => f.adobe = b.get(11).copied(),
             0xdb => {
                 let mut k = 0;
@@ -347,13 +366,23 @@ pub fn read(s: &mut Source, ask: &Ask) -> Option<Picture> {
                 if !f.progressive && scan.len() == parts.len() {
                     // All of it comes in one go, and is made on the way.
                     scan_data(s, &f, &mut parts, &scan, &codes, &spec, restart, &mut |parts, uy| {
-                        lay(&f, parts, uy, out);
+                        lay(&f, parts, uy, out, &mut own);
                         !out.done()
                     }, &quant);
                     break;
                 }
+                // Each block is gone through once more.
+                let blocks: usize = scan.iter().map(|k| parts[*k].bw * f.uh * parts[*k].v).sum();
+                match left.checked_sub(blocks) {
+                    Some(l) => left = l,
+                    None => break,
+                }
                 if !rounds {
                     rounds = true;
+                    let all = |p: &Part| p.bw * f.uh * p.v * 8 + (f.ux.1 - f.ux.0) * p.h * (f.uy.1 - f.uy.0) * p.v * p.nx * p.ny * 2;
+                    if parts.iter().map(all).sum::<usize>() > MOST {
+                        return None;
+                    }
                     for p in &mut parts {
                         p.flags = vec![0; p.bw * f.uh * p.v];
                         p.coef = vec![0; (f.ux.1 - f.ux.0) * p.h * (f.uy.1 - f.uy.0) * p.v * p.nx * p.ny];
@@ -379,17 +408,19 @@ pub fn read(s: &mut Source, ask: &Ask) -> Option<Picture> {
                     }
                 }
             }
-            lay(&f, &mut parts, uy, &mut out);
+            lay(&f, &mut parts, uy, &mut out, &mut own);
         }
     }
     Some(turned(out.finish(), turn))
 }
 
 /// One line of units becomes lines of pixels.
-fn lay(f: &Frame, parts: &mut [Part], uy: usize, out: &mut Shrink) {
+fn lay(f: &Frame, parts: &mut [Part], uy: usize, out: &mut Shrink, own: &mut Option<Parts>) {
     let high = f.n * f.vmax;
     let (x0, x1) = f.x;
     let mut px = vec![0u32; f.made().0];
+    let mut raw = vec![[0u8; 4]; if own.is_some() { x1 - x0 } else { 0 }];
+    let named = parts.iter().map(|p| p.id).eq(*b"RGB");
     let mut wide: Vec<Vec<u8>> = parts.iter().map(|_| vec![0; x1 - x0]).collect();
     let mut last = vec![usize::MAX; parts.len()];
     for y in (uy * high).max(f.y.0)..((uy + 1) * high).min(f.y.1) {
@@ -419,17 +450,34 @@ fn lay(f: &Frame, parts: &mut [Part], uy: usize, out: &mut Shrink) {
             (clamp(yy + ((91881 * cr + 32768) >> 16)), clamp(yy - ((22554 * cb + 46802 * cr + 32768) >> 16)), clamp(yy + ((116130 * cb + 32768) >> 16)))
         };
         let to = &mut px[x0..x1];
+        let plain = if wide.len() == 4 { f.adobe != Some(2) } else { f.adobe == Some(0) || (f.adobe.is_none() && named) };
+        if let Some(own) = own {
+            for (k, w) in wide.iter().enumerate() {
+                raw.iter_mut().zip(w).for_each(|(o, v)| o[k] = *v);
+            }
+            if wide.len() > 2 && !plain {
+                for o in &mut raw {
+                    let (r, g, b) = rgb(o[0], o[1], o[2]);
+                    let turn = if wide.len() == 4 { 255 } else { 0 };
+                    (o[0], o[1], o[2]) = (r as u8 ^ turn, g as u8 ^ turn, b as u8 ^ turn);
+                }
+            }
+            own(&raw, to);
+            out.row(y, &px);
+            continue;
+        }
         let solid = |(r, g, b): (u32, u32, u32)| 0xff00_0000 | r << 16 | g << 8 | b;
         match &wide[..] {
             [a] => to.iter_mut().zip(a).for_each(|(o, v)| *o = 0xff00_0000 | *v as u32 * 0x10101),
             [a, b, c, rest @ ..] => {
-                let raw = if rest.is_empty() { f.adobe == Some(0) } else { f.adobe != Some(2) };
                 for (((o, a), b), c) in to.iter_mut().zip(a).zip(b).zip(c) {
-                    *o = solid(if raw { (*a as u32, *b as u32, *c as u32) } else { rgb(*a, *b, *c) });
+                    *o = solid(if plain { (*a as u32, *b as u32, *c as u32) } else { rgb(*a, *b, *c) });
                 }
                 if let [k] = rest {
                     for (o, k) in to.iter_mut().zip(k) {
-                        let c = |by: u32| (*o >> by & 255) * *k as u32 / 255;
+                        // The colours of ink that were turned into light are the other way round.
+                        let turn = if plain { 0 } else { 255 };
+                        let c = |by: u32| (*o >> by & 255 ^ turn) * *k as u32 / 255;
                         *o = solid((c(16), c(8), c(0)));
                     }
                 }

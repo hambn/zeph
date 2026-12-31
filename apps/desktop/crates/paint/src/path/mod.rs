@@ -5,7 +5,7 @@ mod read;
 mod stroke;
 pub use fill::{Mask, rasterize};
 pub use read::number;
-pub use stroke::{Stroke, outline};
+pub use stroke::{Stroke, dashed, outline};
 
 #[derive(Clone, Copy, Debug, PartialEq, Default)]
 pub struct Pt {
@@ -120,6 +120,8 @@ impl Path {
         let mut pts: Vec<Pt> = Vec::new();
         let mut cur = pt(0.0, 0.0);
         let mut start = cur;
+        // An endless one gets by with fewer points.
+        let most = ((1 << 21) as f32 / self.0.len().max(1) as f32).max(1.0);
         let done = |pts: &mut Vec<Pt>, closed: bool, out: &mut Vec<Poly>| {
             if !pts.is_empty() {
                 out.push(Poly { pts: std::mem::take(pts), closed });
@@ -143,7 +145,7 @@ impl Path {
                 Seg::Quad(c, e) => {
                     let (c, e) = (m.apply(c), m.apply(e));
                     let dev = (cur.x - 2.0 * c.x + e.x).hypot(cur.y - 2.0 * c.y + e.y);
-                    let n = (dev * 1.6).sqrt().ceil().clamp(1.0, 64.0) as usize;
+                    let n = (dev * 1.6).sqrt().ceil().clamp(1.0, most.min(64.0)) as usize;
                     for i in 1..=n {
                         let t = i as f32 / n as f32;
                         let u = 1.0 - t;
@@ -158,7 +160,7 @@ impl Path {
                     let (a, b, e) = (m.apply(a), m.apply(b), m.apply(e));
                     let d1 = (cur.x - 2.0 * a.x + b.x).hypot(cur.y - 2.0 * a.y + b.y);
                     let d2 = (a.x - 2.0 * b.x + e.x).hypot(a.y - 2.0 * b.y + e.y);
-                    let n = (d1.max(d2) * 4.0).sqrt().ceil().clamp(1.0, 96.0) as usize;
+                    let n = (d1.max(d2) * 4.0).sqrt().ceil().clamp(1.0, most.min(96.0)) as usize;
                     for i in 1..=n {
                         let t = i as f32 / n as f32;
                         let u = 1.0 - t;

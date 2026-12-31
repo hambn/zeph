@@ -17,7 +17,7 @@ impl Font {
     pub fn covers(file: &std::path::Path, c: char) -> bool {
         let look = || {
             let d = Map::file(file).ok()?;
-            let t = tables(&d).filter(|t| t.contains_key(b"glyf"))?;
+            let t = tables(&d).filter(|t| t.contains_key(b"glyf") || t.contains_key(b"CFF "))?;
             Some(glyph_of(&d, best_cmap(&d, t.get(b"cmap")?.0)?, c as usize) != 0)
         };
         look().unwrap_or(false)
@@ -123,7 +123,7 @@ impl Font {
 }
 
 /// The glyph for a character, looked up in the character map at `t`.
-fn glyph_of(d: &[u8], t: usize, c: usize) -> u16 {
+pub(super) fn glyph_of(d: &[u8], t: usize, c: usize) -> u16 {
     if u16_at(d, t) == 12 {
         let (mut lo, mut hi) = (0, u32_at(d, t + 12));
         while lo < hi {

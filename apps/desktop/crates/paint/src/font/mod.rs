@@ -1,10 +1,13 @@
-//! Reads TrueType files: outlines, variable weights, spacing, kerning and the
+//! Reads TrueType and OpenType files: outlines, variable weights, spacing, kerning and the
 //! glyphs in colour of emoji fonts.
 
+mod bare;
 mod bytes;
+pub mod cff;
 pub mod color;
 mod join;
 mod letters;
+pub mod names;
 mod outline;
 mod vary;
 
@@ -34,6 +37,8 @@ pub struct Font {
     /// each is (flat edge, round overshoot).
     pub zones: [(f32, f32); 4],
     ascii: [u16; 128],
+    /// Outlines that are written the other way.
+    post: Option<cff::Outlines>,
 }
 
 impl Font {
@@ -43,7 +48,8 @@ impl Font {
         let tables = tables(d)?;
         let head = tables.get(b"head")?.0;
         let hhea = tables.get(b"hhea")?.0;
-        if !tables.contains_key(b"glyf") && !tables.contains_key(b"CBDT") {
+        let post = tables.get(b"CFF ").and_then(|t| cff::Outlines::part(data.clone(), t.0, false));
+        if post.is_none() && !tables.contains_key(b"glyf") && !tables.contains_key(b"CBDT") {
             return None;
         }
         let cmap = best_cmap(d, tables.get(b"cmap")?.0)?;
@@ -60,6 +66,7 @@ impl Font {
             joins: Default::default(),
             zones: [(0.0, 0.0); 4],
             ascii: [0; 128],
+            post,
             tables,
             data: data.clone(),
         };

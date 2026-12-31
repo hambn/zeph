@@ -147,30 +147,39 @@ pub fn lowest_priority() {
 pub struct Map {
     ptr: *const u8,
     len: usize,
+    /// Or it is no file, but this.
+    own: Vec<u8>,
 }
 
 unsafe impl Send for Map {}
 unsafe impl Sync for Map {}
 
 impl Map {
+    /// What was read already, in the place of a file.
+    pub fn of(own: Vec<u8>) -> Map {
+        Map { ptr: own.as_ptr(), len: own.len(), own }
+    }
+
     pub fn file(path: &Path) -> io::Result<Map> {
         // Others may still write, replace or delete it.
         let f: File = OpenOptions::new().read(true).share_mode(7).open(path)?;
         let len = f.metadata()?.len() as usize;
         if len == 0 {
-            return Ok(Map { ptr: null(), len });
+            return Ok(Map { ptr: null(), len, own: Vec::new() });
         }
         unsafe {
             let map = Owned::new(CreateFileMappingW(f.as_raw_handle() as Handle, null(), 2, 0, 0, null())).ok_or_else(io::Error::last_os_error)?;
             let ptr = MapViewOfFile(map.0, 4, 0, 0, 0);
-            if ptr.is_null() { Err(io::Error::last_os_error()) } else { Ok(Map { ptr: ptr.cast(), len }) }
+            if ptr.is_null() { Err(io::Error::last_os_error()) } else { Ok(Map { ptr: ptr.cast(), len, own: Vec::new() }) }
         }
     }
 
     /// Let go of the pages read so far; they come back from the file.
     pub fn forget_pages(&self) {
-        // Unlocking pages that are not locked takes them out of the working set.
-        unsafe { VirtualUnlock(self.ptr.cast(), self.len) };
+        if self.own.is_empty() {
+            // Unlocking pages that are not locked takes them out of the working set.
+            unsafe { VirtualUnlock(self.ptr.cast(), self.len) };
+        }
     }
 }
 
@@ -183,7 +192,7 @@ impl Deref for Map {
 
 impl Drop for Map {
     fn drop(&mut self) {
-        if self.len > 0 {
+        if self.len > 0 && self.own.is_empty() {
             unsafe { UnmapViewOfFile(self.ptr.cast()) };
         }
     }

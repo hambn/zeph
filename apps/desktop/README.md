@@ -106,6 +106,8 @@ Ctrl+K, the Menu key or the right mouse button lists the actions for what is sel
 
 Several files can be picked at once: click with Ctrl or Shift, or press Shift with the arrows, and Ctrl+A twice for all that were found. Then open, copy or delete them together. Dragging a file, or all that are picked, puts them into another window; Zeph steps out of the way meanwhile, and comes back if nothing takes them.
 
+Shift+Enter looks closer at a picture or a PDF. The wheel with Ctrl, or + and -, zooms; ← and → turn the pages of a PDF, and Page Down goes through them. A PDF takes memory only while it is open.
+
 Files and web results can be filtered: the button beside `?` shows how, or type `.pdf`, `> 5 MB` and the like.
 
 ## The app
@@ -214,7 +216,8 @@ Clipboard history and what it learns about your use stay in `~/.local/state/zeph
 | Crate | Holds |
 | --- | --- |
 | `sys` | The few calls into libc; for Windows, its COM and registry |
-| `paint` | Shapes, glass, fonts, text, SVG, PNG and JPEG. |
+| `paint` | Shapes, glass, fonts, text, SVG, PNG, JPEG, WebP and GIF |
+| `pages` | Drawing the pages of PDFs: their fonts, colours and pictures, within limits of time and memory |
 | `engine` | Search, files, maths, conversion, colours, emoji, clipboard history: everything that needs no window |
 | `host` | What the app asks of a desktop (windows, input) and of a system (players, sound, power, keys) |
 | `platform` | Those answers, a folder for each system. `linux/` is Wayland and D-Bus: `client/` is the window and its input, `bus/` is D-Bus, `services/` is what Linux desktops share, `desktops/` what KDE, GNOME or Hyprland does its own way. `windows/` has `client/` and `services/` too |

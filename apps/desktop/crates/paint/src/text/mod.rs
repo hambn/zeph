@@ -7,7 +7,7 @@ mod layout;
 #[cfg_attr(windows, path = "windows.rs")]
 #[cfg_attr(not(windows), path = "linux.rs")]
 mod os;
-pub use faces::EmojiFont;
+pub use faces::{EmojiFont, files, stem};
 pub use os::font_dirs;
 
 use crate::canvas::Color;

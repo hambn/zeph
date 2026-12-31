@@ -2,7 +2,7 @@
 //! thumbnails on another thread.
 
 use crate::item::Icon;
-use crate::launcher::App;
+use crate::launcher::{App, viewer};
 use crate::work::{Done, Lane, Work};
 use engine::{files, icons, mime, net};
 use paint::{Ask, Picture};
@@ -11,6 +11,7 @@ use std::fs::File;
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
+use sys::guard::guarded;
 
 #[derive(Clone, PartialEq, Eq, Hash)]
 enum Key {
@@ -94,7 +95,7 @@ impl Pics {
         }
         let start = Instant::now();
         let path = names.iter().find_map(|n| icons::find(n, size as u32)).or_else(|| icons::find("application-x-executable", size as u32));
-        let p = path.and_then(|p| Picture::read(File::open(p).ok()?, &Ask::fit(size, size))).map(|p| if p.w == size && p.h == size { p } else { p.fitted(size, size, true) });
+        let p = path.and_then(|p| guarded(|| Picture::read(File::open(p).ok()?, &Ask::fit(size, size)))?).map(|p| if p.w == size && p.h == size { p } else { p.fitted(size, size, true) });
         self.left = self.left.map(|l| l.saturating_sub(start.elapsed()));
         self.put(key, p)
     }
@@ -198,8 +199,11 @@ fn load(path: &str, w: usize, h: usize) -> Option<Picture> {
     let small = w.max(h) <= 256;
     let ready = small.then(|| files::thumbnail(path, 256)).flatten();
     let own = (kind.starts_with("image/") || looks_drawn(path)) && std::fs::metadata(path).is_ok_and(|m| m.is_file() && m.len() < 300 << 20);
-    let read = |from: PathBuf| Picture::read(File::open(from).ok()?, &Ask::fit(w, h));
+    let read = |from: PathBuf| guarded(|| Picture::read(File::open(from).ok()?, &Ask::fit(w, h)))?;
     // What we cannot read ourselves, the system may.
+    if kind == "application/pdf" && ready.is_none() && let Some(p) = viewer::first(path, w, h) {
+        return Some(p);
+    }
     let p = ready.or_else(|| own.then(|| path.into())).and_then(read).or_else(|| read(files::thumbnail(path, w.max(h) as u32)?))?;
     Some(if p.w <= w && p.h <= h { p } else { p.fitted(w, h, false) })
 }

@@ -8,4 +8,5 @@ sys.workspace = true
 host.workspace = true
 paint.workspace = true
 engine.workspace = true
+pages.workspace = true
 platform.workspace = true

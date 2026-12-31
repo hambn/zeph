@@ -2,6 +2,7 @@
 //! It is there only while something of that is wanted.
 
 mod input;
+mod leaves;
 mod show;
 
 use super::{App, Hit};
@@ -15,6 +16,7 @@ use paint::Picture;
 use paint::canvas::{Rect, rect};
 use show::{Shot, Show};
 pub use input::TRACK;
+pub use leaves::first;
 pub use show::{About, News};
 use std::rc::Rc;
 use std::time::Duration;
@@ -403,7 +405,12 @@ impl Viewer {
     fn news(&mut self, n: News) {
         match n {
             News::About(x) => {
+                let first = self.about.is_none();
                 self.about = Some(x);
+                // Its shape was not known when it was opened.
+                if first && self.large && self.kind == Kind::Pages && self.page == 0 && self.middle.1 == 0.0 {
+                    self.begin_page(false);
+                }
                 let still = !self.grow.moving();
                 self.aim(still && !self.close_up());
             }

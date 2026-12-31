@@ -12,13 +12,13 @@ sys = { path = "crates/sys" }
 host = { path = "crates/host" }
 paint = { path = "crates/paint" }
 engine = { path = "crates/engine" }
+pages = { path = "crates/pages" }
 platform = { path = "crates/platform" }
 
 [profile.release]
 opt-level = 3
 lto = "fat"
 codegen-units = 1
-panic = "abort"
 strip = "symbols"
 
 [profile.dev]

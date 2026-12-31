@@ -1,7 +1,8 @@
 //! Who wrote a PDF and what it is called, without reading all of it: its end
 //! tells where the tables are, and those where each object is.
 
-use super::{Dict, File, Obj, Reader, is_space};
+use super::file::File;
+use super::read::{Dict, Obj, Reader, is_space};
 use sys::inflate::zlib;
 
 /// Reads so many bytes from there on, or fewer.
@@ -22,7 +23,7 @@ pub fn info(read: Read, len: u64) -> Option<Vec<(String, Vec<u8>)>> {
         // Without a table, the one that looks like it.
         let is = |d: &Dict| d.get("Producer").or(d.get("Creator")).or(d.get("CreationDate")).is_some() && d.get("Type").is_none();
         let locked = all.windows(9).any(|w| w == b"/Encrypt ");
-        let mut d = f.places.keys().filter_map(|id| f.dict(Some(&Obj::Ref(*id)))).find(|d| is(d) && !locked)?;
+        let mut d = f.all().filter_map(|id| f.dict(Some(&Obj::Ref(id)))).find(|d| is(d) && !locked)?;
         d.0.iter_mut().for_each(|v| v.1 = f.real(Some(&v.1)).unwrap_or(Obj::Number(0.0)));
         Some(d)
     })?;
@@ -46,7 +47,7 @@ enum Place {
 fn by_tables(read: Read, len: u64) -> Option<Dict> {
     let tail = read(len.saturating_sub(2048), 2048);
     let i = tail.windows(9).rposition(|w| w == b"startxref")?;
-    let mut at = Reader { b: &tail, at: i + 9 }.next(false, 0)?.whole()?;
+    let mut at = Reader::at(&tail, i + 9).next(false, 0)?.whole()?;
     let (mut tables, mut info) = (Vec::new(), None);
     for _ in 0..TABLES {
         let (t, d) = table(read, at)?;
@@ -88,7 +89,7 @@ fn table(read: Read, at: u64) -> Option<(Table, Dict)> {
     let (mut at, mut lines) = (at + gap as u64 + 4, Vec::new());
     for _ in 0..2000 {
         let b = read(at, STEP);
-        let mut r = Reader { b: &b, at: 0 };
+        let mut r = Reader::at(&b, 0);
         match r.next(true, 0)? {
             Obj::Number(from) => {
                 let count = r.next(false, 0)?.whole()?;
@@ -113,7 +114,7 @@ fn place(read: Read, tables: &[Table], id: u64) -> Option<Place> {
             Table::Lines(v) => {
                 let Some((from, _, at)) = v.iter().find(|l| id >= l.0 && id - l.0 < l.1) else { continue };
                 let b = read(at + (id - from) * 20, 20);
-                let mut r = Reader { b: &b, at: 0 };
+                let mut r = Reader::at(&b, 0);
                 let at = r.next(false, 0)?.whole()?;
                 r.next(false, 0)?;
                 // One that is free may be in the table of new programs.
@@ -158,11 +159,11 @@ fn object(read: Read, tables: &[Table], o: Option<Obj>) -> Option<Obj> {
     let Place::At(at) = place(read, tables, within)? else { return None };
     let (Obj::Dict(d), Some(data)) = thing(read, at)? else { return None };
     let first = d.get("First")?.whole()?;
-    let mut r = Reader { b: &data, at: 0 };
+    let mut r = Reader::at(&data, 0);
     for _ in 0..d.get("N")?.whole()? {
         let (n, at) = (r.next(false, 0)?.whole()?, r.next(false, 0)?.whole()?);
         if n == id {
-            return Reader { b: &data, at: usize::try_from(first.checked_add(at)?).ok()? }.next(true, 0);
+            return Reader::at(&data, usize::try_from(first.checked_add(at)?).ok()?).next(true, 0);
         }
     }
     None
@@ -171,7 +172,7 @@ fn object(read: Read, tables: &[Table], o: Option<Obj>) -> Option<Obj> {
 /// The object that is there, and what it holds besides.
 fn thing(read: Read, at: u64) -> Option<(Obj, Option<Vec<u8>>)> {
     let b = read(at, STEP);
-    let mut r = Reader { b: &b, at: 0 };
+    let mut r = Reader::at(&b, 0);
     // "12 0 obj"
     r.next(false, 0)?.whole()?;
     r.next(false, 0)?.whole()?;
@@ -199,7 +200,9 @@ fn thing(read: Read, at: u64) -> Option<(Obj, Option<Vec<u8>>)> {
         _ => return None,
     };
     let data = match one(d.get("DecodeParms")) {
-        Some(Obj::Dict(p)) if p.get("Predictor").and_then(Obj::whole).is_some_and(|p| p > 9) => whole_lines(&data, p.get("Columns").and_then(Obj::whole).unwrap_or(1).clamp(1, 100) as usize)?,
+        Some(Obj::Dict(p)) if p.get("Predictor").and_then(Obj::whole).is_some_and(|p| p > 9) => {
+            whole_lines(&data, p.get("Columns").and_then(Obj::whole).unwrap_or(1).clamp(1, 100) as usize)?
+        }
         _ => data,
     };
     Some((o, Some(data)))

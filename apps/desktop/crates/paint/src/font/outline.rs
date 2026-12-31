@@ -4,6 +4,10 @@ use super::Font;
 use super::bytes::{f2dot14, i16_at, u16_at, u32_at};
 use crate::path::{Path, Seg, pt};
 
+/// How many points a glyph may have. Those built from others that are built
+/// from others could have any number.
+const MOST: usize = 1 << 18;
+
 /// One outline point before curves are rebuilt.
 #[derive(Clone, Copy, Default)]
 pub(super) struct Point {
@@ -25,11 +29,24 @@ impl Font {
         } else {
             (u16_at(d, loca + g * 2) * 2, u16_at(d, loca + g * 2 + 2) * 2)
         };
-        (b > a).then(|| d.get(glyf + a..glyf + b))?
+        match b.cmp(&a) {
+            std::cmp::Ordering::Equal => None,
+            std::cmp::Ordering::Greater => d.get(glyf + a..glyf + b),
+            // They need not be in order: it ends by itself.
+            std::cmp::Ordering::Less => d.get(glyf + a..),
+        }
     }
 
     /// Lowest and highest point of a glyph.
     pub(super) fn extent(&self, g: u16) -> Option<(f32, f32)> {
+        if let Some(o) = &self.post {
+            let path = o.outline(g);
+            let on = path.0.iter().filter_map(|s| match s {
+                Seg::Move(p) | Seg::Line(p) | Seg::Quad(_, p) | Seg::Cubic(_, _, p) => Some(p.y),
+                Seg::Close => None,
+            });
+            return Some(on.fold((f32::MAX, f32::MIN), |(a, b), y| (a.min(y), b.max(y)))).filter(|e| e.0 <= e.1);
+        }
         let (pts, _, _) = self.points(g)?;
         let on = pts.iter().flatten();
         Some(on.fold((f32::MAX, f32::MIN), |(a, b), p| (a.min(p.y), b.max(p.y))))
@@ -37,6 +54,9 @@ impl Font {
 
     /// Outline in font units, y upwards.
     pub fn outline(&self, g: u16) -> Path {
+        if let Some(o) = &self.post {
+            return o.outline(g);
+        }
         let mut path = Path::default();
         let Some((contours, _, _)) = self.points(g) else { return path };
         for c in contours {
@@ -84,16 +104,18 @@ impl Font {
     /// Contours of a glyph with variations applied, its left shift, and how
     /// much the variation changes the advance.
     pub(super) fn points(&self, g: u16) -> Option<(Vec<Vec<Point>>, f32, f32)> {
-        self.points_at(g, 0)
+        self.points_at(g, 0, &mut { MOST })
     }
 
-    fn points_at(&self, g: u16, depth: usize) -> Option<(Vec<Vec<Point>>, f32, f32)> {
+    /// `left` is how much more there may be of it, with all it is built from.
+    fn points_at(&self, g: u16, depth: usize, left: &mut usize) -> Option<(Vec<Vec<Point>>, f32, f32)> {
         let d = self.glyph_data(g)?;
         let contours = i16_at(d, 0);
         if contours >= 0.0 {
             let n = contours as usize;
             let ends: Vec<usize> = (0..n).map(|i| u16_at(d, 10 + i * 2)).collect();
             let total = ends.last().map_or(0, |e| e + 1);
+            *left = left.checked_sub(1 + n + total)?;
             let mut i = 10 + n * 2;
             i += 2 + u16_at(d, i);
             let mut flags = Vec::with_capacity(total);
@@ -180,6 +202,7 @@ impl Font {
                 m = std::array::from_fn(|k| f2dot14(d, i + k * 2));
                 i += 8;
             }
+            *left = left.checked_sub(1)?;
             parts.push((child, Point { x: dx, y: dy, on: true }, m));
             if flags & 0x20 == 0 {
                 break;
@@ -199,7 +222,7 @@ impl Font {
         }
         let mut out = Vec::new();
         for (child, o, m) in parts {
-            let Some((cs, _, _)) = self.points_at(child, depth + 1) else { continue };
+            let Some((cs, _, _)) = self.points_at(child, depth + 1, left) else { continue };
             for c in cs {
                 out.push(
                     c.iter()
@@ -213,5 +236,35 @@ impl Font {
             }
         }
         Some((out, shift, wider))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_glyph_built_of_itself_comes_to_an_end() {
+        // Five hundred times itself, and each of those again.
+        let mut glyf = vec![0xff, 0xff, 0, 0, 0, 0, 0, 0, 0, 0];
+        for i in 0..500 {
+            glyf.extend([0, if i < 499 { 0x22 } else { 2 }, 0, 0, 0, 0]);
+        }
+        let mut head = vec![0; 54];
+        head[51] = 1;
+        let loca = [0u32, glyf.len() as u32].map(u32::to_be_bytes).concat();
+        let maxp = vec![0, 1, 0, 0, 0, 1];
+        let all = [(b"glyf", glyf), (b"head", head), (b"loca", loca), (b"maxp", maxp)];
+        let mut d = vec![0, 1, 0, 0, 0, all.len() as u8, 0, 0, 0, 0, 0, 0];
+        let mut at = d.len() + all.len() * 16;
+        for (name, t) in &all {
+            d.extend(name.iter().copied().chain([0; 4]).chain((at as u32).to_be_bytes()).chain((t.len() as u32).to_be_bytes()));
+            at += t.len();
+        }
+        all.iter().for_each(|t| d.extend(&t.1));
+        let f = Font::bare(d).unwrap();
+        let mut left = MOST;
+        assert!(f.points_at(0, 0, &mut left).is_some() && left == 0);
+        assert!(f.outline(0).0.is_empty());
     }
 }

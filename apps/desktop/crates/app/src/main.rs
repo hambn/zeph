@@ -27,6 +27,7 @@ mod here;
 mod here;
 
 fn main() {
+    sys::guard::begin();
     // Before anything is read.
     let _ = engine::settings::KEYS.set(engine::settings::Keys { list: prefs::is_list, ours: prefs::is_ours });
     let args: Vec<String> = std::env::args().skip(1).collect();

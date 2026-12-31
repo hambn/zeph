@@ -1,6 +1,10 @@
 //! SHA-256, to know that a file came as it was published.
 
 pub fn hex(data: &[u8]) -> String {
+    raw(data).iter().map(|b| format!("{b:02x}")).collect()
+}
+
+pub fn raw(data: &[u8]) -> [u8; 32] {
     // The first bits after the point of the roots of the first primes.
     let after = |root: f64| (root.fract() * 4294967296.0) as u32;
     let primes: Vec<f64> = (2u32..).filter(|n| (2..*n).take_while(|d| d * d <= *n).all(|d| n % d != 0)).take(64).map(f64::from).collect();
@@ -36,7 +40,7 @@ pub fn hex(data: &[u8]) -> String {
             *h = h.wrapping_add(v);
         }
     }
-    h.iter().map(|v| format!("{v:08x}")).collect()
+    std::array::from_fn(|i| h[i / 4].to_be_bytes()[i % 4])
 }
 
 #[test]

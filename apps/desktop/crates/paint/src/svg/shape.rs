@@ -1,9 +1,9 @@
-//! The outlines of the basic shapes, and dashes along them.
+//! The outlines of the basic shapes.
 
 use super::Ctx;
 use super::parse::Node;
 use super::value::{length, numbers};
-use crate::path::{Path, Poly, Seg, pt};
+use crate::path::{Path, Seg, pt};
 
 impl Ctx<'_> {
     pub(super) fn shape(&self, n: &Node) -> Option<Path> {
@@ -37,50 +37,4 @@ impl Ctx<'_> {
             _ => return None,
         })
     }
-}
-
-pub(super) fn dashed(polys: Vec<Poly>, dash: &[f32], offset: f32, k: f32) -> Vec<Poly> {
-    let dash: Vec<f32> = dash.iter().map(|d| (d * k).max(0.01)).collect();
-    let mut out = Vec::new();
-    for p in polys {
-        let mut pts = p.pts;
-        if p.closed {
-            pts.push(pts[0]);
-        }
-        let mut i = 0;
-        let mut left = offset * k;
-        while left >= dash[i % dash.len()] {
-            left -= dash[i % dash.len()];
-            i += 1;
-        }
-        let mut left = dash[i % dash.len()] - left;
-        let mut cur = vec![pts[0]];
-        for w in pts.windows(2) {
-            let (mut a, b) = (w[0], w[1]);
-            loop {
-                let l = (b.x - a.x).hypot(b.y - a.y);
-                if l <= left {
-                    left -= l;
-                    cur.push(b);
-                    break;
-                }
-                let t = left / l;
-                a = pt(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t);
-                cur.push(a);
-                if i % 2 == 0 {
-                    out.push(Poly { pts: std::mem::take(&mut cur), closed: false });
-                }
-                cur = vec![a];
-                i += 1;
-                left = dash[i % dash.len()];
-                if out.len() > 4000 {
-                    return out;
-                }
-            }
-        }
-        if i % 2 == 0 && cur.len() > 1 {
-            out.push(Poly { pts: cur, closed: false });
-        }
-    }
-    out
 }

@@ -1,7 +1,7 @@
 //! What is looked at closely is read on a thread of its own, which has it open
 //! for as long as it is looked at. Only what was asked for last is made.
 
-use super::Kind;
+use super::{Kind, leaves};
 use crate::launcher::App;
 use crate::load;
 use crate::work::{Done, Work};
@@ -14,6 +14,7 @@ use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
+use sys::guard;
 
 /// A picture of it: how large, and of which part.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -25,7 +26,7 @@ pub struct Shot {
 }
 
 impl Shot {
-    fn ask(&self) -> Ask {
+    pub fn ask(&self) -> Ask {
         Ask { w: self.w, h: self.h, part: self.part }
     }
 }
@@ -53,26 +54,33 @@ pub enum News {
 }
 
 #[derive(Default)]
-struct Wish {
+pub struct Wish {
     whole: Option<Shot>,
     part: Option<Shot>,
     play: bool,
     seek: Option<f64>,
-    over: bool,
+    pub over: bool,
 }
 
-struct Line {
+pub struct Line {
     wish: Mutex<Wish>,
     bell: Condvar,
     /// Counts what makes the work under way useless.
-    turn: AtomicU32,
+    pub turn: AtomicU32,
     /// The newest picture of a film, until it is fetched.
     frame: Mutex<Option<(Picture, Shot, f64)>>,
 }
 
 impl Line {
-    fn lock(&self) -> MutexGuard<'_, Wish> {
+    pub fn lock(&self) -> MutexGuard<'_, Wish> {
         self.wish.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// It was not finished. The whole is still wanted, whatever part of it is.
+    pub fn again(&self, s: Shot) {
+        if s.part.is_none() {
+            self.lock().whole.get_or_insert(s);
+        }
     }
 }
 
@@ -100,8 +108,12 @@ impl Show {
             let _ = out.send(Box::new(move |a: &mut App| a.viewer_news(id, n)) as Done);
             wake();
         };
-        let job = load::billed(move || run(&l, &path, kind, &tell));
-        let _ = std::thread::Builder::new().name("show".into()).stack_size(1 << 20).spawn(job);
+        let job = load::billed(move || {
+            if guard::guarded(|| run(&l, &path, kind, &tell)).is_none() {
+                tell(News::Cannot);
+            }
+        });
+        let _ = std::thread::Builder::new().name("show".into()).stack_size(if kind == Kind::Pages { guard::STACK } else { 1 << 20 }).spawn(job);
         Show { line, id }
     }
 
@@ -157,8 +169,26 @@ impl Seek for Brake<'_> {
     }
 }
 
+/// Wait for the next picture that is wanted, unless it is over.
+pub fn next(line: &Line) -> Option<(Shot, u32)> {
+    let mut w = line.lock();
+    loop {
+        if w.over {
+            return None;
+        }
+        if let Some(s) = w.whole.take().or_else(|| w.part.take()) {
+            return Some((s, line.turn.load(Relaxed)));
+        }
+        w = line.bell.wait(w).unwrap_or_else(|e| e.into_inner());
+    }
+}
+
 fn run(line: &Line, path: &str, kind: Kind, tell: &dyn Fn(News)) {
-    if kind != Kind::Pages && let Some(mut f) = film(path) {
+    if kind == Kind::Pages {
+        if leaves::run(line, path, tell) {
+            return;
+        }
+    } else if let Some(mut f) = film(path) {
         tell(News::About(About { size: Some(f.size()), pages: 1, film: true, length: f.length() }));
         return play(line, &mut *f, tell);
     }
@@ -172,29 +202,12 @@ fn run(line: &Line, path: &str, kind: Kind, tell: &dyn Fn(News)) {
         size = own(&file);
     }
     tell(News::About(About { size: size.map(|(w, h)| (w as f32, h as f32)), pages: 1, ..About::default() }));
-    loop {
-        let (shot, turn) = {
-            let mut w = line.lock();
-            loop {
-                if w.over {
-                    return;
-                }
-                if let Some(s) = w.whole.take().or_else(|| w.part.take()) {
-                    break (s, line.turn.load(Relaxed));
-                }
-                w = line.bell.wait(w).unwrap_or_else(|e| e.into_inner());
-            }
-        };
+    while let Some((shot, turn)) = next(line) {
         let start = Instant::now();
         let p = File::open(&file).ok().and_then(|file| Picture::read(Brake { file, line, turn }, &shot.ask()));
         match p {
             Some(p) => tell(News::Made(p, shot, start.elapsed())),
-            None if line.turn.load(Relaxed) != turn => {
-                // The whole is still wanted, whatever part of it is.
-                if shot.part.is_none() {
-                    line.lock().whole.get_or_insert(shot);
-                }
-            }
+            None if line.turn.load(Relaxed) != turn => line.again(shot),
             None => tell(News::Cannot),
         }
     }

@@ -1,0 +1,9 @@
+[package]
+name = "pages"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+sys.workspace = true
+paint.workspace = true
+engine.workspace = true

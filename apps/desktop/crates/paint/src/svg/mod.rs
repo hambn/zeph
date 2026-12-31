@@ -7,11 +7,10 @@ mod value;
 pub use value::color;
 
 use crate::canvas::{Color, over, scale};
-use crate::path::{Mask, Matrix, Path, Stroke, outline, rasterize};
+use crate::path::{Mask, Matrix, Path, Stroke, dashed, outline, rasterize};
 use crate::picture::Picture;
 use crate::shrink::Ask;
 use parse::{Node, parse};
-use shape::dashed;
 use value::{Paint, declarations, length, link, numbers, paint, ratio, transform};
 use std::collections::HashMap;
 

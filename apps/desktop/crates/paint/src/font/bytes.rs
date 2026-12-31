@@ -26,8 +26,9 @@ pub(super) fn tables(d: &[u8]) -> Option<HashMap<[u8; 4], (usize, usize)>> {
         let r = base + 12 + i * 16;
         let tag: [u8; 4] = d.get(r..r + 4)?.try_into().ok()?;
         let (off, len) = (u32_at(d, r + 8), u32_at(d, r + 12));
-        if off + len <= d.len() {
-            tables.insert(tag, (off, len));
+        // The last one may have been cut a little short.
+        if off < d.len() {
+            tables.insert(tag, (off, len.min(d.len() - off)));
         }
     }
     Some(tables)

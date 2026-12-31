@@ -131,12 +131,19 @@ pub fn on_battery() -> bool {
 pub struct Map {
     ptr: *mut u8,
     len: usize,
+    /// Or it is no file, but this.
+    own: Vec<u8>,
 }
 
 unsafe impl Send for Map {}
 unsafe impl Sync for Map {}
 
 impl Map {
+    /// What was read already, in the place of a file.
+    pub fn of(mut own: Vec<u8>) -> Map {
+        Map { ptr: own.as_mut_ptr(), len: own.len(), own }
+    }
+
     pub fn file(path: &Path) -> io::Result<Map> {
         let file = std::fs::File::open(path)?;
         let len = file.metadata()?.len() as usize;
@@ -152,7 +159,7 @@ impl Map {
         if ptr as isize == -1 {
             return Err(io::Error::last_os_error());
         }
-        Ok(Map { ptr: ptr as *mut u8, len })
+        Ok(Map { ptr: ptr as *mut u8, len, own: Vec::new() })
     }
 
     /// Only valid on a map opened as writable.
@@ -162,7 +169,9 @@ impl Map {
 
     /// Drop the pages from this process; a file map reads them back on demand.
     pub fn forget_pages(&self) {
-        unsafe { madvise(self.ptr as *mut c_void, self.len, 4) };
+        if self.own.is_empty() {
+            unsafe { madvise(self.ptr as *mut c_void, self.len, 4) };
+        }
     }
 }
 
@@ -175,7 +184,9 @@ impl Deref for Map {
 
 impl Drop for Map {
     fn drop(&mut self) {
-        unsafe { munmap(self.ptr as *mut c_void, self.len) };
+        if self.len > 0 && self.own.is_empty() {
+            unsafe { munmap(self.ptr as *mut c_void, self.len) };
+        }
     }
 }
 

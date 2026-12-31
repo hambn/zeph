@@ -23,10 +23,7 @@ impl EmojiFont {
 impl Fonts {
     /// `preferred` is a family name without spaces, tried before the built-in list.
     pub fn load(preferred: Option<&str>) -> Option<Fonts> {
-        let mut files = Vec::new();
-        for d in os::font_dirs() {
-            walk(&d, 0, &mut files);
-        }
+        let files = files();
         let mut f = Fonts {
             faces: Vec::new(),
             slots: [0; 5],
@@ -209,8 +206,15 @@ impl Fonts {
     }
 }
 
+/// All font files of the system.
+pub fn files() -> Vec<PathBuf> {
+    let mut v = Vec::new();
+    os::font_dirs().iter().for_each(|d| walk(d, 0, &mut v));
+    v
+}
+
 /// The name of a font's file, without its ending.
-pub(super) fn stem(p: &FilePath) -> &str {
+pub fn stem(p: &FilePath) -> &str {
     p.file_stem().and_then(|s| s.to_str()).unwrap_or("")
 }
 
