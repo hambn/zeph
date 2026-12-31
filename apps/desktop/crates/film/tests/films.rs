@@ -2,10 +2,30 @@
 
 use film::{Movie, Pic, poster};
 use paint::Ask;
+use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::time::Duration;
 
-fn path(name: &str) -> String {
-    format!("{}/tests/films/{name}", env!("CARGO_MANIFEST_DIR"))
+/// They are in here, as these tests also run on computers without the code.
+const PLAIN: (&str, &[u8]) = ("plain.mp4", include_bytes!("films/plain.mp4"));
+const PACKED: (&str, &[u8]) = ("packed.mkv", include_bytes!("films/packed.mkv"));
+const PIECES: (&str, &[u8]) = ("pieces.mp4", include_bytes!("films/pieces.mp4"));
+
+/// A film in a file, for as long as this is there.
+struct Film(String);
+
+impl Film {
+    fn new((name, data): (&str, &[u8])) -> Film {
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let to = std::env::temp_dir().join(format!("zeph-film-{}-{}-{name}", std::process::id(), COUNT.fetch_add(1, Relaxed)));
+        std::fs::write(&to, data).unwrap();
+        Film(to.to_str().unwrap().into())
+    }
+}
+
+impl Drop for Film {
+    fn drop(&mut self) {
+        let _ = std::fs::remove_file(&self.0);
+    }
 }
 
 /// Adds what is seen of a picture to a sum.
@@ -19,8 +39,9 @@ fn sum(h: u64, p: &Pic, (w, high): (usize, usize), mono: bool) -> u64 {
 
 const START: u64 = 0xcbf2_9ce4_8422_2325;
 
-fn same(name: &str, size: (usize, usize), mono: bool, wanted: u64) {
-    let mut m = Movie::open(&path(name)).unwrap();
+fn same(film: (&str, &[u8]), size: (usize, usize), mono: bool, wanted: u64) {
+    let (name, f) = (film.0, Film::new(film));
+    let mut m = Movie::open(&f.0).unwrap();
     let (mut all, mut each) = (START, Vec::new());
     while let Some((p, at)) = m.next(false) {
         all = sum(all, &p, size, mono);
@@ -53,22 +74,23 @@ fn same(name: &str, size: (usize, usize), mono: bool, wanted: u64) {
 
 #[test]
 fn simple_coding_and_several_slices() {
-    same("plain.mp4", (96, 80), false, 0x059f_fabe_9ccf_ee52);
+    same(PLAIN, (96, 80), false, 0x059f_fabe_9ccf_ee52);
 }
 
 #[test]
 fn arithmetic_coding_and_own_scales() {
-    same("packed.mkv", (96, 80), false, 0x4acc_3559_6c34_68da);
+    same(PACKED, (96, 80), false, 0x4acc_3559_6c34_68da);
 }
 
 #[test]
 fn grey_in_pieces() {
-    same("pieces.mp4", (90, 70), true, 0x8623_255c_0fbd_f8d4);
+    same(PIECES, (90, 70), true, 0x8623_255c_0fbd_f8d4);
 }
 
 #[test]
 fn turned_and_with_long_pixels() {
-    let mut m = Movie::open(&path("pieces.mp4")).unwrap();
+    let f = Film::new(PIECES);
+    let mut m = Movie::open(&f.0).unwrap();
     // 90 x 70 with pixels of 4 : 3, standing.
     assert_eq!(m.size(), Some((70.0, 120.0)));
     let (p, _) = m.next(false).unwrap();
@@ -83,24 +105,21 @@ fn turned_and_with_long_pixels() {
 
 #[test]
 fn a_poster_fits() {
-    let p = poster(&path("plain.mp4"), 48, 48).unwrap();
+    let p = poster(&Film::new(PLAIN).0, 48, 48).unwrap();
     assert_eq!((p.w, p.h), (48, 40));
     assert!(p.px.iter().all(|p| p >> 24 == 255));
 }
 
 #[test]
 fn what_is_cut_off_or_changed_does_no_harm() {
-    let dir = std::env::temp_dir().join(format!("zeph-films-{}", std::process::id()));
-    std::fs::create_dir_all(&dir).unwrap();
     let mut seed = 7u32;
     let mut next = |n: usize| {
         seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
         (seed >> 8) as usize % n
     };
-    for name in ["plain.mp4", "packed.mkv", "pieces.mp4"] {
-        let good = std::fs::read(path(name)).unwrap();
+    for (name, good) in [PLAIN, PACKED, PIECES] {
         for i in 0..60 {
-            let mut b = good.clone();
+            let mut b = good.to_vec();
             if i % 5 == 0 {
                 b.truncate(next(good.len()));
             }
@@ -110,12 +129,10 @@ fn what_is_cut_off_or_changed_does_no_harm() {
                     *b = next(256) as u8;
                 }
             }
-            let to = dir.join(name);
-            std::fs::write(&to, b).unwrap();
-            if let Some(mut m) = Movie::open(to.to_str().unwrap()) {
+            let f = Film::new((name, &b));
+            if let Some(mut m) = Movie::open(&f.0) {
                 while m.next(false).is_some() {}
             }
         }
     }
-    std::fs::remove_dir_all(dir).unwrap();
 }
