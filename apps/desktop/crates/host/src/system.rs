@@ -119,6 +119,28 @@ pub enum Capture {
     Pixels(usize, usize, Vec<u32>),
 }
 
+/// Kind of selectable audio capture source for live Speech-to-Text.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub enum AudioSourceKind {
+    Mic,
+    System,
+    App,
+    All,
+}
+
+/// One selectable audio capture source (microphone, system output, specific app, or everything).
+#[derive(Clone, Debug, PartialEq)]
+pub struct AudioSource {
+    pub id: String,
+    pub name: String,
+    pub detail: String,
+    pub kind: AudioSourceKind,
+    /// Sound server stream index when capturing a specific app.
+    pub stream_index: Option<u32>,
+    /// Sound server device name (for a specific mic or output monitor).
+    pub device: Option<String>,
+}
+
 /// Calls here may wait for an answer, so none belongs on the thread that draws.
 pub trait System: Sync {
     // ---- playing and sound ----
@@ -207,6 +229,17 @@ pub trait System: Sync {
 
     /// Capture the current screen state for cropping and OCR. `None` when cancelled.
     fn capture_screen(&self) -> Outcome<Option<Capture>> {
+        not_yet()
+    }
+
+    /// Selectable audio capture sources for Speech-to-Text (microphone, system audio,
+    /// individual running apps, and combined mic + system).
+    fn audio_sources(&self) -> Vec<AudioSource> {
+        Vec::new()
+    }
+
+    /// Type text directly into the currently focused application input field.
+    fn type_text(&self, _text: &str) -> Outcome {
         not_yet()
     }
 

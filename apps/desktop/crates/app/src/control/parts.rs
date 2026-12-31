@@ -17,9 +17,11 @@ use std::rc::Rc;
 pub enum Nav {
     /// One of `pages`.
     Prefs(usize),
-    /// Machine learning models: OCR (and future STT/TTS).
+    /// Machine learning models: OCR, Speech to text, Text to speech.
     Models,
-    /// Dedicated multi-source browser for Zeph-compatible models.
+    SttModels,
+    TtsModels,
+    /// App-store Marketplace for discovering & installing Zeph-compatible models.
     Browse,
     Extensions,
     /// Where it lives, its keys and the other launchers.
@@ -87,19 +89,24 @@ pub enum Do {
     Build,
     /// All of a list on or off.
     All(&'static str, bool),
-    /// Fetch the recommended models, or this one, and use them.
-    GetBest,
-    GetModel(String),
-    /// Download a verified Zeph-compatible model discovered via Browse.
-    GetRemote(String),
-    /// Run a live online search in Browse, or reset back to curated models.
+    /// Fetch the recommended models, or this one (`kind`, `id`), and use them.
+    GetBest(&'static str),
+    GetModel(&'static str, String),
+    /// Download a verified Zeph-compatible model from the Marketplace (`kind`, `id`).
+    GetRemote(String, String),
+    /// Open or close a model's Marketplace detail sheet.
+    BrowseOpen(String, String),
+    BrowseBack,
+    /// Open Marketplace filtered to a specific category (`"All"`, `"OCR"`, `"STT"`, `"TTS"`).
+    BrowseCategory(&'static str),
+    /// Run a live online search in Marketplace, or reset filters.
     BrowseSearch,
     BrowseClear,
     /// End that.
     Halt,
     /// Toggle a downloaded model for a specific tool's setting key.
-    UseToolModel(&'static str, String, bool),
-    DropModel(String),
+    UseToolModel(&'static str, &'static str, String, bool),
+    DropModel(String, String),
     /// The same as with versions, for those that are used.
     CheckModels,
     UpdateModels,

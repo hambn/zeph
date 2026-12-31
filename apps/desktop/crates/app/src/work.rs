@@ -43,6 +43,10 @@ impl Work {
         Work { lanes: [const { None }; 4], done: channel(), wake, left: Arc::default() }
     }
 
+    pub fn waker(&self) -> Wake {
+        self.wake.clone()
+    }
+
     pub fn run(&mut self, lane: Lane, job: impl FnOnce() -> Option<Done> + Send + 'static) {
         let slot = &mut self.lanes[lane as usize];
         if slot.is_none() {

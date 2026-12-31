@@ -80,10 +80,11 @@ pub fn run(first: Option<&str>) {
             trim = trim.or(Some(Instant::now()));
         }
         // Once settled after closing, finish retiring threads/models, trim
-        // heap pages, and enforce the hard idle cgroup memory limit.
+        // heap pages, and enforce the hard idle cgroup memory limit (unless
+        // Direct Input STT is deliberately listening while hidden).
         if trim.is_some_and(|t| t <= Instant::now()) {
             trim = None;
-            if !l.host.visible() {
+            if !l.host.visible() && !l.app.tools.stt.direct_active() {
                 l.app.kit.work.retire();
                 crate::models::hub().clear();
                 sys::trim_memory();

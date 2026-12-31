@@ -15,9 +15,13 @@ impl ControlApp {
     pub fn sleeping(&self) -> bool {
         match self.at {
             Nav::Prefs(i) => self.pages[i].mode.and_then(|m| m.about()).is_some_and(|m| {
-                !self.on(&prefs::switch(m)) || (m.mode == crate::item::Mode::Ocr && !self.on(crate::models::OCR_ENABLED))
+                !self.on(&prefs::switch(m))
+                    || (m.mode == crate::item::Mode::Ocr && !self.on(crate::models::OCR_ENABLED))
+                    || (m.mode == crate::item::Mode::Stt && !self.on(crate::models::STT_ENABLED))
             }),
             Nav::Models => !self.on(crate::models::OCR_ENABLED),
+            Nav::SttModels => !self.on(crate::models::STT_ENABLED),
+            Nav::TtsModels => !self.on(crate::models::TTS_ENABLED),
             _ => false,
         }
     }

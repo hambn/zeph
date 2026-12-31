@@ -1,6 +1,6 @@
 //! Carrying out what was chosen.
 
-use crate::tools::{apps, clipboard, colours, emoji, files, library, maths, ocr, playing, session, system, translate, windows};
+use crate::tools::{apps, clipboard, colours, emoji, files, library, maths, ocr, playing, session, stt, system, translate, windows};
 use crate::{desk, prefs};
 use crate::item::*;
 use crate::launcher::{App, Over};
@@ -109,6 +109,7 @@ pub fn run(a: &mut App, act: Act, host: &mut dyn Host) {
         Act::Tone(t) => emoji::acts::tone(a, t),
         Act::Maths(m) => maths::acts::run(a, m, host),
         Act::Ocr(o) => ocr::acts::run(a, o, host),
+        Act::Stt(s) => stt::acts::run(a, s, host),
     }
 }
 

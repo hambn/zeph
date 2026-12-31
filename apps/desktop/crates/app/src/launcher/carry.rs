@@ -70,6 +70,10 @@ impl App {
             crate::tools::ocr::canvas::released(self);
             return;
         }
+        if was == Some(Hit::SttStage) {
+            crate::tools::stt::canvas::released(self);
+            return;
+        }
         if let Some(twice) = self.let_viewer_go() {
             return self.click(Hit::Photo, twice, host);
         }

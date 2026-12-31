@@ -1,5 +1,5 @@
 {
-  "version": 1,
+  "version": 2,
   "ocr": [
     {"id": "quick", "name": "Quick", "about": "Latin letters, such as English, German, French, Spanish, Turkish and Polish, and Chinese", "needs": 1, "base": true, "recommended": true, "languages": [], "files": [
       {"name": "find.onnx", "url": "https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx/resolve/2ba1506c0380b8f0b03dd142459aac66d4421f6c/inference.onnx", "size": 1780590, "sha256": "193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8"},
@@ -50,6 +50,82 @@
       {"name": "find.onnx", "url": "https://huggingface.co/PaddlePaddle/PP-OCRv6_tiny_det_onnx/resolve/2ba1506c0380b8f0b03dd142459aac66d4421f6c/inference.onnx", "size": 1780590, "sha256": "193bab7a04fca699a6c82e6abb5b81bdb28177f0abd4062552b04908dafb19f8"},
       {"name": "read.onnx", "url": "https://huggingface.co/PaddlePaddle/te_PP-OCRv5_mobile_rec_onnx/resolve/f1197c83430241c58c64b0952b3a80366d04eeba/inference.onnx", "size": 7898759, "sha256": "8238bfc46d4cffe720ed6706e3842802467343497428693ff2bfb4e6b3caa36b"},
       {"name": "signs.yml", "url": "https://huggingface.co/PaddlePaddle/te_PP-OCRv5_mobile_rec_onnx/resolve/f1197c83430241c58c64b0952b3a80366d04eeba/inference.yml", "size": 4795, "sha256": "acebbe53f1831bf28ddfed75aedf58225d7aa5d09100c1d5a9140a2a53b137ce"}
+    ]}
+  ],
+  "stt": [
+    {"id": "tinyasr-en-es-it-pt", "name": "TinyASR · English, Spanish, Italian & Portuguese", "about": "Telegram TinyASR INT4 streaming speech model with punctuation, timestamps and Silero VAD", "needs": 1, "base": true, "recommended": true, "languages": ["en", "es", "it", "pt"], "files": [
+      {"name": "model.tzf.gz", "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/en-es-it-pt.tzf.gz", "size": 32201841, "sha256": "7f2dcfcf16abd076769291aff538afa48ae08697c1ec69b90c7b9896f28b2e20"},
+      {"name": "silero_vad.onnx.gz", "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/silero_vad.onnx.gz", "size": 1936861, "sha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"}
+    ]},
+    {"id": "tinyasr-en-fa", "name": "TinyASR · English & Persian", "about": "Telegram TinyASR INT4 bilingual pack for English and Persian (Farsi) with Silero VAD", "needs": 1, "base": true, "recommended": false, "languages": ["fa"], "files": [
+      {"name": "model.tzf.gz", "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/en-fa.tzf.gz", "size": 30111631, "sha256": "026ec5da9f9eede7619f2c18e1fe2766a389dd6368f998572d2edc7cb9e36411"},
+      {"name": "silero_vad.onnx.gz", "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/silero_vad.onnx.gz", "size": 1936861, "sha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"}
+    ]},
+    {"id": "tinyasr-ar", "name": "TinyASR · Arabic", "about": "Telegram TinyASR INT4 pack for Arabic (MSA and regional dialects) with Silero VAD", "needs": 1, "base": true, "recommended": false, "languages": ["ar"], "files": [
+      {"name": "model.tzf.gz", "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/ar.tzf.gz", "size": 31288180, "sha256": "ab77dcb6a17fd2b4b0d0ecf1534f6b1147ab28dbabcd6e5a4c4340bdd5eeb4e3"},
+      {"name": "silero_vad.onnx.gz", "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/silero_vad.onnx.gz", "size": 1936861, "sha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"}
+    ]},
+    {"id": "tinyasr-en-ru-uk", "name": "TinyASR · English, Russian & Ukrainian", "about": "Telegram TinyASR INT4 pack for English, Russian and Ukrainian with Silero VAD", "needs": 1, "base": true, "recommended": false, "languages": ["ru", "uk"], "files": [
+      {"name": "model.tzf.gz", "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/en-ru-uk.tzf.gz", "size": 33400935, "sha256": "5215d4e6c90b9c119f1267862d83833ba5b6ea9c28c5df4ebefe4265e26f2f53"},
+      {"name": "silero_vad.onnx.gz", "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/silero_vad.onnx.gz", "size": 1936861, "sha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"}
+    ]},
+    {"id": "tinyasr-fr-de", "name": "TinyASR · French & German", "about": "Telegram TinyASR INT4 pack for French and German with Silero VAD", "needs": 1, "base": true, "recommended": false, "languages": ["fr", "de"], "files": [
+      {"name": "model.tzf.gz", "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/fr-de.tzf.gz", "size": 32274593, "sha256": "bad824503ae2250abab9004e36e863746e540209e01200a2294314e185a6b226"},
+      {"name": "silero_vad.onnx.gz", "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/silero_vad.onnx.gz", "size": 1936861, "sha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"}
+    ]},
+    {"id": "tinyasr-zh", "name": "TinyASR · Chinese (Mandarin)", "about": "Telegram TinyASR INT4 pack for Mandarin Chinese with Silero VAD", "needs": 1, "base": true, "recommended": false, "languages": ["zh"], "files": [
+      {"name": "model.tzf.gz", "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/zh.tzf.gz", "size": 37248428, "sha256": "533cd1ccf30fc6f4e0308dfa81f80f0323bacc51a927c1850a24e7a8e176bb59"},
+      {"name": "silero_vad.onnx.gz", "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/silero_vad.onnx.gz", "size": 1936861, "sha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"}
+    ]},
+    {"id": "tinyasr-ja", "name": "TinyASR · Japanese", "about": "Telegram TinyASR INT4 pack for Japanese with Silero VAD", "needs": 1, "base": true, "recommended": false, "languages": ["ja"], "files": [
+      {"name": "model.tzf.gz", "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/ja.tzf.gz", "size": 38764152, "sha256": "a45ae9ceefd835f445129186d305162ee40a2c7603b2c8bd762e4a51cbb303d7"},
+      {"name": "silero_vad.onnx.gz", "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/silero_vad.onnx.gz", "size": 1936861, "sha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"}
+    ]},
+    {"id": "tinyasr-ko", "name": "TinyASR · Korean", "about": "Telegram TinyASR INT4 pack for Korean with Silero VAD", "needs": 1, "base": true, "recommended": false, "languages": ["ko"], "files": [
+      {"name": "model.tzf.gz", "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/ko.tzf.gz", "size": 37771646, "sha256": "90628502ceb88b0d06f7d47a0d01f2a2c5be7ff5df940050c8a58837396a24f0"},
+      {"name": "silero_vad.onnx.gz", "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/silero_vad.onnx.gz", "size": 1936861, "sha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"}
+    ]},
+    {"id": "tinyasr-tr-az", "name": "TinyASR · Turkish & Azerbaijani", "about": "Telegram TinyASR INT4 pack for Turkish and Azerbaijani with Silero VAD", "needs": 1, "base": true, "recommended": false, "languages": ["tr", "az"], "files": [
+      {"name": "model.tzf.gz", "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/tr-az.tzf.gz", "size": 31313496, "sha256": "8c24de3262e4615cb0734a32be7ebf9e48eaddf60d9a9bfd4f95d16bb0691a78"},
+      {"name": "silero_vad.onnx.gz", "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/silero_vad.onnx.gz", "size": 1936861, "sha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"}
+    ]},
+    {"id": "tinyasr-hi-mr-ur", "name": "TinyASR · Hindi, Marathi & Urdu", "about": "Telegram TinyASR INT4 pack for Hindi, Marathi and Urdu with Silero VAD", "needs": 1, "base": true, "recommended": false, "languages": ["hi", "mr", "ur"], "files": [
+      {"name": "model.tzf.gz", "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/hi-mr-ur.tzf.gz", "size": 31845582, "sha256": "e3e961db0dfb0fc7508b70015280a1e7aae97d5a458840ca08b7d475e59a94ed"},
+      {"name": "silero_vad.onnx.gz", "url": "https://huggingface.co/TelegramMessenger/TinyASR/resolve/0b8ad96c026b90e3d47e20fa2b3d7b0c87a68239/models/silero_vad.onnx.gz", "size": 1936861, "sha256": "4f4fd094f7d05a852d037c5c190c91fd2c0b87047f4f788da63ad7322e7fbc13"}
+    ]}
+  ],
+  "tts": [
+    {"id": "piper-en-us-lessac", "name": "Piper · English US (Lessac)", "about": "Clear, natural American English neural voice (22 kHz VITS ONNX)", "needs": 1, "base": true, "recommended": true, "languages": ["en"], "files": [
+      {"name": "voice.onnx", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/8d2c956a41f53fda9e69322732b123196795ab29/en/en_US/lessac/medium/en_US-lessac-medium.onnx", "size": 63201294, "sha256": "5efe09e69902187827af646e1a6e9d269dee769f9877d17b16b1b46eeaaf019f"},
+      {"name": "voice.onnx.json", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/8d2c956a41f53fda9e69322732b123196795ab29/en/en_US/lessac/medium/en_US-lessac-medium.onnx.json", "size": 4885, "sha256": "efe19c417bed055f2d69908248c6ba650fa135bc868b0e6abb3da181dab690a0"}
+    ]},
+    {"id": "piper-en-gb-alan", "name": "Piper · English UK (Alan)", "about": "British English neural voice (22 kHz VITS ONNX)", "needs": 1, "base": true, "recommended": false, "languages": ["en"], "files": [
+      {"name": "voice.onnx", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/8d2c956a41f53fda9e69322732b123196795ab29/en/en_GB/alan/medium/en_GB-alan-medium.onnx", "size": 63221984, "sha256": "149984ff0aedb53d9d5a0051f5ce5d0532bca5237d7a8f16ec624d4d98904dd1"},
+      {"name": "voice.onnx.json", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/8d2c956a41f53fda9e69322732b123196795ab29/en/en_GB/alan/medium/en_GB-alan-medium.onnx.json", "size": 6251, "sha256": "7031e69a78c5341023de991664157704abc5c2e1e8068cdf0e91c7338fcfe685"}
+    ]},
+    {"id": "piper-fa-ir-amir", "name": "Piper · Persian (Amir)", "about": "Persian (Farsi) neural voice (22 kHz VITS ONNX)", "needs": 1, "base": true, "recommended": false, "languages": ["fa"], "files": [
+      {"name": "voice.onnx", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/8d2c956a41f53fda9e69322732b123196795ab29/fa/fa_IR/amir/medium/fa_IR-amir-medium.onnx", "size": 63221984, "sha256": "e8c2f4c8381bec787bec81cedf6d0b32ddeb5eaeb136cc1c554014614eefe443"},
+      {"name": "voice.onnx.json", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/8d2c956a41f53fda9e69322732b123196795ab29/fa/fa_IR/amir/medium/fa_IR-amir-medium.onnx.json", "size": 6067, "sha256": "fd8f253ea8b1233416d13fecc224ac72aede19e6eaf10a8ec9002dae46969130"}
+    ]},
+    {"id": "piper-ar-jo-kareem", "name": "Piper · Arabic (Kareem)", "about": "Arabic neural voice (22 kHz VITS ONNX)", "needs": 1, "base": true, "recommended": false, "languages": ["ar"], "files": [
+      {"name": "voice.onnx", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/8d2c956a41f53fda9e69322732b123196795ab29/ar/ar_JO/kareem/medium/ar_JO-kareem-medium.onnx", "size": 63221984, "sha256": "4b8adef5312e5fce20abb2b10a2426f423b83a662e1dbb32aa12127a4af38bca"},
+      {"name": "voice.onnx.json", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/8d2c956a41f53fda9e69322732b123196795ab29/ar/ar_JO/kareem/medium/ar_JO-kareem-medium.onnx.json", "size": 6084, "sha256": "09f4f2134f392f7bd006708252bead7e0b836c51d368df0133dbd0f8efce3f22"}
+    ]},
+    {"id": "piper-de-de-thorsten", "name": "Piper · German (Thorsten)", "about": "German neural voice (22 kHz VITS ONNX)", "needs": 1, "base": true, "recommended": false, "languages": ["de"], "files": [
+      {"name": "voice.onnx", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/8d2c956a41f53fda9e69322732b123196795ab29/de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx", "size": 63221984, "sha256": "fd270eb3d1ebf91d763f8a0f949b1b1bebdfefaea18c3aaf8577dd34536e064f"},
+      {"name": "voice.onnx.json", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/8d2c956a41f53fda9e69322732b123196795ab29/de/de_DE/thorsten/medium/de_DE-thorsten-medium.onnx.json", "size": 6455, "sha256": "e5bb7410dcbbcc0be6f4544f6bc66612b315ab5cb3099ec44bb46d860bc7cca9"}
+    ]},
+    {"id": "piper-fr-fr-siwis", "name": "Piper · French (Siwis)", "about": "French neural voice (22 kHz VITS ONNX)", "needs": 1, "base": true, "recommended": false, "languages": ["fr"], "files": [
+      {"name": "voice.onnx", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/8d2c956a41f53fda9e69322732b123196795ab29/fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx", "size": 63221984, "sha256": "b1d946fd68d0347155fa59bce0a018924abbef3c1561181db45ca463d83963ef"},
+      {"name": "voice.onnx.json", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/8d2c956a41f53fda9e69322732b123196795ab29/fr/fr_FR/siwis/medium/fr_FR-siwis-medium.onnx.json", "size": 6369, "sha256": "3b3efdbcdcae930c40d8255527170ec5c87bf05e510b67f53d75fd028df40f43"}
+    ]},
+    {"id": "piper-es-es-davefx", "name": "Piper · Spanish (DaveFX)", "about": "Spanish neural voice (22 kHz VITS ONNX)", "needs": 1, "base": true, "recommended": false, "languages": ["es"], "files": [
+      {"name": "voice.onnx", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/8d2c956a41f53fda9e69322732b123196795ab29/es/es_ES/davefx/medium/es_ES-davefx-medium.onnx", "size": 63221984, "sha256": "d2c9224e122321aac3c33343957fff4d0f465226cb74c66b0f520ca3f8c0dd07"},
+      {"name": "voice.onnx.json", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/8d2c956a41f53fda9e69322732b123196795ab29/es/es_ES/davefx/medium/es_ES-davefx-medium.onnx.json", "size": 6175, "sha256": "7d82d069eccca0f87963bd23c33166fe1ef6d24a6b231543931bfe692397f256"}
+    ]},
+    {"id": "piper-ru-ru-irina", "name": "Piper · Russian (Irina)", "about": "Russian neural voice (22 kHz VITS ONNX)", "needs": 1, "base": true, "recommended": false, "languages": ["ru"], "files": [
+      {"name": "voice.onnx", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/8d2c956a41f53fda9e69322732b123196795ab29/ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx", "size": 63221984, "sha256": "4b728cb782e535c3042df35a7f29c08a720e72ceb3ad681d5bc786db4011fadd"},
+      {"name": "voice.onnx.json", "url": "https://huggingface.co/rhasspy/piper-voices/resolve/8d2c956a41f53fda9e69322732b123196795ab29/ru/ru_RU/irina/medium/ru_RU-irina-medium.onnx.json", "size": 6142, "sha256": "f525573fbc96f2f8c07cb4a1299496bd1aee3b807c81a27f408a6a282310491f"}
     ]}
   ]
 }

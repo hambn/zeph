@@ -72,7 +72,12 @@ impl ControlApp {
         let disk = Row::line(Glyph::Folder, "On the disk", format!("The program is {}. Names of files, covers and pages take {}, settings and history {}{}.", size(self.facts.program), size(self.facts.cache), size(self.facts.kept), if self.facts.models > 0 { format!(", models {}", size(self.facts.models)) } else { String::new() })).value(size(self.facts.program + self.facts.cache + self.facts.kept + self.facts.models));
         let window = Row::line(Glyph::Gear, "This window", "Only while Settings is open (System Monitor adds this to the launcher above)").value(size(s.here.memory));
 
-        let on: Vec<&About> = item::MODES.iter().filter(|m| self.on(&prefs::switch(m))).collect();
+        let active_tool = |m: &About| {
+            self.on(&prefs::switch(m))
+                && (m.mode != Mode::Ocr || self.on(crate::models::OCR_ENABLED))
+                && (m.mode != Mode::Stt || self.on(crate::models::STT_ENABLED))
+        };
+        let on: Vec<&About> = item::MODES.iter().filter(|m| active_tool(m)).collect();
         // What the memory holds: the largest by name, the rest together.
         let mut held: Vec<(String, u64, Color)> = on.iter().map(|m| (m.name.to_string(), s.of(m.mode).bytes, m.color)).collect();
         held.push(("Letters".into(), s.letters, Color::rgb(0xd5dae2)));
@@ -116,7 +121,7 @@ impl ControlApp {
                 None => r,
             }
         }).collect();
-        let off: Vec<&str> = item::MODES.iter().filter(|m| !self.on(&prefs::switch(m))).map(|m| m.name).collect();
+        let off: Vec<&str> = item::MODES.iter().filter(|m| !active_tool(m)).map(|m| m.name).collect();
         if !off.is_empty() {
             rows.push(Row::line(Glyph::Close, "Turned off", format!("{}: not loaded, and nothing is used", off.join(", "))).value("0"));
         }

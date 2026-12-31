@@ -136,6 +136,7 @@ impl ControlApp {
             return;
         }
         match key {
+            Key::Escape if self.at == super::Nav::Browse && self.browse_detail.is_some() => self.browse_back(),
             Key::Escape if self.focus.is_some() => self.focus = None,
             // Never the window: that has its button, Ctrl+W, Ctrl+Q and Alt+F4.
             Key::Escape if !self.sought().is_empty() => self.end_search(),

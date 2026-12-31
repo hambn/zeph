@@ -6,7 +6,7 @@ use host::system::Known;
 use host::system::Panel;
 use host::system::Site;
 use host::keys::Shortcuts;
-use host::system::{Capture, Figures, Outcome, Player, Processes, Stream, System};
+use host::system::{AudioSource, Capture, Figures, Outcome, Player, Processes, Stream, System};
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -83,6 +83,14 @@ impl System for Linux {
 
     fn capture_screen(&self) -> Outcome<Option<Capture>> {
         screen::capture_screen()
+    }
+
+    fn audio_sources(&self) -> Vec<AudioSource> {
+        sound::audio_sources()
+    }
+
+    fn type_text(&self, text: &str) -> Outcome {
+        sound::type_text(text)
     }
 
     fn emoji(&self) -> Vec<Known> {

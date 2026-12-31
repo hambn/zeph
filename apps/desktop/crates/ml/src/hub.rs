@@ -1,6 +1,8 @@
 //! Central manager for loading, caching, and unloading ML models across tasks.
 
 use crate::ocr::{Eyes, Reader};
+use crate::stt::SttModel;
+use crate::tts::Voice;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex};
 
@@ -44,11 +46,17 @@ struct Loaded<T> {
 #[derive(Default)]
 pub struct Hub {
     ocr: Mutex<Option<Loaded<Eyes>>>,
+    stt: Mutex<Option<Loaded<SttModel>>>,
+    tts: Mutex<Option<Loaded<Voice>>>,
 }
 
 impl Hub {
     pub const fn new() -> Hub {
-        Hub { ocr: Mutex::new(None) }
+        Hub {
+            ocr: Mutex::new(None),
+            stt: Mutex::new(None),
+            tts: Mutex::new(None),
+        }
     }
 
     /// Returns a cached OCR pipeline for `folders`, loading it on first use or
@@ -70,29 +78,72 @@ impl Hub {
         Ok(eyes)
     }
 
+    /// Returns a cached TinyASR STT model for `folder`, loading on first use.
+    pub fn stt(&self, folder: &Path) -> Result<Arc<SttModel>, String> {
+        let key = vec![folder.to_path_buf()];
+        {
+            let guard = self.stt.lock().unwrap();
+            if let Some(loaded) = guard.as_ref() && loaded.folders == key {
+                return Ok(loaded.model.clone());
+            }
+        }
+        let model = SttModel::load_dir(folder)?;
+        let bytes = model.bytes();
+        let model = Arc::new(model);
+        let mut guard = self.stt.lock().unwrap();
+        *guard = Some(Loaded { folders: key, model: model.clone(), bytes });
+        Ok(model)
+    }
+
+    /// Returns a cached TTS voice descriptor for `folder`.
+    pub fn tts(&self, folder: &Path) -> Result<Arc<Voice>, String> {
+        let key = vec![folder.to_path_buf()];
+        {
+            let guard = self.tts.lock().unwrap();
+            if let Some(loaded) = guard.as_ref() && loaded.folders == key {
+                return Ok(loaded.model.clone());
+            }
+        }
+        let voice = Voice::load_dir(folder)?;
+        let bytes = voice.bytes;
+        let voice = Arc::new(voice);
+        let mut guard = self.tts.lock().unwrap();
+        *guard = Some(Loaded { folders: key, model: voice.clone(), bytes });
+        Ok(voice)
+    }
+
     /// Unloads the cached model for `kind`. Returns true if one was loaded.
     pub fn unload(&self, kind: Kind) -> bool {
         match kind {
             Kind::Ocr => self.ocr.lock().unwrap().take().is_some(),
-            Kind::Stt | Kind::Tts | Kind::Embed => false,
+            Kind::Stt => self.stt.lock().unwrap().take().is_some(),
+            Kind::Tts => self.tts.lock().unwrap().take().is_some(),
+            Kind::Embed => false,
         }
     }
 
     /// Unloads every cached model to return memory to the OS.
     pub fn clear(&self) -> bool {
-        self.unload(Kind::Ocr)
+        let a = self.unload(Kind::Ocr);
+        let b = self.unload(Kind::Stt);
+        let c = self.unload(Kind::Tts);
+        a || b || c
     }
 
     /// Approximate weight bytes currently kept loaded across all cached models.
     pub fn bytes(&self) -> usize {
         self.ocr.lock().unwrap().as_ref().map_or(0, |l| l.bytes)
+            + self.stt.lock().unwrap().as_ref().map_or(0, |l| l.bytes)
+            + self.tts.lock().unwrap().as_ref().map_or(0, |l| l.bytes)
     }
 
     /// Whether a model of `kind` is currently kept in memory.
     pub fn is_loaded(&self, kind: Kind) -> bool {
         match kind {
             Kind::Ocr => self.ocr.lock().unwrap().is_some(),
-            Kind::Stt | Kind::Tts | Kind::Embed => false,
+            Kind::Stt => self.stt.lock().unwrap().is_some(),
+            Kind::Tts => self.tts.lock().unwrap().is_some(),
+            Kind::Embed => false,
         }
     }
 }
@@ -111,11 +162,18 @@ pub fn verify_ocr_dir(dir: &Path) -> Result<(), String> {
     Ok(())
 }
 
+/// Verify that a staged STT model directory loads cleanly in TinyASR.
+pub fn verify_stt_dir(dir: &Path) -> Result<(), String> {
+    crate::stt::verify_dir(dir)
+}
+
+/// Verify that a staged TTS voice directory is a valid Piper VITS ONNX bundle.
+pub fn verify_tts_dir(dir: &Path) -> Result<(), String> {
+    crate::tts::verify_dir(dir)
+}
+
 /// Loads an [`Eyes`] OCR pipeline from one or more model folders, returning
 /// the pipeline along with the total weight bytes read.
-///
-/// The first folder that contains `find.onnx` provides the text detector;
-/// every folder contributes a text recognizer (`read.onnx` + `signs.yml`).
 fn load_ocr_with_bytes(folders: &[PathBuf]) -> Result<(Eyes, usize), String> {
     if folders.is_empty() {
         return Err("No OCR model folders provided".into());
@@ -151,6 +209,8 @@ mod tests {
     fn empty_folders_reports_error() {
         let hub = Hub::new();
         assert!(!hub.is_loaded(Kind::Ocr));
+        assert!(!hub.is_loaded(Kind::Stt));
+        assert!(!hub.is_loaded(Kind::Tts));
         assert!(hub.ocr(&[]).is_err());
         assert!(!hub.clear());
     }

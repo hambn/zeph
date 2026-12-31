@@ -4,7 +4,7 @@ use crate::windows::services::{files, looks, media, panels, picker, power, proce
 use crate::windows::shortcuts::Keys;
 use host::system::Panel;
 use host::keys::Shortcuts;
-use host::system::{Capture, Figures, Outcome, Player, Processes, Stream, System};
+use host::system::{AudioSource, Capture, Figures, Outcome, Player, Processes, Stream, System};
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -76,6 +76,14 @@ impl System for Windows {
 
     fn capture_screen(&self) -> Outcome<Option<Capture>> {
         screen::capture_screen()
+    }
+
+    fn audio_sources(&self) -> Vec<AudioSource> {
+        sound::audio_sources()
+    }
+
+    fn type_text(&self, text: &str) -> Outcome {
+        sound::type_text(text)
     }
 
     fn accent(&self) -> Option<u32> {

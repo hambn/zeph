@@ -1,7 +1,7 @@
 //! How loud each program is, as in the volume mixer, and playing and speaking.
 
 use super::name;
-use host::system::{Outcome, Stream};
+use host::system::{AudioSource, AudioSourceKind, Outcome, Stream};
 use std::ffi::c_void;
 use std::path::Path;
 use std::ptr::{null, null_mut};
@@ -154,4 +154,62 @@ pub fn speak(language: &str, text: &str) -> Outcome {
         ok.then_some(())
     };
     say().ok_or_else(|| "Windows could not read it aloud".into())
+}
+
+pub fn audio_sources() -> Vec<AudioSource> {
+    let mut out = vec![
+        AudioSource {
+            id: "mic:default".into(),
+            name: "Microphone".into(),
+            detail: "Default microphone input".into(),
+            kind: AudioSourceKind::Mic,
+            stream_index: None,
+            device: None,
+        },
+        AudioSource {
+            id: "system".into(),
+            name: "System sound".into(),
+            detail: "Desktop audio output".into(),
+            kind: AudioSourceKind::System,
+            stream_index: None,
+            device: None,
+        },
+        AudioSource {
+            id: "all".into(),
+            name: "Everything".into(),
+            detail: "Microphone + System sound".into(),
+            kind: AudioSourceKind::All,
+            stream_index: None,
+            device: None,
+        },
+    ];
+    let (playing, _) = ask();
+    for s in playing {
+        out.push(AudioSource {
+            id: format!("app:{}", s.index),
+            name: s.name,
+            detail: if !s.binary.is_empty() { s.binary } else { "Application audio".into() },
+            kind: AudioSourceKind::App,
+            stream_index: Some(s.index),
+            device: None,
+        });
+    }
+    out
+}
+
+pub fn type_text(text: &str) -> Outcome {
+    if text.is_empty() {
+        return Ok(());
+    }
+    use crate::windows::client::api::{Input, SendInput};
+    const INPUT_KEYBOARD: u32 = 1;
+    const KEYEVENTF_KEYUP: u32 = 0x0002;
+    const KEYEVENTF_UNICODE: u32 = 0x0004;
+    let mut events = Vec::with_capacity(text.len() * 2);
+    for unit in text.encode_utf16() {
+        events.push(Input { kind: INPUT_KEYBOARD, scan: unit, flags: KEYEVENTF_UNICODE, ..Input::default() });
+        events.push(Input { kind: INPUT_KEYBOARD, scan: unit, flags: KEYEVENTF_UNICODE | KEYEVENTF_KEYUP, ..Input::default() });
+    }
+    let sent = unsafe { SendInput(events.len() as u32, events.as_ptr(), std::mem::size_of::<Input>() as i32) };
+    if sent > 0 { Ok(()) } else { Err("Could not inject text into active window".into()) }
 }

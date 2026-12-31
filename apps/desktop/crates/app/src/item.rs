@@ -2,7 +2,7 @@
 
 use crate::launcher::filters::Filter;
 use crate::launcher::viewer::Look;
-use crate::tools::{clipboard::acts::ClipAct, colours::acts::ColorAct, maths::acts::MathsAct, ocr::acts::OcrAct, translate::acts::TranslateAct};
+use crate::tools::{clipboard::acts::ClipAct, colours::acts::ColorAct, maths::acts::MathsAct, ocr::acts::OcrAct, stt::acts::SttAct, translate::acts::TranslateAct};
 use crate::ui::doc::Block;
 use crate::ui::glyphs::Glyph;
 use engine::files::Item;
@@ -16,6 +16,7 @@ pub enum Mode {
     Files,
     Clipboard,
     Ocr,
+    Stt,
     Windows,
     Emoji,
     Translate,
@@ -214,6 +215,7 @@ pub enum Act {
     Tone(usize),
     Maths(MathsAct),
     Ocr(OcrAct),
+    Stt(SttAct),
 }
 
 #[derive(Clone, Debug)]

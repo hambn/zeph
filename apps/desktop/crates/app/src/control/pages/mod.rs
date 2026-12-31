@@ -185,6 +185,7 @@ impl ControlApp {
                             Mode::Dictionary => "Lookup",
                             Mode::Convert => "Currency",
                             Mode::Playing => "Media",
+                            Mode::Stt => "Capture",
                             _ => "Options",
                         };
                         v.push(Group { title: title.into(), rows: rest });
@@ -242,8 +243,10 @@ impl ControlApp {
     pub fn groups(&self) -> Vec<Group> {
         match self.at {
             Nav::Prefs(i) => self.prefs_groups(&self.pages[i]),
-            Nav::Models => self.models_page(),
-            Nav::Browse => self.browse_page(),
+            Nav::Models => self.models_page_for(engine::models::OCR),
+            Nav::SttModels => self.models_page_for(engine::models::STT),
+            Nav::TtsModels => self.models_page_for(engine::models::TTS),
+            Nav::Browse => self.browse_search_rows(),
             Nav::Extensions => self.extensions(),
             Nav::Setup => self.setup(),
             Nav::Shortcuts => self.shortcuts(),

@@ -116,14 +116,19 @@ pub struct ControlApp {
     /// What was published, and what is new where the source came from.
     pub news: News<Release>,
     pub built: News<Commits>,
-    /// The OCR models, and whether each is here; the ones to
+    /// The OCR, STT and TTS models, and whether each is here; the ones to
     /// begin with, and what is newer.
     pub models: Vec<(Model, bool)>,
     pub best: Vec<String>,
+    pub stt_models: Vec<(Model, bool)>,
+    pub stt_best: Vec<String>,
+    pub tts_models: Vec<(Model, bool)>,
+    pub tts_best: Vec<String>,
     pub fresh: News<Vec<Change>>,
     getting: Option<models::Getting>,
-    /// Multi-source model browser state.
+    /// Multi-category App Store Marketplace state.
     pub browse_results: Vec<Remote>,
+    pub browse_detail: Option<(String, String)>,
     pub browse_busy: bool,
     pub browse_error: Option<String>,
     pub browse_searched: bool,
@@ -196,7 +201,7 @@ impl ControlApp {
         let mut nav = vec![Nav::Setup, Nav::Prefs(0), Nav::Shortcuts];
         nav.extend((1..pages.len()).map(Nav::Prefs));
         let models_at = nav.len();
-        nav.extend([Nav::Models, Nav::Browse]);
+        nav.extend([Nav::Models, Nav::SttModels, Nav::TtsModels, Nav::Browse]);
         let parts = vec![(3, "Appearance"), (tools + 2, "Tools"), (models_at, "Models"), (nav.len(), "More")];
         nav.extend([Nav::Extensions, Nav::Load, Nav::Data, Nav::Update, Nav::Changed, Nav::About]);
         let _ = prefs::FAMILIES.set(fonts.families());
@@ -244,9 +249,14 @@ impl ControlApp {
             built: News::Unasked,
             models: Vec::new(),
             best: Vec::new(),
+            stt_models: Vec::new(),
+            stt_best: Vec::new(),
+            tts_models: Vec::new(),
+            tts_best: Vec::new(),
             fresh: News::Unasked,
             getting: None,
-            browse_results: engine::models::browse::curated_extra(engine::models::OCR),
+            browse_results: engine::models::browse::curated_extra("All"),
+            browse_detail: None,
             browse_busy: false,
             browse_error: None,
             browse_searched: false,

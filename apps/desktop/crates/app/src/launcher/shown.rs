@@ -47,6 +47,9 @@ impl App {
             crate::run::worker::stop_index();
         }
         crate::run::worker::stop_ocr();
+        if !self.tools.stt.direct_active() {
+            crate::run::worker::stop_stt();
+        }
 
         self.field.set("");
         self.mode = Mode::Home;
@@ -78,7 +81,9 @@ impl App {
         self.kit.fonts.release();
         self.kit.painted.forget();
         self.kit.work.retire();
-        crate::models::hub().clear();
+        if !self.tools.stt.direct_active() {
+            crate::models::hub().clear();
+        }
         sys::trim_memory();
     }
 

@@ -14,17 +14,21 @@ use crate::tools::files::eyes::{self, VideoOcr};
 use engine::files;
 use engine::folders;
 use engine::settings::Settings;
+use host::system::{AudioSource, AudioSourceKind};
 use ml::ocr::{Line, Seen};
 use paint::Picture;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::path::{Path, PathBuf};
-use std::process::{Command, Stdio};
-use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
+use std::process::{Child, Command, Stdio};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU32, Ordering::Relaxed};
 use std::time::Duration;
 use sys::Sandbox;
 
 static INDEX_PID: AtomicU32 = AtomicU32::new(0);
 static OCR_PID: AtomicU32 = AtomicU32::new(0);
+static STT_CAP_A: AtomicU32 = AtomicU32::new(0);
+static STT_CAP_B: AtomicU32 = AtomicU32::new(0);
 
 /// Immediately stop any running background indexing/OCR worker process.
 pub fn stop_index() {
@@ -39,6 +43,16 @@ pub fn stop_ocr() {
     let pid = OCR_PID.swap(0, Relaxed);
     if pid > 0 {
         sys::end_group(pid);
+    }
+}
+
+/// Immediately stop any running live STT audio capture streams.
+pub fn stop_stt() {
+    for slot in [&STT_CAP_A, &STT_CAP_B] {
+        let pid = slot.swap(0, Relaxed);
+        if pid > 0 {
+            sys::end_group(pid);
+        }
     }
 }
 
@@ -392,6 +406,304 @@ pub fn ocr_file_text(path: &str, folders: &[PathBuf], video: VideoOcr) -> Result
         return Err(if err.is_empty() { "OCR worker exited with an error".into() } else { err });
     }
     Ok(String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+// ---- live streaming STT capture + worker client ----------------------------
+
+/// Live events emitted by a running STT session.
+#[derive(Clone, Debug)]
+pub enum SttMsg {
+    Ready { langs: Vec<String>, active_lang: String },
+    Level(f32),
+    Partial(String),
+    Commit { start_ms: u64, end_ms: u64, text: String },
+    Replace(String),
+    Error(String),
+    Done,
+}
+
+/// Handle to a live audio capture + sandboxed TinyASR STT worker session.
+pub struct SttHandle {
+    stop: Arc<AtomicBool>,
+}
+
+impl SttHandle {
+    /// Gracefully stop capturing audio so the worker flushes final words and exits.
+    pub fn stop(&self) {
+        self.stop.store(true, Relaxed);
+        for slot in [&STT_CAP_A, &STT_CAP_B] {
+            let pid = slot.swap(0, Relaxed);
+            if pid > 0 {
+                sys::end_group(pid);
+            }
+        }
+    }
+}
+
+/// Start live audio capture for `source` and run Telegram TinyASR in-process
+/// through `models::hub()` on low-priority background threads:
+/// - Zero extra Zeph processes spawned in System Monitor
+/// - Full RAM (`ML models`) and CPU (`Speech to text`) visibility in Resources
+/// - Bounded audio buffer + 8 Hz throttled level meter so the UI stays silky smooth
+/// - Automatic model unload + `trim_memory()` the moment the session finishes
+pub fn start_stt(
+    model_dir: PathBuf,
+    lang: String,
+    source: AudioSource,
+    on_msg: impl Fn(SttMsg) + Send + Sync + 'static,
+) -> Result<SttHandle, String> {
+    if crate::desk::pretending() || cfg!(test) {
+        return Err("Live STT capture is unavailable in test/preview mode".into());
+    }
+    stop_stt();
+
+    let stop = Arc::new(AtomicBool::new(false));
+    let on_msg = Arc::new(on_msg);
+
+    // Spawn only the lightweight OS audio capture pipe (parec / pw-record) — never another Zeph process.
+    let (cap_a, cap_b) = spawn_audio_capture(&source)?;
+    STT_CAP_A.store(cap_a.id(), Relaxed);
+    if let Some(b) = &cap_b {
+        STT_CAP_B.store(b.id(), Relaxed);
+    }
+
+    // Bounded ~1s channel decouples real-time audio capture from ML inference.
+    let (pcm_tx, pcm_rx) = std::sync::mpsc::sync_channel::<Vec<f32>>(24);
+
+    // 1. Capture thread: reads exact 40 ms s16le frames (640 samples = 1280 bytes),
+    // mixes mic + system when `All`, throttles UI level updates to ~8 Hz, and sends f32 frames.
+    let stop_cap = stop.clone();
+    let on_cap = on_msg.clone();
+    std::thread::Builder::new()
+        .name("stt-audio".into())
+        .spawn(move || {
+            capture_audio(cap_a, cap_b, pcm_tx, stop_cap, on_cap);
+        })
+        .map_err(|e| {
+            stop_stt();
+            format!("Could not start audio thread: {e}")
+        })?;
+
+    // 2. Inference thread: loads TinyASR into the shared ML hub (tracked by Resources),
+    // bills all CPU time to Mode::Stt, streams live partials/commits, and unloads cleanly on exit.
+    let stop_inf = stop.clone();
+    let on_inf = on_msg.clone();
+    std::thread::Builder::new()
+        .name("stt-infer".into())
+        .spawn(move || {
+            sys::lower_priority();
+            let cpu_start = sys::thread_time();
+            let model = match crate::models::hub().stt(&model_dir) {
+                Ok(m) => m,
+                Err(e) => {
+                    crate::load::bill(crate::item::Mode::Stt, cpu_start);
+                    on_inf(SttMsg::Error(e));
+                    stop_stt();
+                    return;
+                }
+            };
+            let langs = model.langs();
+            let mut stream = match model.stream(&lang) {
+                Ok(s) => s,
+                Err(e) => {
+                    drop(model);
+                    crate::models::hub().unload(ml::Kind::Stt);
+                    sys::trim_memory();
+                    crate::load::bill(crate::item::Mode::Stt, cpu_start);
+                    on_inf(SttMsg::Error(e));
+                    stop_stt();
+                    return;
+                }
+            };
+            crate::load::bill(crate::item::Mode::Stt, cpu_start);
+            on_inf(SttMsg::Ready { langs, active_lang: stream.lang.clone() });
+
+            let mut last_partial = String::new();
+            let mut emit_events = |events: Vec<ml::stt::Event>| {
+                for ev in events {
+                    match ev {
+                        ml::stt::Event::Partial(text) => {
+                            if text != last_partial {
+                                last_partial = text.clone();
+                                on_inf(SttMsg::Partial(text));
+                            }
+                        }
+                        ml::stt::Event::Commit(words) if !words.is_empty() => {
+                            last_partial.clear();
+                            let start_ms = (words.first().map_or(0.0, |w| w.start).max(0.0) * 1000.0) as u64;
+                            let end_ms = (words.last().map_or(0.0, |w| w.end).max(0.0) * 1000.0) as u64;
+                            let text = ml::stt::join_words(&words);
+                            if !text.trim().is_empty() {
+                                on_inf(SttMsg::Commit { start_ms, end_ms, text });
+                            }
+                        }
+                        ml::stt::Event::Replace(words) => {
+                            last_partial.clear();
+                            let text = ml::stt::join_words(&words);
+                            on_inf(SttMsg::Replace(text));
+                        }
+                        _ => {}
+                    }
+                }
+            };
+
+            while let Ok(frame) = pcm_rx.recv() {
+                if stop_inf.load(Relaxed) {
+                    break;
+                }
+                let t = sys::thread_time();
+                let events = stream.push(&frame);
+                crate::load::bill(crate::item::Mode::Stt, t);
+                emit_events(events);
+            }
+            let t = sys::thread_time();
+            let tail = stream.finish();
+            crate::load::bill(crate::item::Mode::Stt, t);
+            emit_events(tail);
+
+            // Drop the session and model immediately so RAM is reclaimed cleanly.
+            drop(stream);
+            drop(model);
+            crate::models::hub().unload(ml::Kind::Stt);
+            sys::trim_memory();
+            on_inf(SttMsg::Done);
+        })
+        .map_err(|e| {
+            stop_stt();
+            format!("Could not start STT inference thread: {e}")
+        })?;
+
+    Ok(SttHandle { stop })
+}
+
+fn spawn_audio_capture(source: &AudioSource) -> Result<(Child, Option<Child>), String> {
+    let spawn_parec = |args: &[String]| -> Result<Child, String> {
+        let mut cmd = Command::new("parec");
+        cmd.args(["--format=s16le", "--rate=16000", "--channels=1", "--latency-msec=40"]);
+        cmd.args(args);
+        sys::own_group(&mut cmd);
+        cmd.stdin(Stdio::null())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("Could not start audio capture (parec): {e}"))
+    };
+
+    if !engine::apps::runs("parec") {
+        if engine::apps::runs("pw-record") && matches!(source.kind, AudioSourceKind::Mic) {
+            let mut cmd = Command::new("pw-record");
+            cmd.args(["--rate", "16000", "--channels", "1", "--format", "s16", "-"]);
+            sys::own_group(&mut cmd);
+            let child = cmd
+                .stdin(Stdio::null())
+                .stdout(Stdio::piped())
+                .stderr(Stdio::null())
+                .spawn()
+                .map_err(|e| format!("Could not start pw-record: {e}"))?;
+            return Ok((child, None));
+        }
+        return Err("Audio capture requires parec (PipeWire/PulseAudio) on Linux".into());
+    }
+
+    match source.kind {
+        AudioSourceKind::Mic => {
+            let args = source
+                .device
+                .as_ref()
+                .map(|d| vec![format!("--device={d}")])
+                .unwrap_or_default();
+            Ok((spawn_parec(&args)?, None))
+        }
+        AudioSourceKind::System => {
+            let dev = source
+                .device
+                .as_ref()
+                .ok_or_else(|| "Could not find the default system audio output monitor".to_string())?;
+            Ok((spawn_parec(&[format!("--device={dev}")])?, None))
+        }
+        AudioSourceKind::App => {
+            let idx = source
+                .stream_index
+                .ok_or_else(|| "This application no longer has an active audio stream".to_string())?;
+            Ok((spawn_parec(&[format!("--monitor-stream={idx}")])?, None))
+        }
+        AudioSourceKind::All => {
+            let mic = spawn_parec(&[])?;
+            let sys_child = match &source.device {
+                Some(dev) => spawn_parec(&[format!("--device={dev}")]).ok(),
+                None => None,
+            };
+            Ok((mic, sys_child))
+        }
+    }
+}
+
+fn capture_audio(
+    mut cap_a: Child,
+    mut cap_b: Option<Child>,
+    pcm_tx: std::sync::mpsc::SyncSender<Vec<f32>>,
+    stop: Arc<AtomicBool>,
+    on_msg: Arc<dyn Fn(SttMsg) + Send + Sync>,
+) {
+    let Some(mut out_a) = cap_a.stdout.take() else { return };
+    let mut out_b = cap_b.as_mut().and_then(|c| c.stdout.take());
+
+    // Exact 40 ms frames = 640 samples = 1280 bytes at 16 kHz mono s16le.
+    const CHUNK: usize = 1280;
+    let mut buf_a = [0u8; CHUNK];
+    let mut buf_b = [0u8; CHUNK];
+    let mut mixed = [0u8; CHUNK];
+    let mut last_meter = std::time::Instant::now();
+    let mut peak_rms = 0.0f32;
+
+    while !stop.load(Relaxed) {
+        if out_a.read_exact(&mut buf_a).is_err() {
+            break;
+        }
+        let slice: &[u8] = if let Some(b) = out_b.as_mut() {
+            if b.read_exact(&mut buf_b).is_ok() {
+                for i in (0..CHUNK).step_by(2) {
+                    let sa = i16::from_le_bytes([buf_a[i], buf_a[i + 1]]) as i32;
+                    let sb = i16::from_le_bytes([buf_b[i], buf_b[i + 1]]) as i32;
+                    let m = (sa + sb).clamp(i16::MIN as i32, i16::MAX as i32) as i16;
+                    let bytes = m.to_le_bytes();
+                    mixed[i] = bytes[0];
+                    mixed[i + 1] = bytes[1];
+                }
+                &mixed
+            } else {
+                out_b = None;
+                &buf_a
+            }
+        } else {
+            &buf_a
+        };
+
+        let mut pcm = Vec::with_capacity(CHUNK / 2);
+        ml::stt::pcm_s16le_to_f32(slice, &mut pcm);
+        peak_rms = peak_rms.max(ml::stt::rms_level(&pcm));
+        // Throttle UI waveform updates to ~8 Hz (125 ms) so Wayland never floods.
+        if last_meter.elapsed() >= Duration::from_millis(125) {
+            on_msg(SttMsg::Level(peak_rms));
+            peak_rms = 0.0;
+            last_meter = std::time::Instant::now();
+        }
+        // Non-blocking send: if inference momentarily lags, drop oldest overflow rather than stalling capture.
+        match pcm_tx.try_send(pcm) {
+            Ok(()) | Err(std::sync::mpsc::TrySendError::Full(_)) => {}
+            Err(std::sync::mpsc::TrySendError::Disconnected(_)) => break,
+        }
+    }
+
+    drop(pcm_tx);
+    let _ = cap_a.kill();
+    let _ = cap_a.wait();
+    if let Some(mut b) = cap_b {
+        let _ = b.kill();
+        let _ = b.wait();
+    }
+    STT_CAP_A.store(0, Relaxed);
+    STT_CAP_B.store(0, Relaxed);
 }
 
 // ---- compact line serialization for Seen -----------------------------------

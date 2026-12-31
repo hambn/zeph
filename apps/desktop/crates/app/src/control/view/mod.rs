@@ -6,6 +6,7 @@ mod head;
 mod over;
 mod page;
 mod side;
+mod store;
 pub use side::{nav_face, show_found, show_nav};
 
 use crate::control::*;
@@ -108,6 +109,7 @@ fn all(a: &mut ControlApp, c: &mut Canvas) {
     side(a, c);
     match a.read() {
         Some((m, doc)) => guide(a, c, m, &doc),
+        None if a.at == Nav::Browse => store::draw(a, c),
         None => page(a, c),
     }
     head(a, c);

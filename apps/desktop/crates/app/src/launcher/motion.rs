@@ -57,6 +57,7 @@ impl App {
 
     /// Notice what changed only because time passed.
     pub fn tick(&mut self) {
+        crate::tools::stt::acts::drain_live(self);
         let caret = self.caret_on();
         if caret != self.caret_was {
             self.caret_was = caret;
@@ -82,6 +83,7 @@ impl App {
         let blink = 530 - (self.blink.elapsed().as_millis() % 530) as u32;
         let bar = self.list.bar_until.map_or(u32::MAX, |t| t.saturating_duration_since(Instant::now()).saturating_sub(Duration::from_millis(250)).as_millis() as u32 + 1);
         let bar = tools::of(self.mode).and_then(|f| f.beat()).map_or(bar, |b| bar.min(b));
+        let bar = if self.tools.stt.listening || self.tools.stt.loading { bar.min(500) } else { bar };
         let bar = self.reader.due.map_or(bar, |t| bar.min(t.saturating_duration_since(Instant::now()).as_millis() as u32 + 1));
         let bar = self.say_rests().map_or(bar, |t| bar.min(t.as_millis() as u32 + 1));
         // A caret that blinks forever keeps the machine awake for nothing.

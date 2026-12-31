@@ -19,12 +19,16 @@ pub fn nav_face(a: &ControlApp, n: Nav) -> (&'static str, Glyph, Color, bool) {
         Nav::Prefs(i) => {
             let p = &a.pages[i];
             let enabled = p.mode.and_then(|m| m.about()).is_none_or(|m| {
-                a.on(&prefs::switch(m)) && (m.mode != crate::item::Mode::Ocr || a.on(crate::models::OCR_ENABLED))
+                a.on(&prefs::switch(m))
+                    && (m.mode != crate::item::Mode::Ocr || a.on(crate::models::OCR_ENABLED))
+                    && (m.mode != crate::item::Mode::Stt || a.on(crate::models::STT_ENABLED))
             });
             (p.name, p.glyph, p.color, enabled)
         }
         Nav::Models => ("OCR", Glyph::Scan, Color::rgb(0x34d399), a.on(crate::models::OCR_ENABLED)),
-        Nav::Browse => ("Browse", Glyph::Globe, Color::rgb(0x5aa9ff), true),
+        Nav::SttModels => ("Speech to text", Glyph::Mic, Color::rgb(0x38bdf8), a.on(crate::models::STT_ENABLED)),
+        Nav::TtsModels => ("Text to speech", Glyph::Volume, Color::rgb(0xa78bfa), a.on(crate::models::TTS_ENABLED)),
+        Nav::Browse => ("Marketplace", Glyph::Globe, Color::rgb(0x5aa9ff), true),
         Nav::Extensions => ("Extensions", Glyph::Puzzle, Color::rgb(0x4cc38a), true),
         Nav::Setup => ("Zeph", Glyph::Gear, quiet, true),
         Nav::Shortcuts => ("Shortcuts", Glyph::Keyboard, Color::rgb(0x8ab4ff), true),

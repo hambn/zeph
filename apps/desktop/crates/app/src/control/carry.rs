@@ -79,7 +79,9 @@ impl ControlApp {
         let word = match n {
             Nav::Prefs(i) => &self.pages[i].name,
             Nav::Models => "models",
-            Nav::Browse => "browse",
+            Nav::SttModels => "stt-models",
+            Nav::TtsModels => "tts-models",
+            Nav::Browse => "marketplace",
             Nav::Extensions => "extensions",
             Nav::Setup => "setup",
             Nav::Shortcuts => "shortcuts",

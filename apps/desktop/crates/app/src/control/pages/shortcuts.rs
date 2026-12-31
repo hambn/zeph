@@ -94,11 +94,17 @@ impl ControlApp {
                 v.push(Group { title: page.name.into(), rows });
             }
         }
-        if !self.on(crate::models::OCR_ENABLED) {
-            if let Some(p) = prefs::pref(crate::models::OCR_ENABLED) {
-                n += 1;
-                v.push(Group { title: "Models".into(), rows: vec![self.row_of(p)] });
+        let mut model_rows = Vec::new();
+        for key in [crate::models::OCR_ENABLED, crate::models::STT_ENABLED, crate::models::TTS_ENABLED] {
+            if prefs::changed(&self.set, key) {
+                if let Some(p) = prefs::pref(key) {
+                    model_rows.push(self.row_of(p));
+                }
             }
+        }
+        if !model_rows.is_empty() {
+            n += model_rows.len();
+            v.push(Group { title: "Models".into(), rows: model_rows });
         }
         let rows: Vec<Row> = self.memory_limits().rows.into_iter().filter(|r| r.reset.is_some()).collect();
         n += rows.len();

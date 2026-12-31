@@ -176,32 +176,53 @@ fn words_of_another_version_do_no_harm() {
 }
 
 #[test]
-fn models_page_orders_downloaded_recommended_and_separate_browse_page() {
+fn models_page_orders_downloaded_recommended_and_marketplace() {
     let Some(mut a) = app() else { return };
+    // OCR, STT, and TTS are all off by default.
+    assert!(!prefs::on(&Settings::default(), crate::models::OCR_ENABLED));
+    assert!(!prefs::on(&Settings::default(), crate::models::STT_ENABLED));
+    assert!(!prefs::on(&Settings::default(), crate::models::TTS_ENABLED));
+    assert!(!prefs::modes(&Settings::default()).iter().any(|m| m.mode == Mode::Ocr));
+    assert!(!prefs::modes(&Settings::default()).iter().any(|m| m.mode == Mode::Stt));
+
+    // Models → OCR keeps Downloaded on top and Recommended below without redundant pill tags.
+    a.set = Settings::read("models.ocr = yes\nmodels.stt = yes\nmodels.tts = yes\n");
     a.go(Nav::Models);
     let groups = a.groups();
     let titles: Vec<&str> = groups.iter().map(|g| g.title.as_str()).collect();
     assert_eq!(titles[0], "Downloaded");
     assert!(titles.contains(&"Recommended"));
-    assert!(!titles.contains(&"Browse"), "Browse should live on its own Models → Browse page");
     let rec_i = titles.iter().position(|t| *t == "Recommended").unwrap();
     for r in &groups[rec_i].rows {
         assert_eq!(r.tag, "", "recommended list should not repeat the Recommended pill tag");
     }
 
-    // Dedicated Models → Browse page uses segmented Source picker and verified compatible models.
-    a.go(Nav::Browse);
-    let bgroups = a.groups();
-    assert_eq!(bgroups[0].title, "Find models");
-    assert!(bgroups[0].rows.iter().any(|r| r.title == "Source" && matches!(r.control, Control::Pick(_))));
-    assert!(bgroups[1].title.starts_with("Popular compatible models"));
-    assert!(bgroups[1].rows.iter().any(|r| r.tag == "Verified"));
+    // Models → Speech to text recommends Telegram TinyASR packs by default.
+    a.go(Nav::SttModels);
+    let stt_groups = a.groups();
+    assert_eq!(stt_groups[0].title, "Downloaded");
+    assert!(stt_groups.iter().any(|g| g.title.contains("Telegram TinyASR")));
+    assert!(stt_groups[1].rows.iter().any(|r| r.title.contains("TinyASR")));
 
-    // Global OCR master switch disables OCR everywhere.
-    a.set = Settings::read("models.ocr = no\nfiles.pictures = yes\nclipboard.ocr = yes\n");
+    // Models → Text to speech recommends Piper neural voices.
+    a.go(Nav::TtsModels);
+    let tts_groups = a.groups();
+    assert_eq!(tts_groups[0].title, "Downloaded");
+    assert!(tts_groups[1].rows.iter().any(|r| r.title.contains("Piper")));
+
+    // Marketplace exposes Hugging Face models across OCR, STT, and TTS with detail view.
+    a.go(Nav::Browse);
+    let filtered = a.filtered_browse();
+    assert!(filtered.iter().any(|r| r.source == "Hugging Face" && r.kind == engine::models::STT));
+    assert!(filtered.iter().any(|r| r.source == "Hugging Face" && r.kind == engine::models::OCR));
+    assert!(filtered.iter().any(|r| r.source == "Hugging Face" && r.kind == engine::models::TTS));
+
+    // Disabling OCR/STT sleeps their model pages and hides them everywhere.
+    a.set = Settings::read("models.ocr = no\nmodels.stt = no\nfiles.pictures = yes\nclipboard.ocr = yes\n");
     a.at = Nav::Models;
     assert!(a.sleeping(), "Models → OCR should sleep when globally disabled");
-    assert!(!prefs::modes(&a.set).iter().any(|m| m.mode == Mode::Ocr), "OCR tool hidden when OCR disabled");
+    a.at = Nav::SttModels;
+    assert!(a.sleeping(), "Models → Speech to text should sleep when globally disabled");
     let files_i = a.pages.iter().position(|p| p.mode == Some(Mode::Files)).unwrap();
     a.at = Nav::Prefs(files_i);
     let fgroups = a.groups();
@@ -225,10 +246,10 @@ fn tool_pages_have_controls_section_and_clean_ocr_sections() {
         assert!(control_titles.len() <= 3, "{} leaked non-control rows into Controls: {:?}", page.name, control_titles);
     }
 
-    // Files: Controls, Search and indexing, and unified OCR section.
+    // Files: Controls, Search and indexing, and unified OCR section when OCR is enabled.
     let files_i = a.pages.iter().position(|p| p.mode == Some(Mode::Files)).unwrap();
     a.at = Nav::Prefs(files_i);
-    a.set = Settings::read("files.pictures = no\n");
+    a.set = Settings::read("models.ocr = yes\nfiles.pictures = no\n");
     let groups = a.groups();
     let titles: Vec<&str> = groups.iter().map(|g| g.title.as_str()).collect();
     assert_eq!(titles, ["Controls", "Search and indexing", "OCR"]);
@@ -237,7 +258,7 @@ fn tool_pages_have_controls_section_and_clean_ocr_sections() {
     assert_eq!(groups[2].rows[0].title, "Search text with OCR");
 
     // When OCR is enabled on Files, all OCR options + models live inside the same OCR section.
-    a.set = Settings::read("files.pictures = yes\n");
+    a.set = Settings::read("models.ocr = yes\nfiles.pictures = yes\n");
     let groups = a.groups();
     let titles: Vec<&str> = groups.iter().map(|g| g.title.as_str()).collect();
     assert_eq!(titles[..3], ["Controls", "Search and indexing", "OCR"]);
@@ -261,7 +282,7 @@ fn tool_pages_have_controls_section_and_clean_ocr_sections() {
     // Clipboard: Controls, History, and unified OCR section.
     let clip_i = a.pages.iter().position(|p| p.mode == Some(Mode::Clipboard)).unwrap();
     a.at = Nav::Prefs(clip_i);
-    a.set = Settings::read("clipboard.ocr = yes\n");
+    a.set = Settings::read("models.ocr = yes\nclipboard.ocr = yes\n");
     let groups = a.groups();
     let titles: Vec<&str> = groups.iter().map(|g| g.title.as_str()).collect();
     assert_eq!(titles, ["Controls", "History", "OCR"]);

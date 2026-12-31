@@ -132,14 +132,17 @@ impl ControlApp {
                 }
                 self.put(update::AUTO, on.then_some("yes"));
             }
-            Do::GetBest => self.get_best(),
-            Do::GetModel(id) => self.get_models(&[id]),
-            Do::GetRemote(id) => self.get_remote(&id),
+            Do::GetBest(kind) => self.get_best(kind),
+            Do::GetModel(kind, id) => self.get_models(kind, &[id]),
+            Do::GetRemote(kind, id) => self.get_remote(&kind, &id),
+            Do::BrowseOpen(kind, id) => self.browse_open(kind, id),
+            Do::BrowseBack => self.browse_back(),
+            Do::BrowseCategory(cat) => self.browse_category(cat),
             Do::BrowseSearch => self.browse_search(),
             Do::BrowseClear => self.browse_clear(),
             Do::Halt => self.halt(),
-            Do::UseToolModel(key, id, on) => self.use_tool_model(key, &id, on),
-            Do::DropModel(id) => self.drop_model(&id),
+            Do::UseToolModel(kind, key, id, on) => self.use_tool_model(kind, key, &id, on),
+            Do::DropModel(kind, id) => self.drop_model(&kind, &id),
             Do::CheckModels => self.check_models(),
             Do::UpdateModels => self.update_models(),
             Do::CheckSource => self.check_source(),

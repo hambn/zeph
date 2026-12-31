@@ -8,7 +8,7 @@
 //! count too.
 
 pub mod browse;
-pub use browse::{Remote, SOURCES};
+pub use browse::{KINDS, Remote, SOURCES};
 
 use crate::json::Json;
 use crate::{dirs, folders, net, os, sha256};
@@ -17,6 +17,10 @@ use std::path::{Path, PathBuf};
 
 /// Those that find text in pictures, videos and documents.
 pub const OCR: &str = "ocr";
+/// Speech-to-text models (Telegram TinyASR INT4 streaming models).
+pub const STT: &str = "stt";
+/// Text-to-speech neural voice models (Piper VITS ONNX).
+pub const TTS: &str = "tts";
 
 pub(crate) const BUILT_IN: &str = include_str!("../models.json");
 /// Another place can be named while building, to try this without publishing.
@@ -114,6 +118,11 @@ impl Model {
         self.languages.iter().any(|l| mine.contains(l))
     }
 
+    /// Language codes associated with this model (e.g. `["en", "fa"]`).
+    pub fn languages(&self) -> &[String] {
+        &self.languages
+    }
+
     /// How much is fetched for it, or its actual size on disk if installed from Browse/local.
     pub fn size(&self) -> u64 {
         if !self.parts.is_empty() {
@@ -201,7 +210,7 @@ pub(crate) fn read(text: &str, kind: &str) -> Vec<Model> {
 
 /// Nothing that could end up elsewhere, or come unseen, is taken from a list.
 fn model(j: &Json, kind: &str) -> Option<Model> {
-    let plain = |t: &str| !t.is_empty() && !t.starts_with('.') && t.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"-.".contains(&c));
+    let plain = |t: &str| !t.is_empty() && !t.starts_with('.') && t.bytes().all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || b"-_.".contains(&c));
     let yes = |k: &str| *j.get(k) == Json::Bool(true);
     let words = |k: &str| j.get(k).list().iter().map(|l| l.str().to_string()).collect();
     let parts: Option<Vec<Part>> = j.get("files").list().iter().map(|f| {
@@ -240,7 +249,7 @@ impl Shelf {
     }
 
     pub(crate) fn has(&self, id: &str) -> bool {
-        is_model(&self.dir.join(id))
+        is_model(&self.kind, &self.dir.join(id))
     }
 
     /// Those of the list, and those that were downloaded from Browse or put there by hand.
@@ -248,14 +257,14 @@ impl Shelf {
         let mut v = self.list.clone();
         // What fits the languages here comes before the others of its sort.
         v.sort_by_key(|m| (!m.base, !m.fits(&self.mine), !m.recommended));
-        let mut own: Vec<String> = fs::read_dir(&self.dir).into_iter().flatten().flatten().filter(|e| is_model(&e.path())).filter_map(|e| e.file_name().into_string().ok()).collect();
+        let mut own: Vec<String> = fs::read_dir(&self.dir).into_iter().flatten().flatten().filter(|e| is_model(&self.kind, &e.path())).filter_map(|e| e.file_name().into_string().ok()).collect();
         own.retain(|n| !n.starts_with('.') && !n.contains(',') && !v.iter().any(|m| m.id == *n));
         own.sort();
         v.extend(own.into_iter().map(|id| {
             let folder = self.dir.join(&id);
-            let base = folder.join("find.onnx").is_file();
-            let (name, about, source) = browse::read_meta(&folder).unwrap_or_else(|| (id.clone(), "One that you put there".into(), "Local".into()));
-            Model { kind: self.kind.clone(), name, id, about, source, base, recommended: false, languages: Vec::new(), parts: Vec::new() }
+            let base = self.kind != OCR || folder.join("find.onnx").is_file();
+            let (name, about, source, languages) = browse::read_meta(&folder).unwrap_or_else(|| (id.clone(), "One that you put there".into(), "Local".into(), Vec::new()));
+            Model { kind: self.kind.clone(), name, id, about, source, base, recommended: false, languages, parts: Vec::new() }
         }));
         v
     }
@@ -340,8 +349,45 @@ impl Shelf {
 /// In what was written down: it was the recommended one.
 const BEST: &str = "recommended";
 
-fn is_model(dir: &Path) -> bool {
-    ["read.onnx", "signs.yml"].iter().all(|f| dir.join(f).is_file())
+fn is_model(kind: &str, dir: &Path) -> bool {
+    if !dir.is_dir() {
+        return false;
+    }
+    match kind {
+        STT => {
+            let mut has_tzf = false;
+            let mut has_vad = false;
+            for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+                if !e.path().is_file() {
+                    continue;
+                }
+                let lower = e.file_name().to_string_lossy().to_ascii_lowercase();
+                if lower.ends_with(".tzf") || lower.ends_with(".tzf.gz") {
+                    has_tzf = true;
+                } else if lower.contains("vad") && (lower.ends_with(".onnx") || lower.ends_with(".onnx.gz")) {
+                    has_vad = true;
+                }
+            }
+            has_tzf && has_vad
+        }
+        TTS => {
+            let mut has_onnx = false;
+            let mut has_cfg = false;
+            for e in fs::read_dir(dir).into_iter().flatten().flatten() {
+                if !e.path().is_file() {
+                    continue;
+                }
+                let lower = e.file_name().to_string_lossy().to_ascii_lowercase();
+                if lower.ends_with(".onnx") {
+                    has_onnx = true;
+                } else if lower.ends_with(".onnx.json") {
+                    has_cfg = true;
+                }
+            }
+            has_onnx && has_cfg
+        }
+        _ => ["read.onnx", "signs.yml"].iter().all(|f| dir.join(f).is_file()),
+    }
 }
 
 pub(crate) fn digest(p: &Path) -> std::io::Result<String> {

@@ -41,10 +41,10 @@ impl ControlApp {
         if v.iter().any(|(k, _)| k == models::AUTO) {
             models::soon();
         }
-        let source_changed = v.iter().any(|(k, _)| k == "browse.source");
+        let browse_filter_changed = v.iter().any(|(k, _)| matches!(k.as_str(), "browse.source" | "browse.kind"));
         run::tell("reload");
         self.apply();
-        if source_changed && self.at == super::Nav::Browse && self.browse_searched {
+        if browse_filter_changed && self.at == super::Nav::Browse && self.browse_searched {
             self.browse_search();
         }
     }
@@ -137,7 +137,32 @@ impl ControlApp {
 
     /// The settings, and every key that was given to a mode.
     pub(super) fn reset_all(&mut self) {
-        let keys: Vec<String> = self.pages.iter().flat_map(|p| p.keys()).chain(self.good.iter().map(|e| prefs::extension(&e.0.id))).chain([update::AUTO, update::CHANNEL, models::AUTO, models::OCR_ENABLED, "browse.source", models::CHOSEN, models::OCR_MODELS, models::CLIPBOARD_MODELS, "memory.idle", "memory.active"].map(String::from)).collect();
+        let keys: Vec<String> = self
+            .pages
+            .iter()
+            .flat_map(|p| p.keys())
+            .chain(self.good.iter().map(|e| prefs::extension(&e.0.id)))
+            .chain(
+                [
+                    update::AUTO,
+                    update::CHANNEL,
+                    models::AUTO,
+                    models::OCR_ENABLED,
+                    models::STT_ENABLED,
+                    models::TTS_ENABLED,
+                    "browse.kind",
+                    "browse.source",
+                    models::CHOSEN,
+                    models::OCR_MODELS,
+                    models::CLIPBOARD_MODELS,
+                    models::STT_MODELS,
+                    models::TTS_MODELS,
+                    "memory.idle",
+                    "memory.active",
+                ]
+                .map(String::from),
+            )
+            .collect();
         self.put_all(&keys.into_iter().map(|k| (k, None)).collect::<Vec<_>>());
         if desk::pretending() || !self.keys.known || !self.facts.installed || self.keys.desk == Desk::Other {
             return self.tell("Everything is as it came");

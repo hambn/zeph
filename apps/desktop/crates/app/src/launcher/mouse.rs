@@ -39,6 +39,8 @@ pub enum Hit {
     Plot,
     /// Interactive OCR image canvas (crop / drag-select text boxes).
     OcrCanvas,
+    /// Interactive live Speech-to-Text transcript stage (drag-select words).
+    SttStage,
     /// The day drawn on one side of the clocks.
     Ruler(usize),
     /// A picture, to look at closely or to move about.
@@ -127,6 +129,7 @@ impl App {
             Some(Hit::Field) => Cursor::Text,
             Some(Hit::Plot) => if self.pointer.pressed == Some(Hit::Plot) { Cursor::Grab } else { Cursor::Cross },
             Some(Hit::OcrCanvas) => Cursor::Cross,
+            Some(Hit::SttStage) => Cursor::Text,
             _ if matches!(self.pointer.pressed, Some(Hit::Ruler(_))) => Cursor::Grab,
             Some(Hit::Solid | Hit::Beside) | None => Cursor::Arrow,
             _ => Cursor::Hand,
@@ -244,7 +247,7 @@ impl App {
             Hit::Photo => self.click_viewer(twice),
             Hit::Beside => self.back(),
             Hit::Track => self.seek_viewer(),
-            Hit::Plot | Hit::Ruler(_) | Hit::OcrCanvas => {
+            Hit::Plot | Hit::Ruler(_) | Hit::OcrCanvas | Hit::SttStage => {
                 let at = self.pointer.at.unwrap_or_default();
                 self.drag(&h, at, at);
             }

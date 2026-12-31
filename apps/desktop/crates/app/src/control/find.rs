@@ -43,7 +43,9 @@ fn page_words(n: Nav, name: &str) -> &'static str {
         Nav::Setup => "install setup repair uninstall remove launcher background autostart",
         Nav::Shortcuts => "hotkeys keybindings keyboard",
         Nav::Models => "models ml ai machine learning ocr enable disable downloaded recommended neural network",
-        Nav::Browse => "browse models huggingface hugging face modelscope paddleocr search download compatible onnx",
+        Nav::SttModels => "models stt speech to text voice transcribe dictate telegram tinyasr microphone enable disable downloaded recommended",
+        Nav::TtsModels => "models tts text to speech voice speak read aloud piper neural enable disable downloaded recommended",
+        Nav::Browse => "browse marketplace store appstore models huggingface hugging face modelscope github tinyasr piper paddleocr search download compatible onnx",
         Nav::Extensions => "plugins addons add-ons scripts",
         Nav::Load => "memory ram processor cpu disk usage performance speed",
         Nav::Data => "privacy history clipboard cache forget clear delete backup settings file json jsonc config dotfiles folders models path location move",
@@ -279,8 +281,10 @@ impl ControlApp {
                 v.extend(help::KEYS.iter().chain(help::FIRST).map(|&(name, keys, what)| ("In the launcher".into(), Row::new(name, what, Control::None).below(Below::Grid(vec![(name, keys)])))));
                 v
             }
-            Nav::Models => all(self.models_page()).collect(),
-            Nav::Browse => all(self.browse_page()).collect(),
+            Nav::Models => all(self.models_page_for(engine::models::OCR)).collect(),
+            Nav::SttModels => all(self.models_page_for(engine::models::STT)).collect(),
+            Nav::TtsModels => all(self.models_page_for(engine::models::TTS)).collect(),
+            Nav::Browse => all(self.browse_search_rows()).collect(),
             Nav::Extensions => all(self.extensions()).collect(),
             Nav::Data => all(self.data()).collect(),
             Nav::Update => all(self.update()).collect(),

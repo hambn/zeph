@@ -18,6 +18,7 @@ pub mod maths;
 pub mod ocr;
 pub mod playing;
 pub mod session;
+pub mod stt;
 pub mod system;
 pub mod translate;
 pub mod web;
@@ -205,7 +206,7 @@ macro_rules! tools {
 }
 
 #[rustfmt::skip]
-tools!(apps Apps, files Files, clipboard Clipboard, ocr Ocr, windows Windows, emoji Emoji, translate Translate, dictionary Dictionary, maths Maths, colours Colours, convert Convert, web Web, playing Playing, library Library, system System, session Session);
+tools!(apps Apps, files Files, clipboard Clipboard, ocr Ocr, stt Stt, windows Windows, emoji Emoji, translate Translate, dictionary Dictionary, maths Maths, colours Colours, convert Convert, web Web, playing Playing, library Library, system System, session Session);
 
 /// What the tools remember while the launcher waits. Those that remember
 /// nothing are not here.
@@ -214,6 +215,7 @@ pub struct State {
     pub files: files::State,
     pub clipboard: clipboard::State,
     pub ocr: ocr::State,
+    pub stt: stt::State,
     pub windows: windows::State,
     pub emoji: emoji::State,
     pub translate: translate::State,

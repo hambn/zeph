@@ -128,8 +128,12 @@ static GENERAL: &[Pref] = prefs! {
 
     "update.channel" "Versions" "Nightly ones come much more often, with the newest changes. They are less tested and can have bugs" Choice(&["Stable", "Nightly"]), "Stable";
 
-    "models.ocr" "OCR" "Enable optical character recognition across Files, Clipboard and the OCR tool" Switch, "yes";
-    "browse.source" "Source" "Which model registry to browse and search" Choice(&["All", "PaddleOCR", "Community", "ModelScope"]), "All";
+    "models.ocr" "OCR" "Enable optical character recognition across Files, Clipboard and the OCR tool" Switch, "no";
+    "models.stt" "Speech to text" "Enable local live speech recognition (Telegram TinyASR)" Switch, "no";
+    "models.tts" "Text to speech" "Enable local neural Text-to-Speech voices (Piper)" Switch, "no";
+    "tts.models" "TTS voice" "Downloaded Piper voice used for local reading aloud" Text("piper-en-us-lessac"), "piper-en-us-lessac";
+    "browse.kind" "Category" "Which model type to browse in the Marketplace" Choice(engine::models::KINDS), "All";
+    "browse.source" "Registry" "Which model registry to browse and search" Choice(engine::models::SOURCES), "All registries";
 
     "update.models" "Update them by themselves" "Asks once a day, and has better models in place of those you use" Switch, "no";
 
@@ -155,7 +159,7 @@ pub fn pref(key: &str) -> Option<&'static Pref> {
 pub fn is_list(key: &str) -> bool {
     match pref(key).map(|p| p.kind) {
         Some(Kind::Many(_)) => true,
-        Some(Kind::Text(_)) => key.ends_with(".words") || matches!(key, "home.first" | "home.never" | "files.skip" | "files.models" | "ocr.models" | "clipboard.models"),
+        Some(Kind::Text(_)) => key.ends_with(".words") || matches!(key, "home.first" | "home.never" | "files.skip" | "files.models" | "ocr.models" | "clipboard.models" | "speech.models" | "tts.models"),
         _ => false,
     }
 }
@@ -278,6 +282,7 @@ pub fn modes(s: &Settings) -> Vec<&'static About> {
     let there = |m: &About| {
         (m.mode != Mode::System || desk::system().has_panels())
             && (m.mode != Mode::Ocr || on(s, crate::models::OCR_ENABLED))
+            && (m.mode != Mode::Stt || on(s, crate::models::STT_ENABLED))
     };
     MODES.iter().filter(|m| on(s, &switch(m)) && there(m)).collect()
 }
@@ -307,7 +312,7 @@ pub fn accent(name: &str) -> Option<Color> {
 /// The pages, in their order.
 pub fn pages() -> Vec<Page> {
     // The models are chosen in a list of their own on each tool's page.
-    let of = |start: &str| all().filter(|p| p.key.starts_with(start) && !matches!(p.key, crate::models::CHOSEN | crate::models::OCR_MODELS | crate::models::CLIPBOARD_MODELS)).collect::<Vec<_>>();
+    let of = |start: &str| all().filter(|p| p.key.starts_with(start) && !matches!(p.key, crate::models::CHOSEN | crate::models::OCR_MODELS | crate::models::CLIPBOARD_MODELS | crate::models::STT_MODELS | crate::models::TTS_MODELS)).collect::<Vec<_>>();
     let mut v = vec![
         Page { name: "First page", glyph: Glyph::Search, color: Color::rgb(0x9aa4b2), about: "What Zeph shows before you type", mode: None, prefs: of("home.") },
         Page { name: "Style and colours", glyph: Glyph::Palette, color: Color::rgb(0xff6bd6), about: "What the window is made of, and its colours", mode: None, prefs: of("look.") },
@@ -325,12 +330,28 @@ mod tests {
     fn every_setting_has_a_page() {
         let shown: usize = pages().iter().map(|p| p.prefs.len()).sum();
         // What is about updates has its rows there, memory limits are on
-        // Resources, model switches/browse controls are on Models/Browse, the
-        // folders are with the data, and per-tool model lists are shown as
+        // Resources, model switches/marketplace controls are on Models/Marketplace,
+        // the folders are with the data, and per-tool model lists are shown as
         // dedicated model groups.
-        assert_eq!(shown + 9 + engine::folders::ALL.len(), all().count());
+        assert_eq!(shown + 14 + engine::folders::ALL.len(), all().count());
         assert!(engine::folders::ALL.iter().all(|k| pref(k).is_some()));
-        assert!([crate::update::CHANNEL, crate::models::AUTO, crate::models::OCR_ENABLED, "browse.source", crate::models::CHOSEN, crate::models::OCR_MODELS, crate::models::CLIPBOARD_MODELS, crate::models::ON, "memory.idle", "memory.active"].iter().all(|k| pref(k).is_some()));
+        assert!([
+            crate::update::CHANNEL,
+            crate::models::AUTO,
+            crate::models::OCR_ENABLED,
+            crate::models::STT_ENABLED,
+            crate::models::TTS_ENABLED,
+            "browse.kind",
+            "browse.source",
+            crate::models::CHOSEN,
+            crate::models::OCR_MODELS,
+            crate::models::CLIPBOARD_MODELS,
+            crate::models::STT_MODELS,
+            crate::models::TTS_MODELS,
+            crate::models::ON,
+            "memory.idle",
+            "memory.active",
+        ].iter().all(|k| pref(k).is_some()));
         for p in all() {
             if let Choice(c) = p.kind {
                 assert!(c.contains(&p.normal), "{}", p.key);

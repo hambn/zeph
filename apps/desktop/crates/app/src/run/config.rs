@@ -114,7 +114,9 @@ pub fn all(s: &Settings) -> String {
     general("update.").iter().for_each(|p| o.pref(s, p));
     o.group("models", "Local machine learning models");
     general("models.").iter().for_each(|p| o.pref(s, p));
-    o.group("browse", "Model browser preferences");
+    o.group("tts", "Local neural text-to-speech voice");
+    general("tts.").iter().for_each(|p| o.pref(s, p));
+    o.group("browse", "Model Marketplace preferences");
     general("browse.").iter().for_each(|p| o.pref(s, p));
     o.group("memory", "Memory limits while closed and while open");
     general("memory.").iter().for_each(|p| o.pref(s, p));

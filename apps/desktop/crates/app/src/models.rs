@@ -1,5 +1,5 @@
-//! The models that read pictures: which of them are chosen, and the launcher
-//! keeping them new, for who wants that.
+//! Local machine learning models: OCR, Speech-to-Text (Telegram TinyASR), and
+//! Text-to-Speech (Piper voices), plus automatic recommended-model updates.
 
 use crate::launcher::App;
 use crate::{desk, prefs};
@@ -8,8 +8,10 @@ use engine::settings::Settings;
 use engine::{dirs, time};
 use std::path::PathBuf;
 
-/// Global master switch for OCR across Files, Clipboard, and the OCR tool.
+/// Global master switches in `Models → OCR / STT / TTS` (all off by default).
 pub const OCR_ENABLED: &str = "models.ocr";
+pub const STT_ENABLED: &str = "models.stt";
+pub const TTS_ENABLED: &str = "models.tts";
 /// Whether OCR indexing in Files is enabled.
 pub const ON: &str = "files.pictures";
 /// The OCR models used by Files, of those that are downloaded.
@@ -18,6 +20,10 @@ pub const CHOSEN: &str = "files.models";
 pub const OCR_MODELS: &str = "ocr.models";
 /// The OCR models used by Clipboard.
 pub const CLIPBOARD_MODELS: &str = "clipboard.models";
+/// The downloaded STT model(s) used by the Speech-to-Text tool.
+pub const STT_MODELS: &str = "speech.models";
+/// The downloaded TTS voice(s) used for local reading aloud.
+pub const TTS_MODELS: &str = "tts.models";
 /// Whether better ones are fetched without being asked for.
 pub const AUTO: &str = "update.models";
 
@@ -34,6 +40,11 @@ pub fn chosen_for(s: &Settings, key: &str) -> Vec<String> {
 /// Whether OCR is globally enabled in `Models → OCR`.
 pub fn ocr_enabled(s: &Settings) -> bool {
     prefs::on(s, OCR_ENABLED)
+}
+
+/// Whether Speech-to-Text is globally enabled in `Models → Speech to text`.
+pub fn stt_enabled(s: &Settings) -> bool {
+    prefs::on(s, STT_ENABLED)
 }
 
 /// Resolve downloaded OCR model folders for a specific tool setting key,
@@ -55,7 +66,7 @@ pub fn folders_for(s: &Settings, key: &str) -> Vec<PathBuf> {
     folders
 }
 
-/// Shared process-wide ML hub so Files, OCR tool, and Clipboard reuse loaded models.
+/// Shared process-wide ML hub so Files, OCR tool, Clipboard, and STT reuse loaded models.
 pub fn hub() -> &'static ml::Hub {
     static HUB: ml::Hub = ml::Hub::new();
     &HUB
@@ -101,7 +112,7 @@ impl App {
     /// here. Gives after how many milliseconds to come back.
     pub fn keep_models(&mut self) -> Option<u32> {
         let s = &self.world.set;
-        if !prefs::on(s, AUTO) || !prefs::on(s, ON) || desk::pretending() {
+        if !ocr_enabled(s) || !prefs::on(s, AUTO) || !prefs::on(s, ON) || desk::pretending() {
             self.models.next = None;
             return None;
         }

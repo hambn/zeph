@@ -24,6 +24,8 @@ pub(super) fn head(a: &mut ControlApp, c: &mut Canvas) {
     let key = match a.at {
         Nav::Prefs(i) => a.pages[i].mode.and_then(|m| m.about()).map(prefs::switch),
         Nav::Models => Some(crate::models::OCR_ENABLED.into()),
+        Nav::SttModels => Some(crate::models::STT_ENABLED.into()),
+        Nav::TtsModels => Some(crate::models::TTS_ENABLED.into()),
         _ => None,
     };
     let y = top + 44.0;
@@ -38,10 +40,11 @@ pub(super) fn head(a: &mut ControlApp, c: &mut Canvas) {
     // As far as what stands at the right of it.
     let taken = if a.tool().is_some() { 266.0 } else if key.is_some() { 60.0 } else { 0.0 };
     let room = (right - taken - x - 56.0).min(if a.tool().is_some() { 300.0 } else { 460.0 });
-    let off_note = if a.at == Nav::Models {
-        "Turned off: OCR is disabled everywhere (Files, Clipboard and the OCR tool)"
-    } else {
-        "Turned off: not listed, not loaded, and it costs nothing"
+    let off_note = match a.at {
+        Nav::Models => "Turned off: OCR is disabled everywhere (Files, Clipboard and the OCR tool)",
+        Nav::SttModels => "Turned off: Speech to text is disabled everywhere and uses zero resources",
+        Nav::TtsModels => "Turned off: Local Text-to-Speech voices are disabled",
+        _ => "Turned off: not listed, not loaded, and it costs nothing",
     };
     a.kit.line(c, x + 44.0, y + 12.0, room, if on { about } else { off_note }, 13.0, Weight::Regular, MUTED);
     if let Some(k) = key {

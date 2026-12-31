@@ -27,7 +27,9 @@ impl ControlApp {
         let page = self.pages.iter().position(|p| p.name.to_lowercase() == word || (mode.is_some() && p.mode == mode));
         let nav = match word {
             "models" | "ml" | "ai" | "ocr models" | "ocr-models" => Some(Nav::Models),
-            "browse" | "browse models" | "browse-models" => Some(Nav::Browse),
+            "stt models" | "stt-models" | "speech models" | "tinyasr" => Some(Nav::SttModels),
+            "tts" | "tts models" | "tts-models" | "voice models" => Some(Nav::TtsModels),
+            "browse" | "marketplace" | "store" | "browse models" | "browse-models" => Some(Nav::Browse),
             "extensions" => Some(Nav::Extensions),
             "" | "setup" | "zeph" => Some(Nav::Setup),
             "shortcuts" | "keys" => Some(Nav::Shortcuts),
@@ -99,7 +101,12 @@ impl ControlApp {
         self.chosen = None;
         self.seek = false;
         match n {
-            Nav::Models | Nav::Browse => self.look_at_models(),
+            Nav::Models | Nav::SttModels | Nav::TtsModels | Nav::Browse => {
+                self.look_at_models();
+                if n != Nav::Browse {
+                    self.browse_detail = None;
+                }
+            }
             Nav::Extensions => self.look_up(),
             Nav::Setup | Nav::Data | Nav::Update | Nav::Shortcuts | Nav::Changed | Nav::Load | Nav::About => self.check_facts(),
             Nav::Prefs(_) => {
@@ -117,7 +124,9 @@ impl ControlApp {
         match n {
             Nav::Prefs(i) => self.pages[i].about,
             Nav::Models => "Manage downloaded and recommended OCR models, or turn OCR off everywhere",
-            Nav::Browse => "Search and install verified Zeph-compatible models from online registries",
+            Nav::SttModels => "Manage Telegram TinyASR live speech recognition models, or turn STT off everywhere",
+            Nav::TtsModels => "Manage local Piper neural Text-to-Speech voices, or turn TTS off everywhere",
+            Nav::Browse => "Discover, inspect and install verified Zeph-compatible models from Hugging Face, ModelScope & GitHub",
             Nav::Extensions => "Keywords of your own, answered by small programs",
             Nav::Setup => "Install it, open it with any key, make it your launcher",
             Nav::Shortcuts => "Every key in one place; they can be changed here and on their own pages",

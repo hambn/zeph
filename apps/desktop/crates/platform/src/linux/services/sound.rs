@@ -2,7 +2,8 @@
 //! speaking with whatever is installed.
 
 use engine::json::Json;
-use host::system::{Outcome, Stream};
+use host::system::{AudioSource, AudioSourceKind, Outcome, Stream};
+use std::io::Write;
 use std::process::{Command, Stdio};
 
 /// What `pactl` lists.
@@ -78,6 +79,176 @@ pub fn speak(language: &str, text: &str) -> Result<(), String> {
     };
     let ok = c.arg(text).stdin(Stdio::null()).status().map_err(|e| e.to_string())?.success();
     if ok { Ok(()) } else { Err(format!("{p} cannot read this language")) }
+}
+
+fn pactl_line(args: &[&str]) -> Option<String> {
+    let o = Command::new("timeout")
+        .args(["2", "pactl"])
+        .args(args)
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .env("LC_ALL", "C.UTF-8")
+        .output()
+        .ok()?;
+    if !o.status.success() {
+        return None;
+    }
+    let s = String::from_utf8_lossy(&o.stdout).trim().to_string();
+    (!s.is_empty()).then_some(s)
+}
+
+/// Enumerate selectable audio capture sources: default microphone, system output
+/// monitor, combined mic + system, individual running audio apps, and extra mics.
+pub fn audio_sources() -> Vec<AudioSource> {
+    let default_source = pactl_line(&["get-default-source"]);
+    let default_sink = pactl_line(&["get-default-sink"]);
+    let monitor = default_sink.as_ref().map(|s| format!("{s}.monitor"));
+
+    let mut out = vec![
+        AudioSource {
+            id: "mic:default".into(),
+            name: "Microphone".into(),
+            detail: "Default microphone input".into(),
+            kind: AudioSourceKind::Mic,
+            stream_index: None,
+            device: default_source.clone(),
+        },
+        AudioSource {
+            id: "system".into(),
+            name: "System sound".into(),
+            detail: "Desktop audio output".into(),
+            kind: AudioSourceKind::System,
+            stream_index: None,
+            device: monitor.clone(),
+        },
+        AudioSource {
+            id: "all".into(),
+            name: "Everything".into(),
+            detail: "Microphone + System sound".into(),
+            kind: AudioSourceKind::All,
+            stream_index: None,
+            device: monitor,
+        },
+    ];
+
+    // Individual active audio applications (PipeWire / PulseAudio sink-inputs).
+    let (playing, _) = ask();
+    for s in playing {
+        let detail = if !s.title.is_empty() && s.title != s.name {
+            s.title
+        } else if !s.binary.is_empty() {
+            s.binary
+        } else {
+            "Application audio".into()
+        };
+        out.push(AudioSource {
+            id: format!("app:{}", s.index),
+            name: s.name,
+            detail,
+            kind: AudioSourceKind::App,
+            stream_index: Some(s.index),
+            device: None,
+        });
+    }
+
+    // Extra hardware microphones beyond the default source.
+    if let Ok(o) = Command::new("timeout")
+        .args(["2", "pactl", "-f", "json", "list", "sources"])
+        .stdin(Stdio::null())
+        .stderr(Stdio::null())
+        .env("LC_ALL", "C.UTF-8")
+        .output()
+    {
+        if let Some(all) = Json::read(&String::from_utf8_lossy(&o.stdout)) {
+            for item in all.list() {
+                let dev = item.get("name").str();
+                if dev.is_empty() || dev.ends_with(".monitor") {
+                    continue;
+                }
+                if default_source.as_deref() == Some(dev) {
+                    continue;
+                }
+                let desc = item.get("description").str();
+                let name = if !desc.is_empty() { desc.to_string() } else { dev.to_string() };
+                out.push(AudioSource {
+                    id: format!("mic:{dev}"),
+                    name,
+                    detail: "Hardware microphone".into(),
+                    kind: AudioSourceKind::Mic,
+                    stream_index: None,
+                    device: Some(dev.to_string()),
+                });
+            }
+        }
+    }
+
+    out
+}
+
+/// Type text into the currently focused application using native Wayland/uinput/X11 tools.
+pub fn type_text(text: &str) -> Outcome {
+    if text.is_empty() {
+        return Ok(());
+    }
+    if engine::apps::runs("wtype") {
+        let ok = Command::new("wtype")
+            .arg("--")
+            .arg(text)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map_err(|e| e.to_string())?
+            .success();
+        if ok {
+            return Ok(());
+        }
+    }
+    if engine::apps::runs("ydotool") {
+        let ok = Command::new("ydotool")
+            .args(["type", "--"])
+            .arg(text)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map_err(|e| e.to_string())?
+            .success();
+        if ok {
+            return Ok(());
+        }
+    }
+    if engine::apps::runs("dotool") {
+        if let Ok(mut child) = Command::new("dotool")
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .spawn()
+        {
+            if let Some(mut stdin) = child.stdin.take() {
+                let clean = text.replace('\n', " ");
+                let _ = writeln!(stdin, "type {clean}");
+            }
+            if child.wait().is_ok_and(|s| s.success()) {
+                return Ok(());
+            }
+        }
+    }
+    if engine::apps::runs("xdotool") {
+        let ok = Command::new("xdotool")
+            .args(["type", "--clearmodifiers", "--"])
+            .arg(text)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .map_err(|e| e.to_string())?
+            .success();
+        if ok {
+            return Ok(());
+        }
+    }
+    Err("Install wtype or ydotool for direct auto-typing; text was copied to clipboard".into())
 }
 
 #[cfg(test)]

@@ -299,6 +299,11 @@ pub fn zlib(d: &[u8], limit: usize) -> Option<Vec<u8>> {
 }
 
 pub fn gunzip(d: &[u8]) -> Option<Vec<u8>> {
+    gunzip_limit(d, 64 << 20)
+}
+
+/// Decompress a gzip stream, refusing to grow past `limit` bytes.
+pub fn gunzip_limit(d: &[u8], limit: usize) -> Option<Vec<u8>> {
     let flags = *d.get(3)?;
     let mut i = 10;
     if flags & 4 != 0 {
@@ -312,7 +317,7 @@ pub fn gunzip(d: &[u8]) -> Option<Vec<u8>> {
     if flags & 2 != 0 {
         i += 2;
     }
-    inflate(d.get(i..)?, 64 << 20)
+    inflate(d.get(i..)?, limit)
 }
 
 /// Compress with a single pass of matching and the fixed codes: quick, and
