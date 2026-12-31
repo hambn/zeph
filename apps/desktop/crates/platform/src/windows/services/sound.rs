@@ -157,7 +157,7 @@ pub fn speak(language: &str, text: &str) -> Outcome {
 }
 
 pub fn audio_sources() -> Vec<AudioSource> {
-    let mut out = vec![
+    vec![
         AudioSource {
             id: "mic:default".into(),
             name: "Microphone".into(),
@@ -174,27 +174,7 @@ pub fn audio_sources() -> Vec<AudioSource> {
             stream_index: None,
             device: None,
         },
-        AudioSource {
-            id: "all".into(),
-            name: "Everything".into(),
-            detail: "Microphone + System sound".into(),
-            kind: AudioSourceKind::All,
-            stream_index: None,
-            device: None,
-        },
-    ];
-    let (playing, _) = ask();
-    for s in playing {
-        out.push(AudioSource {
-            id: format!("app:{}", s.index),
-            name: s.name,
-            detail: if !s.binary.is_empty() { s.binary } else { "Application audio".into() },
-            kind: AudioSourceKind::App,
-            stream_index: Some(s.index),
-            device: None,
-        });
-    }
-    out
+    ]
 }
 
 pub fn type_text(text: &str) -> Outcome {

@@ -42,6 +42,8 @@ fn page_words(n: Nav, name: &str) -> &'static str {
     match n {
         Nav::Setup => "install setup repair uninstall remove launcher background autostart",
         Nav::Shortcuts => "hotkeys keybindings keyboard",
+        Nav::Installed => "installed models voice OCR speech",
+        Nav::Storage => "model storage folders updates",
         Nav::Models => "models ml ai machine learning ocr enable disable downloaded recommended neural network",
         Nav::SttModels => "models stt speech to text voice transcribe dictate telegram tinyasr microphone enable disable downloaded recommended",
         Nav::TtsModels => "models tts text to speech voice speak read aloud piper neural enable disable downloaded recommended",
@@ -250,6 +252,7 @@ impl ControlApp {
                 v.extend(
                     page.prefs
                         .iter()
+                        .filter(|p|!p.key.ends_with(".models"))
                         .filter(|p| files_ocr || !matches!(p.key, "files.ocr_when" | "files.ocr_kinds" | "files.video_ocr"))
                         .map(|p| {
                             let more = match p.kind {
@@ -281,6 +284,8 @@ impl ControlApp {
                 v.extend(help::KEYS.iter().chain(help::FIRST).map(|&(name, keys, what)| ("In the launcher".into(), Row::new(name, what, Control::None).below(Below::Grid(vec![(name, keys)])))));
                 v
             }
+            Nav::Installed => all(self.installed_groups()).collect(),
+            Nav::Storage => all(self.storage_groups()).collect(),
             Nav::Models => all(self.models_page_for(engine::models::OCR)).collect(),
             Nav::SttModels => all(self.models_page_for(engine::models::STT)).collect(),
             Nav::TtsModels => all(self.models_page_for(engine::models::TTS)).collect(),

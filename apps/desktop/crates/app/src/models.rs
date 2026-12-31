@@ -185,3 +185,63 @@ mod tests {
         assert_eq!(chosen(&s), ["greek", "exact"]);
     }
 }
+
+/// A Piper model is useful only when a local synthesizer is present. Never
+/// download an executable or send the text to an online voice service.
+pub fn piper_available() -> bool {
+    static AVAILABLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *AVAILABLE.get_or_init(|| engine::apps::runs("piper"))
+}
+
+pub fn can_speak(set: &Settings) -> bool {
+    desk::system().speaks() || (prefs::on(set, TTS_ENABLED) && piper_available())
+}
+
+/// Called only on the slow lane, after the user requests speech. Use the
+/// platform voice for languages not covered by the selected local voice.
+pub fn speak(set: &Settings, language: &str, text: &str) -> Result<(), String> {
+    if !desk::pretending() && prefs::on(set, TTS_ENABLED) && piper_available() {
+        let ids = prefs::list(set, TTS_MODELS);
+        for dir in models::chosen(models::TTS, &ids) {
+            let voice = ml::tts::Voice::load_dir(&dir)?;
+            let base = |s: &str| s.split(['_', '-']).next().unwrap_or_default().to_lowercase();
+            if base(&voice.language) != base(language) {
+                continue;
+            }
+            return play_voice(&voice, text);
+        }
+    }
+    desk::system().speak(language, text)
+}
+
+fn play_voice(voice: &ml::tts::Voice, text: &str) -> Result<(), String> {
+    use std::{
+        io::Write,
+        process::{Command, Stdio},
+        sync::atomic::{AtomicU64, Ordering},
+    };
+    static ID: AtomicU64 = AtomicU64::new(0);
+    let file = dirs::cache().join(format!("voice-{}-{}.wav", std::process::id(), ID.fetch_add(1, Ordering::Relaxed)));
+    std::fs::File::create_new(&file).map_err(|e| e.to_string())?;
+    let result = (|| {
+        let mut proc = Command::new("piper")
+            .arg("--model")
+            .arg(&voice.model_path)
+            .arg("--config")
+            .arg(&voice.config_path)
+            .arg("--output_file")
+            .arg(&file)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::null())
+            .spawn()
+            .map_err(|e| format!("Cannot start Piper: {e}"))?;
+        let written = writeln!(proc.stdin.take().unwrap(), "{}", text.replace(['\n', '\r'], " "));
+        let status = proc.wait().map_err(|e| e.to_string())?;
+        if written.is_err() || !status.success() {
+            return Err("Piper could not read this voice".into());
+        }
+        desk::system().play(&file)
+    })();
+    let _ = std::fs::remove_file(file);
+    result
+}

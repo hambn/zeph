@@ -72,6 +72,14 @@ impl Tool for Ocr {
         canvas::draw(a, c)
     }
 
+    fn wheel(&self, a: &mut App, _: (f32, f32), dy: f32, _: bool) -> bool {
+        if !a.tools.ocr.reading() {
+            return false;
+        }
+        a.tools.ocr.doc.scroll(dy);
+        a.dirty = true;
+        true
+    }
     fn dragged(&self, a: &mut App, hit: &Hit, from: (f32, f32), to: (f32, f32)) {
         if *hit == Hit::OcrCanvas {
             canvas::dragged(a, from, to);
@@ -87,7 +95,7 @@ impl Tool for Ocr {
                 acts::paste(a);
                 true
             }
-            'a' if a.tools.ocr.has_canvas() && !a.tools.ocr.lines.is_empty() => {
+            'a' if a.tools.ocr.has_canvas() => {
                 a.tools.ocr.select_all();
                 a.dirty = true;
                 true
@@ -111,6 +119,7 @@ impl Tool for Ocr {
     fn bytes(&self, a: &App) -> usize {
         let s = &a.tools.ocr;
         let pic = |p: &Option<std::rc::Rc<paint::Picture>>| p.as_ref().map_or(0, |p| p.px.len() * 4);
-        pic(&s.source) + pic(&s.image) + s.full_text.heap()
+        let shared = matches!((&s.source,&s.image),(Some(a),Some(b)) if std::rc::Rc::ptr_eq(a,b));
+        pic(&s.source) + if shared { 0 } else { pic(&s.image) } + s.full_text.heap() + s.doc.bytes()
     }
 }

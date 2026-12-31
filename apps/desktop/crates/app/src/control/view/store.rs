@@ -1,10 +1,4 @@
-//! App-store style Model Marketplace (`Models → Marketplace`):
-//! - Search bar + scalable native dropdown pickers for Category & Registry
-//!   (Hugging Face, ModelScope, GitHub) — no cramped segmented controls.
-//! - Clean 2-column card grid with colored category badges, verified pills,
-//!   language tags, download sizes, and instant Get / Installed actions.
-//! - Rich Detail Sheet when clicking any card (Hero card, 4-column specs,
-//!   overview, language chips, files & Zeph compatibility, external link).
+//! Discover: a compact list with technical information on the detail page.
 
 use super::controls::write;
 use super::{RED, WARN, bar, column, over, page_view, turn};
@@ -12,15 +6,15 @@ use crate::control::models::BROWSE_DRAFT;
 use crate::control::{ControlApp, Do, Hit, Menu, Scrolls};
 use crate::prefs;
 use crate::ui::glyphs::Glyph;
-use crate::ui::kit::{CARD, FAINT, LINE, MUTED, TEXT};
+use crate::ui::kit::{CARD, FAINT, MUTED, TEXT};
 use engine::files;
 use engine::models::{Remote, SOURCES, STT, TTS};
 use paint::canvas::{Canvas, Color, Fill, Rect, rect};
 use paint::text::Weight;
 use std::sync::atomic::Ordering::Relaxed;
 
-const CARD_H: f32 = 166.0;
-const CARD_GAP: f32 = 12.0;
+const CARD_H: f32 = 68.0;
+const CARD_GAP: f32 = 6.0;
 
 fn kind_style(kind: &str) -> (Glyph, Color, &'static str, &'static str) {
     match kind {
@@ -32,7 +26,9 @@ fn kind_style(kind: &str) -> (Glyph, Color, &'static str, &'static str) {
 
 pub(super) fn draw(a: &mut ControlApp, c: &mut Canvas) {
     if let Some((kind, id)) = a.browse_detail.clone() {
-        if let Some(rm) = a.browse_results.iter().find(|r| r.kind == kind && r.id == id).cloned() {
+        if let Some(rm) =
+            a.browse_results.iter().find(|r| r.kind == kind && r.id == id && (r.kind != TTS || crate::models::piper_available())).cloned()
+        {
             detail(a, c, &rm);
             return;
         }
@@ -106,8 +102,9 @@ fn grid(a: &mut ControlApp, c: &mut Canvas) {
 
         y = progress_banner(a, c, x, y, w, view);
 
-        // 1. Sleek Marketplace Toolbar: Search field + Category dropdown + Registry dropdown.
-        let bar_h = 48.0;
+        // Move filters to their own row rather than covering the search field.
+        let stacked = w < 565.;
+        let bar_h = if stacked { 88. } else { 48. };
         let bar_r = rect(x, y, w, bar_h);
         c.fill_round(bar_r, 13.0, CARD);
         c.stroke_round(bar_r, 13.0, 1.0, Fill::Down(Color(0x1cffffff), Color(0x0affffff)));
@@ -118,9 +115,10 @@ fn grid(a: &mut ControlApp, c: &mut Canvas) {
         let gap = 8.0;
         let right_edge = bar_r.right() - 9.0;
 
-        let reg_r = rect(right_edge - reg_w, bar_r.y + 8.0, reg_w, 32.0);
-        let cat_r = rect(reg_r.x - gap - cat_w, bar_r.y + 8.0, cat_w, 32.0);
-        let btn_r = rect(cat_r.x - gap - search_btn_w, bar_r.y + 8.0, search_btn_w, 32.0);
+        let fy = bar_r.y + if stacked { 48. } else { 8. };
+        let reg_r = rect(right_edge - reg_w, fy, reg_w, 32.0);
+        let cat_r = rect(reg_r.x - gap - cat_w, fy, cat_w, 32.0);
+        let btn_r = rect(if stacked { right_edge } else { cat_r.x - gap } - search_btn_w, bar_r.y + 8.0, search_btn_w, 32.0);
         let input_r = rect(bar_r.x + 9.0, bar_r.y + 8.0, (btn_r.x - gap - (bar_r.x + 9.0)).max(120.0), 32.0);
 
         // Search box
@@ -132,7 +130,7 @@ fn grid(a: &mut ControlApp, c: &mut Canvas) {
         if !on {
             f.set(&query_now);
         }
-        write(a, c, rect(input_r.x + 30.0, input_r.y, input_r.w - 38.0, input_r.h), &f, on, "Search Hugging Face, TinyASR, Piper, OCR…", FAINT);
+        write(a, c, rect(input_r.x + 30.0, input_r.y, input_r.w - 38.0, input_r.h), &f, on, "Search by name or language", FAINT);
         a.hits.push((input_r, view, Hit::Text(BROWSE_DRAFT.into())));
 
         // Online search button
@@ -157,11 +155,7 @@ fn grid(a: &mut ControlApp, c: &mut Canvas) {
         }
 
         // Subheader count + Reset link
-        let count_text = if a.browse_searched {
-            format!("{} compatible models found · click any item for details", items.len())
-        } else {
-            format!("{} verified models · Hugging Face, ModelScope & GitHub · click any card for details", items.len())
-        };
+        let count_text = if a.browse_searched { format!("{} results", items.len()) } else { format!("{} curated models", items.len()) };
         a.kit.line(c, x + 4.0, y + 10.0, w - 90.0, &count_text, 12.5, Weight::Medium, MUTED);
         if filtered {
             let reset_r = rect(x + w - 76.0, y - 2.0, 72.0, 24.0);
@@ -172,14 +166,13 @@ fn grid(a: &mut ControlApp, c: &mut Canvas) {
         }
         y += 28.0;
 
-        // 2. 2-Column App Store Card Grid
         if items.is_empty() {
             let empty = rect(x, y, w, 112.0);
             c.fill_round(empty, 14.0, CARD);
             c.stroke_round(empty, 14.0, 1.0, Fill::Down(Color(0x1cffffff), Color(0x0affffff)));
-            let title = if busy { "Querying Hugging Face & registries…" } else { "No matching verified models" };
+            let title = if busy { "Querying Hugging Face & registries…" } else { "No matching models" };
             let sub = if busy {
-                "Only models compatible with Zeph's local runtimes are shown"
+                "Looking for matching models"
             } else {
                 "Try a broader keyword, switch Category/Registry above, or click Search to query online"
             };
@@ -194,18 +187,13 @@ fn grid(a: &mut ControlApp, c: &mut Canvas) {
             }
             y += empty.h + 14.0;
         } else {
-            let cols = if w >= 540.0 { 2 } else { 1 };
-            let cw = (w - (cols - 1) as f32 * CARD_GAP) / cols as f32;
-            let shown = items.len().min(60);
-            for (i, rm) in items.iter().take(shown).enumerate() {
-                let col = i % cols;
-                let row = i / cols;
-                let cr = rect(x + col as f32 * (cw + CARD_GAP), y + row as f32 * (CARD_H + CARD_GAP), cw, CARD_H);
+            for (i, rm) in items.iter().enumerate() {
+                let cr = rect(x, y + i as f32 * (CARD_H + CARD_GAP), w, CARD_H);
                 if cr.bottom() >= view.y - 40.0 && cr.y <= view.bottom() + 40.0 {
                     draw_card(a, c, rm, cr, view);
                 }
             }
-            let rows = shown.div_ceil(cols);
+            let rows = items.len();
             y += rows as f32 * (CARD_H + CARD_GAP) + 8.0;
         }
 
@@ -221,102 +209,29 @@ fn grid(a: &mut ControlApp, c: &mut Canvas) {
 }
 
 fn draw_card(a: &mut ControlApp, c: &mut Canvas, rm: &Remote, r: Rect, view: Rect) {
-    let (glyph, tint, cat_short, _) = kind_style(&rm.kind);
-    let here = a.is_model_installed(&rm.kind, &rm.id) || rm.is_here();
-    let card_hit = Hit::Do(Do::BrowseOpen(rm.kind.clone(), rm.id.clone()));
+    let (glyph, _, _, category) = kind_style(&rm.kind);
+    let here = a.is_model_installed(&rm.kind, &rm.id);
     let hover = over(a, r, view);
-
-    c.fill_round(r, 14.0, if hover { Color(0x18ffffff).mix(CARD, 0.55) } else { CARD });
-    c.stroke_round(
-        r,
-        14.0,
-        1.0,
-        if hover { Fill::Solid(tint.fade(0.45)) } else { Fill::Down(Color(0x1effffff), Color(0x0affffff)) },
-    );
-    // Register card click BEFORE inner action buttons so buttons sit on top in hit testing.
-    a.hits.push((r, view, card_hit));
-
-    // Top row: Icon badge + Title + Author/Registry + Category pill
-    let badge = rect(r.x + 14.0, r.y + 14.0, 36.0, 36.0);
-    c.fill_round(badge, 10.0, tint.fade(0.2));
-    c.stroke_round(badge, 10.0, 1.0, tint.fade(0.35));
-    a.kit.glyphs.center(c, glyph, badge, 18.0, tint);
-
-    let cat_w = a.kit.fonts.width(cat_short, 10.5, Weight::Medium) + 14.0;
-    let cat_r = rect(r.right() - 14.0 - cat_w, r.y + 14.0, cat_w, 19.0);
-    c.fill_round(cat_r, 9.5, tint.fade(0.22));
-    a.kit.middle(c, cat_r, cat_short, 10.5, Weight::Medium, tint.mix(Color::WHITE, 0.45));
-
-    let title_x = badge.right() + 11.0;
-    let title_room = (cat_r.x - title_x - 8.0).max(60.0);
-    a.kit.line(c, title_x, r.y + 24.0, title_room, &rm.name, 14.0, Weight::Medium, TEXT);
-    let sub = format!("{} · {}", rm.source, rm.author);
-    a.kit.line(c, title_x, r.y + 42.0, r.right() - title_x - 14.0, &sub, 11.5, Weight::Regular, MUTED);
-
-    // Description (2 lines)
-    let lines = a.kit.fonts.wrap(&rm.about, 12.2, Weight::Regular, r.w - 28.0, 2);
-    for (i, line) in lines.iter().enumerate() {
-        a.kit.line(c, r.x + 14.0, r.y + 68.0 + i as f32 * 16.5, r.w - 28.0, line, 12.2, Weight::Regular, MUTED);
-    }
-
-    // Metadata pills row (Runtime + Verified + top language)
-    let mut px = r.x + 14.0;
-    let py = r.y + 102.0;
-    let mut pills: Vec<(String, Color, Color)> = Vec::new();
-    pills.push((rm.runtime.clone(), Color(0x16ffffff), MUTED));
-    if rm.verified {
-        pills.push(("Verified".into(), Color::rgb(0x2f9e5b).fade(0.26), Color::rgb(0x7be0a5)));
-    }
-    if let Some(first_lang) = rm.languages.first() {
-        let extra = if rm.languages.len() > 1 {
-            format!("{} +{}", first_lang, rm.languages.len() - 1)
-        } else {
-            first_lang.clone()
-        };
-        pills.push((extra, Color(0x14ffffff), FAINT.mix(TEXT, 0.5)));
-    }
-    for (label, bg, fg) in pills {
-        let pw = a.kit.fonts.width(&label, 11.0, Weight::Medium) + 14.0;
-        if px + pw > r.right() - 14.0 {
-            break;
-        }
-        let pr = rect(px, py, pw, 20.0);
-        c.fill_round(pr, 6.0, bg);
-        a.kit.middle(c, pr, &label, 11.0, Weight::Medium, fg);
-        px += pw + 6.0;
-    }
-
-    // Footer divider + Size / Action button
-    c.fill_rect(rect(r.x + 14.0, r.bottom() - 40.0, r.w - 28.0, 1.0), LINE);
-    let fy = r.bottom() - 20.0;
-    let meta = if rm.size > 0 {
-        files::size(rm.size)
-    } else if rm.downloads > 0 {
-        format!("{} downloads", engine::models::browse::count(rm.downloads))
+    c.fill_round(r, 10., if hover { CARD.mix(Color::WHITE, 0.06) } else { CARD });
+    a.hits.push((r, view, Hit::Do(Do::BrowseOpen(rm.kind.clone(), rm.id.clone()))));
+    a.kit.glyphs.draw(c, glyph, r.x + 17., r.y + 24., 20., a.kit.accent);
+    let x = r.x + 52.;
+    let room = r.w - 230.;
+    a.kit.line(c, x, r.y + 23., room, &rm.name, 14., Weight::Medium, TEXT);
+    let lang = if rm.languages.is_empty() || rm.languages.iter().all(|l| rm.name.contains(l)) {
+        rm.source.to_owned()
     } else {
-        "Verified on install".into()
+        rm.languages.join(", ")
     };
-    a.kit.line(c, r.x + 14.0, fy, r.w - 130.0, &meta, 12.0, Weight::Medium, FAINT.mix(TEXT, 0.45));
-
-    if here {
-        let trash_r = rect(r.right() - 38.0, fy - 13.0, 26.0, 26.0);
-        let th = over(a, trash_r, view);
-        if th {
-            c.fill_round(trash_r, 7.0, RED.fade(0.24));
-        }
-        a.kit.glyphs.center(c, Glyph::Trash, trash_r, 14.5, if th { RED.mix(Color::WHITE, 0.4) } else { MUTED });
-        a.hits.push((trash_r, view, Hit::Do(Do::DropModel(rm.kind.clone(), rm.id.clone()))));
-
-        let inst_r = rect(trash_r.x - 74.0, fy - 12.0, 68.0, 24.0);
-        c.fill_round(inst_r, 7.0, Color::rgb(0x2f9e5b).fade(0.24));
-        a.kit.middle(c, inst_r, "Installed", 11.5, Weight::Medium, Color::rgb(0x8be9b2));
-    } else {
-        let get_r = rect(r.right() - 72.0, fy - 13.0, 58.0, 26.0);
-        let gh = over(a, get_r, view);
-        c.fill_round(get_r, 8.0, a.kit.accent.fade(if gh { 0.5 } else { 0.32 }));
-        a.kit.middle(c, get_r, "Get", 12.5, Weight::Medium, TEXT);
-        a.hits.push((get_r, view, Hit::Do(Do::GetRemote(rm.kind.clone(), rm.id.clone()))));
+    a.kit.line(c, x, r.y + 45., room, &format!("{category}  ·  {lang}"), 12.5, Weight::Regular, MUTED);
+    let size = if rm.size > 0 { files::size(rm.size) } else { "Size unknown".into() };
+    a.kit.right(c, r.right() - 102., r.y + 34., 85., &size, 12., Weight::Regular, MUTED);
+    let get = rect(r.right() - 90., r.y + 19., 76., 30.);
+    if !here {
+        c.fill_round(get, 8., a.kit.accent.fade(if over(a, get, view) { 0.42 } else { 0.24 }));
+        a.hits.push((get, view, Hit::Do(Do::GetRemote(rm.kind.clone(), rm.id.clone()))));
     }
+    a.kit.middle(c, get, if here { "Installed" } else { "Install" }, 12.5, Weight::Medium, if here { MUTED } else { TEXT });
 }
 
 fn detail(a: &mut ControlApp, c: &mut Canvas, rm: &Remote) {
@@ -334,7 +249,7 @@ fn detail(a: &mut ControlApp, c: &mut Canvas, rm: &Remote) {
         let bh = over(a, back_r, view);
         c.fill_round(back_r, 8.0, Color(if bh { 0x26ffffff } else { 0x16ffffff }));
         a.kit.glyphs.draw(c, Glyph::Back, back_r.x + 8.0, back_r.y + 8.0, 14.0, TEXT);
-        a.kit.line(c, back_r.x + 26.0, back_r.y + 15.0, 126.0, "Back to Marketplace", 12.5, Weight::Medium, TEXT);
+        a.kit.line(c, back_r.x + 26.0, back_r.y + 15.0, 126.0, "Back to Discover", 12.5, Weight::Medium, TEXT);
         a.hits.push((back_r, view, Hit::Do(Do::BrowseBack)));
 
         let open_label = format!("Open on {}", rm.source);
@@ -377,11 +292,11 @@ fn detail(a: &mut ControlApp, c: &mut Canvas, rm: &Remote) {
         // Badges under repo
         let mut bx = tx;
         let by = hero.y + 70.0;
-        if rm.verified {
-            let vw = a.kit.fonts.width("Verified for Zeph", 11.5, Weight::Medium) + 16.0;
+        if rm.curated {
+            let vw = a.kit.fonts.width("Curated", 11.5, Weight::Medium) + 16.0;
             let vr = rect(bx, by, vw, 20.0);
             c.fill_round(vr, 6.0, Color::rgb(0x2f9e5b).fade(0.28));
-            a.kit.middle(c, vr, "Verified for Zeph", 11.5, Weight::Medium, Color::rgb(0x8be9b2));
+            a.kit.middle(c, vr, "Curated", 11.5, Weight::Medium, Color::rgb(0x8be9b2));
             bx += vw + 6.0;
         }
         let lw = a.kit.fonts.width(&rm.license, 11.5, Weight::Medium) + 16.0;
@@ -395,7 +310,11 @@ fn detail(a: &mut ControlApp, c: &mut Canvas, rm: &Remote) {
             let rh = over(a, rem_r, view);
             c.fill_round(rem_r, 9.0, RED.fade(if rh { 0.34 } else { 0.22 }));
             a.kit.middle(c, rem_r, "Remove", 13.0, Weight::Medium, RED.mix(Color::WHITE, 0.35));
-            a.hits.push((rem_r, view, Hit::Do(Do::DropModel(rm.kind.clone(), rm.id.clone()))));
+            a.hits.push((
+                rem_r,
+                view,
+                Hit::Do(Do::Ask(format!("Remove {}?", rm.name), "Remove", Box::new(Do::DropModel(rm.kind.clone(), rm.id.clone())))),
+            ));
 
             let inst_r = rect(rem_r.x - 84.0, hero.y + 37.0, 76.0, 32.0);
             c.fill_round(inst_r, 9.0, Color::rgb(0x2f9e5b).fade(0.24));
@@ -432,7 +351,8 @@ fn detail(a: &mut ControlApp, c: &mut Canvas, rm: &Remote) {
         // 4. Overview & Supported Languages Card
         let overview = if !rm.details.is_empty() { &rm.details } else { &rm.about };
         let desc_lines = a.kit.fonts.wrap(overview, 13.0, Weight::Regular, w - 36.0, 6);
-        let lang_h = if rm.languages.is_empty() { 0.0 } else { 54.0 };
+        let languages = a.kit.fonts.wrap(&rm.languages.join(", "), 13., Weight::Regular, w - 36., usize::MAX);
+        let lang_h = if rm.languages.is_empty() { 0.0 } else { 36.0 + languages.len() as f32 * 19. };
         let about_h = 46.0 + desc_lines.len() as f32 * 19.0 + lang_h;
         let about_r = rect(x, y, w, about_h);
         c.fill_round(about_r, 14.0, CARD);
@@ -447,17 +367,9 @@ fn detail(a: &mut ControlApp, c: &mut Canvas, rm: &Remote) {
             dy += 8.0;
             a.kit.line(c, about_r.x + 18.0, dy, w - 36.0, "Supported languages", 12.0, Weight::Medium, FAINT);
             dy += 14.0;
-            let mut lx = about_r.x + 18.0;
-            for lang in &rm.languages {
-                let lw = a.kit.fonts.width(lang, 12.0, Weight::Medium) + 18.0;
-                if lx + lw > about_r.right() - 18.0 {
-                    break;
-                }
-                let lr = rect(lx, dy, lw, 24.0);
-                c.fill_round(lr, 12.0, tint.fade(0.18));
-                c.stroke_round(lr, 12.0, 1.0, tint.fade(0.32));
-                a.kit.middle(c, lr, lang, 12.0, Weight::Medium, TEXT);
-                lx += lw + 6.0;
+            for line in languages {
+                dy += 19.;
+                a.kit.line(c, about_r.x + 18., dy - 10., w - 36., &line, 13., Weight::Regular, TEXT);
             }
         }
         y += about_h + 14.0;
@@ -481,7 +393,7 @@ fn detail(a: &mut ControlApp, c: &mut Canvas, rm: &Remote) {
             compat_r.x + 18.0,
             cy,
             w - 36.0,
-            "Compatibility check: Zeph verifies checksums and loads every model into its local runtime before installing.",
+            "Files are checked during installation. Community uploads are not endorsed by Zeph.",
             12.2,
             Weight::Regular,
             Color::rgb(0x8be9b2),

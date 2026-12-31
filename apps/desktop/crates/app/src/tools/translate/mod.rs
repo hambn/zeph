@@ -8,7 +8,6 @@ pub mod panel;
 mod state;
 pub use state::{State, Translated, source};
 
-use crate::desk;
 use crate::help::Page;
 use crate::help::demo::Scene;
 use crate::item::{About, Mode, Row};
@@ -78,7 +77,7 @@ impl Tool for Translate {
     fn enter(&self, a: &mut App) {
         a.tools.translate.languages = list::by_use(a);
         a.tools.translate.from = None;
-        a.world.speaks = desk::system().speaks();
+        a.world.speaks = crate::models::can_speak(&a.world.set);
     }
 
     fn chord(&self, a: &mut App, letter: char, mods: Mods) -> bool {

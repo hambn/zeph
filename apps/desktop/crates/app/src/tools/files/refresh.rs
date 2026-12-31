@@ -32,10 +32,9 @@ impl App {
             return None;
         }
         // Respect the user's idle memory cap: do not spawn background workers
-        // while closed if an idle RAM cap is active and background OCR isn't
-        // explicitly opted in.
+        // while closed if an idle RAM cap is active.
         let idle_capped = prefs::memory_bytes(&self.world.set, "memory.idle").is_some();
-        if idle_capped && prefs::get(&self.world.set, "files.ocr_when") != "Always in background" {
+        if idle_capped {
             return None;
         }
         let now = Instant::now();
@@ -46,7 +45,7 @@ impl App {
         self.tools.files.next = Some(now + every(self));
         if !sys::on_battery() {
             if files::stale() {
-                self.index();
+                self.index_background();
             } else {
                 // What takes long is not done more often than that.
                 self.follow_background(every(self).max(Duration::from_secs(3600)));

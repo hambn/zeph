@@ -6,6 +6,7 @@ mod daemon;
 mod talk;
 mod window;
 pub mod worker;
+pub mod recording;
 pub use talk::{launch, open, quit, tell, told, waits};
 
 use crate::here::{self, door, setup};
@@ -20,6 +21,7 @@ Zeph, a launcher, search and set of quick tools.
   zeph show [MODE [TEXT]]
                        show it, in a mode and with a text if you name them
   zeph hide            hide it
+  zeph dictate         start microphone dictation; repeat to copy and close
   zeph settings [PAGE] set it up, change how it works, update it
   zeph config [files]  print everything that can be set, as a file of settings
                        with what each can be, or where these files are
@@ -39,7 +41,7 @@ pub fn main(args: &[String]) {
     }
     match first {
         "worker" => worker::main(args.get(1..).unwrap_or_default()),
-        "toggle" | "hide" | "quit" | "daemon" => launcher(first),
+        "toggle" | "hide" | "quit" | "daemon" | "dictate" => launcher(first),
         "show" => {
             // A line of its own ends what is said.
             let text = args.get(2..).unwrap_or_default().join(" ").replace('\n', " ");

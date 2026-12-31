@@ -5,3 +5,8 @@
 pub mod linux;
 #[cfg(windows)]
 pub mod windows;
+
+#[cfg(target_os="linux")]
+pub use linux::capture;
+#[cfg(windows)]
+pub use windows::capture;

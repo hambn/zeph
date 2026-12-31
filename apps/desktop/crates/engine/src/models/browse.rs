@@ -61,8 +61,8 @@ pub struct Remote {
     pub url: String,
     pub downloads: u64,
     pub likes: u64,
-    /// True for officially verified Zeph-compatible models.
-    pub verified: bool,
+    /// Part of the hand-picked catalog, not a runtime test or publisher guarantee.
+    pub curated: bool,
     /// Explicit pinned file list for curated entries from monorepos.
     pub direct_files: Vec<DirectFile>,
 }
@@ -85,8 +85,8 @@ impl Remote {
     /// Where in Zeph this model can be used.
     pub fn used_in(&self) -> &'static str {
         match self.kind.as_str() {
-            STT => "Live Speech to text tool (microphone, per-app, system audio & direct typing)",
-            TTS => "Local neural voice reading aloud in Translate, Dictionary, OCR and Speech to text",
+            STT => "Speech to text · available inputs depend on your operating system",
+            TTS => "Read aloud with the local Piper executable for matching languages",
             _ => "OCR tool (screen capture & crop), Files search (images, PDFs, videos, docs) and Clipboard",
         }
     }
@@ -169,7 +169,7 @@ fn tinyasr_entry(
         name: name.into(),
         about: about.into(),
         details: format!(
-            "Official Telegram TinyASR INT4 Zipformer/Zapformer streaming speech recognition model ({file_stem}.tzf.gz) paired with Silero VAD. Runs 100% locally on CPU with live streaming partials, automatic punctuation, capitalization, end-of-turn detection, and word-level timestamps in ~40 MB RAM."
+            "Official Telegram TinyASR INT4 Zipformer/Zapformer streaming speech recognition model ({file_stem}.tzf.gz) paired with Silero VAD. Runs 100% locally on CPU with live streaming partials, automatic punctuation, capitalization, end-of-turn detection, and word-level timestamps on this computer."
         ),
         source,
         kind: STT.into(),
@@ -179,8 +179,8 @@ fn tinyasr_entry(
         size: size + TINYASR_VAD_SIZE,
         url: url.into(),
         downloads: 0,
-        likes: 3433,
-        verified: true,
+        likes: 0,
+        curated: true,
         direct_files: vec![
             DirectFile {
                 target: "model.tzf.gz".into(),
@@ -228,7 +228,7 @@ fn piper_entry(
         url: format!("https://huggingface.co/rhasspy/piper-voices/tree/main/{path}"),
         downloads: 0,
         likes: 1200,
-        verified: true,
+        curated: true,
         direct_files: vec![
             DirectFile {
                 target: "voice.onnx".into(),
@@ -304,7 +304,7 @@ pub fn curated_extra(kind_filter: &str) -> Vec<Remote> {
                 name: (*name).into(),
                 about: (*about).into(),
                 details: format!(
-                    "Verified PaddleOCR v5 ONNX recognition network hosted on Hugging Face ({repo}). Automatically paired with Zeph's shared PP-OCRv6 text detector and verified by running a live probe tensor before installation."
+                    "PaddleOCR v5 ONNX recognition network hosted on Hugging Face ({repo}). Automatically paired with Zeph's shared PP-OCRv6 text detector and verified by running a live probe tensor before installation."
                 ),
                 source: SOURCES[1],
                 kind: OCR.into(),
@@ -315,7 +315,7 @@ pub fn curated_extra(kind_filter: &str) -> Vec<Remote> {
                 url: format!("https://huggingface.co/{repo}"),
                 downloads: 0,
                 likes: 0,
-                verified: true,
+                curated: true,
                 direct_files: Vec::new(),
             });
         }
@@ -341,7 +341,7 @@ pub fn curated_extra(kind_filter: &str) -> Vec<Remote> {
 
 /// Search online registries (Hugging Face, ModelScope, GitHub) across one or all
 /// model categories, strictly filtering to Zeph-compatible architectures.
-pub fn search(kind_filter: &str, source_filter: &str, query: &str) -> Result<Vec<Remote>, String> {
+pub fn search(kind_filter: &str, source_filter: &str, query: &str, include_voices:bool) -> Result<Vec<Remote>, String> {
     let want_kind = kind_filter_key(kind_filter);
     let q = query.trim();
     let all_sources = source_filter.is_empty() || source_filter == SOURCES[0];
@@ -373,7 +373,7 @@ pub fn search(kind_filter: &str, source_filter: &str, query: &str) -> Result<Vec
                 Err(e) => errors.push(e),
             }
         }
-        if want_kind.is_none() || want_kind == Some(TTS) {
+        if include_voices && (want_kind.is_none() || want_kind == Some(TTS)) {
             match search_hf_tts(q) {
                 Ok(v) => {
                     any_ok = true;
@@ -437,8 +437,8 @@ pub fn search(kind_filter: &str, source_filter: &str, query: &str) -> Result<Vec
         }
     }
     dedup.sort_by(|a, b| {
-        b.verified
-            .cmp(&a.verified)
+        b.curated
+            .cmp(&a.curated)
             .then_with(|| b.downloads.cmp(&a.downloads))
             .then_with(|| b.likes.cmp(&a.likes))
             .then_with(|| a.name.cmp(&b.name))
@@ -519,19 +519,18 @@ pub(crate) fn parse_hf_ocr(body: &str) -> Vec<Remote> {
         if !has_onnx || !is_compatible_ocr_repo(&lower) {
             continue;
         }
-        let is_paddle = lower.starts_with("paddlepaddle/");
         let author = repo.split('/').next().unwrap_or("Hugging Face").to_string();
         let downloads = item.get("downloads").num().unwrap_or(0.0).max(0.0) as u64;
         let likes = item.get("likes").num().unwrap_or(0.0).max(0.0) as u64;
         let license = tags
             .iter()
             .find_map(|t| t.strip_prefix("license:"))
-            .unwrap_or("Apache-2.0")
+            .unwrap_or("Unknown")
             .to_uppercase();
         let about = if downloads > 0 {
-            format!("{} downloads · Compatible PP-OCR ONNX recognition model", count(downloads))
+            format!("{} downloads · PP-OCR ONNX candidate", count(downloads))
         } else {
-            "Compatible PP-OCR ONNX recognition model on Hugging Face".into()
+            "PP-OCR ONNX candidate on Hugging Face".into()
         };
         out.push(Remote {
             id: slug(repo),
@@ -549,7 +548,7 @@ pub(crate) fn parse_hf_ocr(body: &str) -> Vec<Remote> {
             url: format!("https://huggingface.co/{repo}"),
             downloads,
             likes,
-            verified: is_paddle,
+            curated: false,
             direct_files: Vec::new(),
         });
     }
@@ -585,13 +584,13 @@ pub(crate) fn parse_hf_stt(body: &str) -> Vec<Remote> {
             source: SOURCES[1],
             kind: STT.into(),
             runtime: "TinyASR INT4".into(),
-            license: "Apache-2.0".into(),
+            license: "Unknown".into(),
             languages: Vec::new(),
             size: 0,
             url: format!("https://huggingface.co/{repo}"),
             downloads,
             likes,
-            verified: false,
+            curated: false,
             direct_files: Vec::new(),
         });
     }
@@ -631,13 +630,13 @@ pub(crate) fn parse_hf_tts(body: &str) -> Vec<Remote> {
             source: SOURCES[1],
             kind: TTS.into(),
             runtime: "Piper VITS ONNX".into(),
-            license: "MIT".into(),
+            license: "Unknown".into(),
             languages: Vec::new(),
             size: 0,
             url: format!("https://huggingface.co/{repo}"),
             downloads,
             likes,
-            verified: false,
+            curated: false,
             direct_files: Vec::new(),
         });
     }
@@ -678,13 +677,13 @@ pub(crate) fn parse_modelscope(body: &str) -> Vec<Remote> {
             source: SOURCES[2],
             kind: OCR.into(),
             runtime: "PP-OCR ONNX".into(),
-            license: "Apache-2.0".into(),
+            license: "Unknown".into(),
             languages: Vec::new(),
             size: 0,
             url: format!("https://www.modelscope.cn/models/{repo}"),
             downloads,
             likes,
-            verified: false,
+            curated: false,
             direct_files: Vec::new(),
         });
     }
@@ -1079,10 +1078,11 @@ mod tests {
         let found = parse_hf_ocr(json);
         assert_eq!(found.len(), 2);
         assert_eq!(found[0].id, "paddlepaddle-latin-pp-ocrv5-mobile-rec-onnx");
-        assert!(found[0].verified);
+        assert!(!found[0].curated);
+        assert_eq!(found[0].license,"UNKNOWN");
         assert_eq!(found[0].source, "Hugging Face");
         assert_eq!(found[1].repo, "community/rapidocr-ja-onnx");
-        assert!(!found[1].verified);
+        assert!(!found[1].curated);
     }
 
     #[test]

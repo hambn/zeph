@@ -94,10 +94,11 @@ pub fn ocr_clip(a: &mut App, id: u64) {
     } else {
         Vec::new()
     };
+    let ticket=worker::ocr_ticket();
     a.kit.work.run(Lane::Slow, load::billed_to(Mode::Clipboard, move || {
         sys::lower_priority();
         let text = if let Some(path) = image_path {
-            worker::ocr_image_file(&path, &folders).unwrap_or_default()
+            worker::ocr_image_file(ticket, &path, &folders).unwrap_or_default()
         } else {
             let mut joined = Vec::new();
             for p in &files {
@@ -107,7 +108,7 @@ pub fn ocr_clip(a: &mut App, id: u64) {
                 if std::fs::metadata(p).is_ok_and(|m| m.len() > MAX_CLIP_FILE) {
                     continue;
                 }
-                if let Ok(t) = worker::ocr_file_text(p, &folders, VideoOcr::Off) {
+                if let Ok(t) = worker::ocr_file_text(ticket, p, &folders, VideoOcr::Off) {
                     let t = t.trim();
                     if !t.is_empty() {
                         joined.push(t.to_string());
@@ -117,6 +118,7 @@ pub fn ocr_clip(a: &mut App, id: u64) {
             joined.join("\n")
         };
         Some(Box::new(move |a: &mut App| {
+            if !ticket.current() || !a.tools.clipboard.ocr {a.tools.clipboard.attempted.remove(&id);return;}
             if !text.trim().is_empty() {
                 a.tools.clipboard.clips.set_ocr(id, text);
                 if a.mode == Mode::Clipboard {

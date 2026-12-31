@@ -42,9 +42,9 @@ pub(super) fn head(a: &mut ControlApp, c: &mut Canvas) {
     let room = (right - taken - x - 56.0).min(if a.tool().is_some() { 300.0 } else { 460.0 });
     let off_note = match a.at {
         Nav::Models => "Turned off: OCR is disabled everywhere (Files, Clipboard and the OCR tool)",
-        Nav::SttModels => "Turned off: Speech to text is disabled everywhere and uses zero resources",
+        Nav::SttModels => "Speech recognition is off",
         Nav::TtsModels => "Turned off: Local Text-to-Speech voices are disabled",
-        _ => "Turned off: not listed, not loaded, and it costs nothing",
+        _ => "Off · switch on to configure",
     };
     a.kit.line(c, x + 44.0, y + 12.0, room, if on { about } else { off_note }, 13.0, Weight::Regular, MUTED);
     if let Some(k) = key {

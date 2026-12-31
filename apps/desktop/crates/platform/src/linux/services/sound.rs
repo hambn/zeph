@@ -100,6 +100,9 @@ fn pactl_line(args: &[&str]) -> Option<String> {
 /// Enumerate selectable audio capture sources: default microphone, system output
 /// monitor, combined mic + system, individual running audio apps, and extra mics.
 pub fn audio_sources() -> Vec<AudioSource> {
+    if !engine::apps::runs("parec") {
+        return if engine::apps::runs("pw-record") {vec![AudioSource{id:"mic:default".into(),name:"Microphone".into(),detail:"Default microphone input".into(),kind:AudioSourceKind::Mic,stream_index:None,device:None}]}else{vec![]};
+    }
     let default_source = pactl_line(&["get-default-source"]);
     let default_sink = pactl_line(&["get-default-sink"]);
     let monitor = default_sink.as_ref().map(|s| format!("{s}.monitor"));
@@ -151,6 +154,7 @@ pub fn audio_sources() -> Vec<AudioSource> {
         });
     }
 
+    out.retain(|s|!matches!(s.kind,AudioSourceKind::System|AudioSourceKind::All)||s.device.is_some());
     // Extra hardware microphones beyond the default source.
     if let Ok(o) = Command::new("timeout")
         .args(["2", "pactl", "-f", "json", "list", "sources"])

@@ -7,6 +7,8 @@ use std::rc::Rc;
 
 #[derive(Default)]
 pub struct State {
+    pub doc: crate::ui::result::Document,
+    pub original: bool,
     /// Original uncropped image (kept so the user can re-crop anytime).
     pub source: Option<Rc<Picture>>,
     /// Currently displayed image (either `source` or a cropped region of it).
@@ -36,7 +38,7 @@ pub struct State {
 
 impl State {
     pub fn has_canvas(&self) -> bool {
-        self.image.is_some() || self.source.is_some()
+        self.image.is_some() || self.source.is_some() || !self.full_text.is_empty() || !self.lines.is_empty()
     }
 
     pub fn display_image(&self) -> Option<&Rc<Picture>> {
@@ -44,6 +46,8 @@ impl State {
     }
 
     pub fn clear(&mut self) {
+        self.doc = Default::default();
+        self.original = false;
         self.source = None;
         self.image = None;
         self.label.clear();
@@ -60,7 +64,11 @@ impl State {
     }
 
     pub fn select_all(&mut self) {
-        self.selected = (0..self.lines.len()).collect();
+        if self.reading() {
+            self.doc.all();
+        } else {
+            self.selected = (0..self.lines.len()).collect();
+        }
     }
 
     pub fn toggle_line(&mut self, i: usize, additive: bool) {
@@ -83,7 +91,19 @@ impl State {
 
     /// Returns the currently selected text lines joined by newlines, or all
     /// detected lines / extracted file text when nothing is specifically selected.
+    pub fn reading(&self) -> bool {
+        !self.cropping && !self.original && !self.doc.active().is_empty()
+    }
+    pub fn update_document(&mut self) {
+        self.original = false;
+        self.doc = Default::default();
+        let text = if self.full_text.trim().is_empty() { self.active_text() } else { self.full_text.clone() };
+        self.doc.set(text);
+    }
     pub fn active_text(&self) -> String {
+        if self.reading() {
+            return self.doc.active().to_owned();
+        }
         if !self.selected.is_empty() {
             let mut idx = self.selected.clone();
             idx.sort_unstable();
@@ -97,13 +117,7 @@ impl State {
                 .join("\n");
         }
         if !self.lines.is_empty() {
-            return self
-                .lines
-                .iter()
-                .map(|s| s.text.trim())
-                .filter(|t| !t.is_empty())
-                .collect::<Vec<_>>()
-                .join("\n");
+            return self.lines.iter().map(|s| s.text.trim()).filter(|t| !t.is_empty()).collect::<Vec<_>>().join("\n");
         }
         self.full_text.trim().to_string()
     }
@@ -132,11 +146,7 @@ mod tests {
     use ml::ocr::Line;
 
     fn seen(text: &str) -> Seen {
-        Seen {
-            line: Line { middle: (50.0, 10.0), way: (1.0, 0.0), long: 80.0, high: 16.0 },
-            text: text.into(),
-            sure: 0.99,
-        }
+        Seen { line: Line { middle: (50.0, 10.0), way: (1.0, 0.0), long: 80.0, high: 16.0 }, text: text.into(), sure: 0.99 }
     }
 
     #[test]
@@ -162,4 +172,17 @@ mod tests {
         assert_eq!(c.px[0], 6 * 20 + 5);
         assert!(crop_picture(&p, 5, 5, 7, 7).is_none());
     }
+}
+
+#[cfg(test)]
+#[test]
+fn text_without_a_preview_is_a_full_document() {
+    let mut state = State::default();
+    state.full_text = (1..=100).map(|i| format!("Line {i}\n")).collect();
+    state.update_document();
+    assert!(state.has_canvas() && state.reading());
+    state.select_all();
+    assert!(state.active_text().contains("Line 100"));
+    state.clear();
+    assert!(!state.has_canvas());
 }

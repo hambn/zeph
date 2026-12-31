@@ -1,6 +1,7 @@
 //! Windows as a desktop to run on, spoken to directly: its own libraries, and
 //! nothing in between.
 
+pub mod capture;
 pub mod client;
 pub mod links;
 mod services;

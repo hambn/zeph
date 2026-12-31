@@ -1,9 +1,9 @@
 //! What the launcher in the background says about itself, for the page that
 //! shows it.
 
-use crate::{desk, run};
 use crate::item::{MODES, Mode};
 use crate::load::{SLOTS, WAITS, slot};
+use crate::{desk, run};
 use std::collections::VecDeque;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -21,6 +21,10 @@ pub struct Sample {
     pub letters: u64,
     pub pictures: u64,
     pub models: u64,
+    pub workers: [i32; 2],
+    pub recording: bool,
+    pub worker_memory: u64,
+    pub limit: Option<String>,
     pub all: host::system::Figures,
     /// This window's own.
     pub here: host::system::Figures,
@@ -41,6 +45,10 @@ impl Sample {
                 }
                 "letters" => s.letters = n(1),
                 "pictures" => s.pictures = n(1),
+                "workers" => {
+                    s.workers = [n(1) as i32, n(2) as i32];
+                    s.recording = n(3) != 0;
+                }
                 "models" => s.models = n(1),
                 _ => {}
             }
@@ -64,6 +72,13 @@ pub fn ask() -> Option<Sample> {
     }
     let mut s = Sample::read(&run::told()?)?;
     s.all = desk::system().figures(s.pid)?;
+    s.worker_memory = s.workers.iter().filter(|p| **p > 0).filter_map(|p| desk::system().figures(*p)).map(|f| f.memory).sum();
+    #[cfg(target_os = "linux")]
+    if let Ok(group) = std::fs::read_to_string(format!("/proc/{}/cgroup", s.pid)) {
+        if let Some(path) = group.lines().find_map(|l| l.strip_prefix("0::/")) {
+            s.limit = std::fs::read_to_string(std::path::Path::new("/sys/fs/cgroup").join(path).join("memory.max")).ok().map(|v| v.trim().to_owned());
+        }
+    }
     s.here = desk::system().figures(std::process::id() as i32).unwrap_or_default();
     Some(s)
 }
@@ -101,7 +116,17 @@ impl Watch {
 
     /// A while of nothing much, for a picture.
     pub fn pretend(&mut self) {
-        self.cpu = (0..SEEN).map(|i| if (20..26).contains(&i) { 0.02 + 0.012 * (i % 3) as f32 } else if i % 17 == 0 { 0.002 } else { 0.0 }).collect();
+        self.cpu = (0..SEEN)
+            .map(|i| {
+                if (20..26).contains(&i) {
+                    0.02 + 0.012 * (i % 3) as f32
+                } else if i % 17 == 0 {
+                    0.002
+                } else {
+                    0.0
+                }
+            })
+            .collect();
         self.memory = (0..SEEN).map(|i| if (20..30).contains(&i) { 27e6 } else { 21.4e6 }).collect();
     }
 }
@@ -113,6 +138,10 @@ fn sample() -> Sample {
         letters: 1_900_000,
         pictures: 3_400_000,
         models: 0,
+        workers: [0; 2],
+        recording: false,
+        worker_memory: 0,
+        limit: None,
         all: host::system::Figures { memory: 21_400_000, cpu: 3.42, threads: 3, age: 7_420.0 },
         here: host::system::Figures { memory: 24_800_000, cpu: 0.61, threads: 2, age: 31.0 },
     };
@@ -130,7 +159,9 @@ mod tests {
     use super::*;
     #[test]
     fn a_report_is_read_back() {
-        let s = Sample::read("pid\t42\nslot\t1\t2500000\t3\t900\nletters\t7\npictures\t8\nmodels\t1234\n").unwrap();
+        let s = Sample::read("pid\t42\nslot\t1\t2500000\t3\t900\nletters\t7\npictures\t8\nmodels\t1234\nworkers\t15\t0\t1\n").unwrap();
+        assert_eq!(s.workers, [15, 0]);
+        assert!(s.recording);
         assert_eq!((s.pid, s.letters, s.pictures, s.models), (42, 7, 8, 1234));
         assert_eq!(s.of(Mode::Apps), Slot { seconds: 2.5, opened: 3, bytes: 900 });
         assert!(Sample::read("nothing").is_none());

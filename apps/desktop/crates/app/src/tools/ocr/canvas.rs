@@ -10,7 +10,7 @@ use crate::item::Act;
 use crate::launcher::view::PAGE;
 use crate::launcher::{App, Hit};
 use crate::ui::glyphs::Glyph;
-use crate::ui::kit::{FAINT, MUTED, TEXT};
+use crate::ui::kit::TEXT;
 use host::{Host, Key, Mods};
 use paint::canvas::{Canvas, Color, Fill, Rect, rect};
 use paint::glass::Glass;
@@ -18,7 +18,7 @@ use paint::text::Weight;
 use std::rc::Rc;
 
 /// Height reserved at the bottom of `PAGE` for selected-text preview + action bar.
-const BAR_H: f32 = 72.0;
+const BAR_H: f32 = 32.0;
 const GAP: f32 = 8.0;
 
 fn fit_rect(bounds: Rect, iw: usize, ih: usize) -> Rect {
@@ -52,7 +52,10 @@ pub fn draw(a: &mut App, c: &mut Canvas) -> bool {
     c.fill_round(stage, 13.0, Color(0x36000000));
     c.stroke_round(stage, 13.0, 1.0, Fill::Down(Color(0x1cffffff), Color(0x0affffff)));
 
-    if let Some(pic) = a.tools.ocr.display_image().cloned() {
+    if a.tools.ocr.reading() {
+        a.pointer.hits.push((stage, Hit::OcrCanvas));
+        a.tools.ocr.doc.draw(&mut a.kit, c, stage, false);
+    } else if let Some(pic) = a.tools.ocr.display_image().cloned() {
         let inner = rect(stage.x + 8.0, stage.y + 8.0, stage.w - 16.0, stage.h - 16.0);
         let dest = fit_rect(inner, pic.w, pic.h);
         a.tools.ocr.image_rect = dest;
@@ -128,14 +131,6 @@ pub fn draw(a: &mut App, c: &mut Canvas) -> bool {
                 }
             }
         }
-    } else if !a.tools.ocr.full_text.is_empty() {
-        // Text-only result (e.g. file without previewable image).
-        let text = a.tools.ocr.full_text.clone();
-        let mut y = stage.y + 18.0;
-        for line in text.lines().take(16) {
-            a.kit.line(c, stage.x + 16.0, y, stage.w - 32.0, line, 13.5, Weight::Regular, TEXT);
-            y += 22.0;
-        }
     }
 
     // Status pill while OCR is running or on error.
@@ -159,28 +154,6 @@ pub fn draw(a: &mut App, c: &mut Canvas) -> bool {
         a.pointer.doings.push(Act::Settings("models".into()));
     }
 
-    // Bottom preview + quick-action bar.
-    c.fill_round(bar, 13.0, Color(0x36000000));
-    c.stroke_round(bar, 13.0, 1.0, Fill::Down(Color(0x1cffffff), Color(0x0affffff)));
-    a.pointer.hits.push((bar, Hit::Solid));
-
-    let preview = if a.tools.ocr.cropping {
-        format!("{} · Drag to select crop area, or click Read full", a.tools.ocr.label)
-    } else if a.tools.ocr.busy {
-        format!("{} · Running OCR…", a.tools.ocr.label)
-    } else {
-        let active = a.tools.ocr.active_text().replace('\n', "  ");
-        if active.is_empty() {
-            format!("{} · No text detected", a.tools.ocr.label)
-        } else if !a.tools.ocr.selected.is_empty() {
-            format!("Selected ({}): {}", a.tools.ocr.selected.len(), active)
-        } else {
-            format!("{} lines · {}", a.tools.ocr.lines.len().max(1), active)
-        }
-    };
-    let preview_color = if a.tools.ocr.selected.is_empty() { MUTED } else { TEXT };
-    a.kit.line(c, bar.x + 14.0, bar.y + 18.0, bar.w - 28.0, &preview, 12.5, Weight::Medium, preview_color);
-
     // Quick-action buttons.
     let buttons: Vec<(Glyph, &str, Act)> = if a.tools.ocr.cropping {
         vec![
@@ -192,7 +165,13 @@ pub fn draw(a: &mut App, c: &mut Canvas) -> bool {
         let mut v = Vec::new();
         if !a.tools.ocr.active_text().is_empty() {
             v.push((Glyph::Copy, "Copy", Act::Ocr(OcrAct::Copy)));
+            if a.tools.ocr.display_image().is_some() {
+                v.push((Glyph::Scan, if a.tools.ocr.original { "Text" } else { "Original" }, Act::Ocr(OcrAct::SwitchView)));
+            }
             v.push((Glyph::Translate, "Translate", Act::Ocr(OcrAct::Translate)));
+            if crate::models::can_speak(&a.world.set) {
+                v.push((Glyph::Volume, "Read aloud", Act::Ocr(OcrAct::Speak)));
+            }
             v.push((Glyph::Book, "Define", Act::Ocr(OcrAct::Define)));
             v.push((Glyph::Globe, "Web", Act::Ocr(OcrAct::WebSearch)));
             v.push((Glyph::Star, "Library", Act::Ocr(OcrAct::SaveLibrary)));
@@ -208,30 +187,7 @@ pub fn draw(a: &mut App, c: &mut Canvas) -> bool {
         v
     };
 
-    let mut bx = bar.x + 12.0;
-    let by = bar.y + 34.0;
-    let bh = 28.0;
-    for (i, (glyph, label, action)) in buttons.into_iter().enumerate() {
-        let tw = a.kit.fonts.width(label, 12.5, Weight::Medium);
-        let bw = tw + 34.0;
-        if bx + bw > bar.right() - 10.0 {
-            break;
-        }
-        let r = rect(bx, by, bw, bh);
-        let hover = a.pointer.at.is_some_and(|m| r.contains(m.0, m.1));
-        let bg = if i == 0 {
-            a.kit.accent.fade(if hover { 0.45 } else { 0.3 })
-        } else {
-            Color(if hover { 0x2effffff } else { 0x18ffffff })
-        };
-        c.fill_round(r, 8.0, bg);
-        a.kit.glyphs.draw(c, glyph, r.x + 8.0, r.y + 7.0, 14.0, if hover || i == 0 { TEXT } else { FAINT.mix(TEXT, 0.7) });
-        a.kit.line(c, r.x + 26.0, r.y + bh / 2.0, tw + 4.0, label, 12.5, Weight::Medium, TEXT);
-        a.pointer.hits.push((r, Hit::Do(a.pointer.doings.len())));
-        a.pointer.doings.push(action);
-        bx += bw + 6.0;
-    }
-
+    crate::ui::result::actions(a, c, bar, buttons);
     true
 }
 
@@ -244,6 +200,11 @@ fn clamp_rect(r: Rect, bounds: Rect) -> Rect {
 }
 
 pub fn dragged(a: &mut App, from: (f32, f32), to: (f32, f32)) {
+    if a.tools.ocr.reading() {
+        a.tools.ocr.doc.select(from, to);
+        a.dirty = true;
+        return;
+    }
     if a.tools.ocr.drag_from.is_none() {
         a.tools.ocr.drag_from = Some(from);
     }
@@ -253,6 +214,9 @@ pub fn dragged(a: &mut App, from: (f32, f32), to: (f32, f32)) {
 
 /// Called when the user releases the mouse button after dragging on `Hit::OcrCanvas`.
 pub fn released(a: &mut App) {
+    if a.tools.ocr.reading() {
+        return;
+    }
     let (Some(from), Some(to)) = (a.tools.ocr.drag_from.take(), a.tools.ocr.drag_to.take()) else {
         return;
     };
@@ -315,9 +279,12 @@ pub fn key(a: &mut App, key: Key, letter: char, mods: Mods, host: &mut dyn Host)
                 a.tools.ocr.cropping = false;
                 a.tools.ocr.drag_from = None;
                 a.tools.ocr.drag_to = None;
+            } else if !a.tools.ocr.doc.selection.is_empty() {
+                a.tools.ocr.doc.selection = 0..0;
             } else if !a.tools.ocr.selected.is_empty() {
                 a.tools.ocr.selected.clear();
             } else {
+                crate::run::worker::stop_ocr();
                 a.tools.ocr.clear();
                 a.rebuild(true);
             }

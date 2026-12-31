@@ -40,6 +40,13 @@ impl Default for Menu {
 
 impl App {
     pub fn menu_of_actions(&mut self) {
+        if matches!(self.mode,Mode::Ocr|Mode::Stt) {
+            let mut items=Vec::new();
+            for act in &self.pointer.doings {
+                if let Act::Menu(m)=act {items.extend(m.iter().cloned());}
+            }
+            if !items.is_empty(){return self.popup(items);}
+        }
         if let Some(d) = self.details.as_ref().filter(|d| !d.acts.is_empty()) {
             self.menu.choices = d.acts.clone();
             self.menu.own = true;

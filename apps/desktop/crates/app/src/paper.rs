@@ -381,6 +381,32 @@ fn compose(p: &Paper, w: usize, h: usize, back: Option<&str>) -> Picture {
 mod tests {
     use super::*;
 
+    /// Run alone: process memory includes the test harness and offscreen surface.
+    #[test]
+    #[ignore = "measure in isolation with --test-threads=1 --nocapture"]
+    fn launcher_open_close_budget() {
+        desk::pretend();
+        let Some(fonts)=paint::text::Fonts::load(None) else{return};
+        let mut h=Paper::new(1.,false);
+        let mut a=App::new(fonts,std::sync::Arc::new(||{}));
+        let memory=||desk::system().figures(std::process::id() as i32).map(|f|f.memory).unwrap_or_default();
+        let mut first=0;
+        for round in 0..10 {
+            h.show(view::SURFACE.0,view::SURFACE.1,view::FULL,Place::default(),None);
+            a.open(Mode::Home,&mut h);
+            frame(&mut a,&mut h);
+            let open=memory();
+            assert_eq!(crate::models::hub().bytes(),0);
+            a.close();h.px=Vec::new();sys::trim_memory();
+            let closed=memory();
+            println!("cycle {round} open={open} closed={closed}");
+            if round==0 {first=closed;}
+            assert!(closed<=first+4*1024*1024,"retained over 4 MiB across open/close cycles");
+            assert!(a.tools.stt.session.is_none());
+            assert_eq!(crate::run::worker::active_workers(),[0,0]);
+        }
+    }
+
     /// Only what changed is painted, and that must look as if all of it was.
     #[test]
     fn nothing_of_an_older_frame_stays() {

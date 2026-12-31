@@ -90,7 +90,7 @@ pub fn run(a: &mut App, act: Act, host: &mut dyn Host) {
             a.tools.convert.shift = m;
             a.rebuild(true);
         }
-        Act::Speak(l, t) => ask(a, move || desk::system().speak(l, &t)),
+        Act::Speak(l, t) => { let set=a.world.set.clone(); ask(a, move || crate::models::speak(&set,l,&t)); },
         Act::Session(s) => session::acts::power(a, s),
         Act::Clip(c) => clipboard::acts::run(a, c, host),
         Act::Filter(f) => a.filter(f),

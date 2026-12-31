@@ -28,8 +28,9 @@ pub fn own_scope(pid: u32, name: &str) {
 fn zeph_unit() -> Option<String> {
     let cg = std::fs::read_to_string("/proc/self/cgroup").ok()?;
     let unit = cg.lines().next()?.rsplit('/').next()?.trim();
-    let low = unit.to_ascii_lowercase();
-    ((low.ends_with(".scope") || low.ends_with(".service")) && low.contains("zeph")).then(|| unit.to_string())
+    // Only change the dedicated transient scope we created, never a shell,
+    // application group or service merely containing the word “zeph”.
+    (unit == format!("app-zeph-{}.scope",std::process::id())).then(||unit.to_owned())
 }
 
 /// Enforce or lift a hard cgroupv2 memory ceiling (`MemoryHigh` + `MemoryMax`)
@@ -37,22 +38,24 @@ fn zeph_unit() -> Option<String> {
 /// terminal), creates `app-zeph-<pid>.scope` with the limit already applied so
 /// we never touch the caller's shell.
 pub fn limit_memory(bytes: Option<u64>) {
+    let unit=zeph_unit();
+    if bytes.is_none() && unit.is_none(){return;}
     let lim = bytes.unwrap_or(u64::MAX);
     let p = |k: &str, v: V| V::Struct(vec![s(k), crate::linux::bus::var(v)]);
-    let Ok(mut b) = Bus::session() else { return };
-    if let Some(unit) = zeph_unit() {
+    let Ok(mut b) = Bus::session() else { eprintln!("zeph: cannot set memory limit without a session bus"); return };
+    let result=if let Some(unit) = unit {
         let props = vec![
             p("MemoryAccounting", V::Bool(true)),
             p("MemoryHigh", V::U64(lim)),
             p("MemoryMax", V::U64(lim)),
         ];
-        let _ = b.call(
+        b.call(
             "org.freedesktop.systemd1",
             "/org/freedesktop/systemd1",
             "org.freedesktop.systemd1.Manager",
             "SetUnitProperties",
             &[s(&unit), V::Bool(true), V::Arr("(sv)".into(), props)],
-        );
+        )
     } else {
         let pid = std::process::id();
         let set = vec![
@@ -63,14 +66,15 @@ pub fn limit_memory(bytes: Option<u64>) {
             p("MemoryMax", V::U64(lim)),
             p("CollectMode", s("inactive-or-failed")),
         ];
-        let _ = b.call(
+        b.call(
             "org.freedesktop.systemd1",
             "/org/freedesktop/systemd1",
             "org.freedesktop.systemd1.Manager",
             "StartTransientUnit",
             &[s(&format!("app-zeph-{pid}.scope")), s("fail"), V::Arr("(sv)".into(), set), V::Arr("(sa(sv))".into(), vec![])],
-        );
-    }
+        )
+    };
+    if let Err(e)=result { eprintln!("zeph: could not apply memory limit: {e:?}"); }
 }
 
 pub fn figures(pid: i32) -> Option<Figures> {

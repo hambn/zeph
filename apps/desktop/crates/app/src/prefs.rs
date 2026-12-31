@@ -132,13 +132,13 @@ static GENERAL: &[Pref] = prefs! {
     "models.stt" "Speech to text" "Enable local live speech recognition (Telegram TinyASR)" Switch, "no";
     "models.tts" "Text to speech" "Enable local neural Text-to-Speech voices (Piper)" Switch, "no";
     "tts.models" "TTS voice" "Downloaded Piper voice used for local reading aloud" Text("piper-en-us-lessac"), "piper-en-us-lessac";
-    "browse.kind" "Category" "Which model type to browse in the Marketplace" Choice(engine::models::KINDS), "All";
+    "browse.kind" "Category" "Filter Discover by model type" Choice(engine::models::KINDS), "All";
     "browse.source" "Registry" "Which model registry to browse and search" Choice(engine::models::SOURCES), "All registries";
 
     "update.models" "Update them by themselves" "Asks once a day, and has better models in place of those you use" Switch, "no";
 
-    "memory.idle" "Idle memory limit" "Hard RAM cap while Zeph is closed. Drops caches, stops background workers and caps the process via cgroup" Choice(&["8 MB", "10 MB", "16 MB", "32 MB", "Unlimited"]), "10 MB";
-    "memory.active" "Active memory limit" "RAM cap while the launcher is open. Unlimited lets large previews and OCR run freely" Choice(&["Unlimited", "32 MB", "64 MB", "128 MB", "256 MB", "512 MB"]), "Unlimited";
+    "memory.idle" "Idle memory limit" "Optional Linux cgroup limit. Too little memory can stop Zeph." Choice(&["8 MB", "10 MB", "16 MB", "32 MB", "Unlimited"]), "Unlimited";
+    "memory.active" "Active memory limit" "Optional Linux cgroup limit while open, including workers. Low limits can interrupt recognition." Choice(&["Unlimited", "32 MB", "64 MB", "128 MB", "256 MB", "512 MB"]), "Unlimited";
 
     "folders.data" "What Zeph keeps" "Your history, what it learned and its lists for searching" Text("~/.config/zeph/data"), "";
     "folders.models" "Models" "Downloaded local machine learning models, with a folder for each kind" Text("~/.config/zeph/models"), "";
@@ -251,7 +251,11 @@ pub fn is_normal(p: &Pref, value: &str) -> bool {
 /// What a setting can be.
 pub fn choices(p: &Pref) -> Vec<String> {
     match p.kind {
-        Kind::Choice(c) => c.iter().map(|t| t.to_string()).collect(),
+        Kind::Choice(c) => c.iter().filter(|t| match (p.key,**t){
+            ("browse.kind","TTS")=>crate::models::piper_available(),
+            ("speech.source","Everything")=>!cfg!(windows),
+            _=>true,
+        }).map(|t| t.to_string()).collect(),
         Kind::Found(f) => std::iter::once(p.normal.to_string()).chain(f()).collect(),
         _ => Vec::new(),
     }
@@ -264,7 +268,7 @@ pub fn memory_bytes(s: &Settings, key: &str) -> Option<u64> {
         return None;
     }
     let mb: u64 = val.split_whitespace().next()?.parse().ok()?;
-    (mb > 0).then_some(mb * 1024 * 1024)
+    (mb > 0).then_some(mb)?.checked_mul(1024 * 1024)
 }
 
 /// The parts of a list, without those that say nothing.

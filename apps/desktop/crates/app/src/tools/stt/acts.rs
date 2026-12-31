@@ -6,7 +6,7 @@ use crate::item::{Act, Mode};
 use crate::launcher::{App, act};
 use crate::models::{self, STT_MODELS};
 use crate::prefs;
-use crate::run::worker::{self, SttMsg};
+use crate::run::recording::{self, SttMsg};
 use engine::models::{self as catalog, STT};
 use host::{Clip, Host};
 use std::sync::Arc;
@@ -17,16 +17,13 @@ use std::time::Instant;
 pub enum SttAct {
     ToggleRecord,
     StopRecord,
-    SelectSource(usize),
+    SelectSource(String),
     RefreshSources,
-    CycleModel,
-    CycleLang,
-    ToggleDirect,
-    ToggleWord(usize),
-    ToggleSegment(usize),
+    Model(usize),
+    Language(usize),
     SelectAll,
     Copy,
-    Insert,
+    CopyClose,
     Translate,
     Define,
     WebSearch,
@@ -39,10 +36,10 @@ pub enum SttAct {
 /// Called when entering the Speech to text tool: refresh downloaded TinyASR models
 /// and live audio capture sources (Mic, System, Everything, running apps).
 pub fn prepare(a: &mut App) {
-    if !a.tools.stt.initialized {
-        a.tools.stt.direct_input = prefs::on(&a.world.set, "speech.direct");
-        a.tools.stt.initialized = true;
+    if a.tools.stt.session.is_some() {
+        return;
     }
+    a.tools.stt.downloaded.clear();
     refresh_models(a);
     refresh_sources(a);
 }
@@ -69,7 +66,10 @@ fn sync_langs_from_model(a: &mut App) {
         a.tools.stt.lang_idx = 0;
         return;
     };
-    let mut langs = m.languages().to_vec();
+    let mut langs: Vec<String> = m.languages().iter().map(|l| engine::net::language(l).map_or_else(|| l.clone(), |(_, code)| code.to_owned())).collect();
+    if m.id.starts_with("tinyasr-en-") && !langs.iter().any(|l| l == "en") && !langs.is_empty() {
+        langs.push("en".into());
+    }
     if langs.is_empty() {
         // Infer language codes from TinyASR pack id (e.g. `tinyasr-en-es-it-pt`).
         if let Some(rest) = m.id.strip_prefix("tinyasr-") {
@@ -86,23 +86,21 @@ fn sync_langs_from_model(a: &mut App) {
 }
 
 pub fn refresh_sources(a: &mut App) {
+    a.tools.stt.source_request = a.tools.stt.source_request.wrapping_add(1);
+    let request = a.tools.stt.source_request;
     let prev_id = a.tools.stt.active_source().map(|s| s.id.clone());
     let default_pref = prefs::get(&a.world.set, "speech.source").to_string();
     let wake = a.kit.work.waker();
     a.kit.work.apart(move || {
         let sources = desk::system().audio_sources();
         Some(Box::new(move |a: &mut App| {
+            if request != a.tools.stt.source_request || a.tools.stt.session.is_some() || a.mode != Mode::Stt {
+                return;
+            }
+            let selected = sources.iter().position(|s| prev_id.as_ref().map_or_else(|| s.name.eq_ignore_ascii_case(&default_pref), |id| *id == s.id));
+            a.tools.stt.source_idx = selected.unwrap_or(sources.len());
+            a.tools.stt.error = selected.is_none().then(|| "Input unavailable. Choose another source.".into());
             a.tools.stt.sources = sources;
-            if let Some(id) = &prev_id {
-                if let Some(i) = a.tools.stt.sources.iter().position(|s| &s.id == id) {
-                    a.tools.stt.source_idx = i;
-                }
-            } else if let Some(i) = a.tools.stt.sources.iter().position(|s| s.name.eq_ignore_ascii_case(&default_pref)) {
-                a.tools.stt.source_idx = i;
-            }
-            if a.tools.stt.source_idx >= a.tools.stt.sources.len() {
-                a.tools.stt.source_idx = 0;
-            }
             a.dirty = true;
             wake();
         }))
@@ -110,27 +108,26 @@ pub fn refresh_sources(a: &mut App) {
 }
 
 pub fn run(a: &mut App, what: SttAct, host: &mut dyn Host) {
+    if a.tools.stt.finishing {
+        a.tell("Finishing transcript…");
+        return;
+    }
     match what {
         SttAct::ToggleRecord => {
             if a.tools.stt.listening || a.tools.stt.loading {
                 stop(a, host);
             } else {
-                start(a, host);
+                start(a, false);
             }
         }
         SttAct::StopRecord => stop(a, host),
-        SttAct::SelectSource(i) => {
-            if i < a.tools.stt.sources.len() {
-                let was_live = a.tools.stt.listening || a.tools.stt.loading;
-                if was_live {
-                    stop_silent(a);
-                }
+        SttAct::SelectSource(id) => {
+            if let Some(i) = a.tools.stt.sources.iter().position(|s| s.id == id) {
                 a.tools.stt.source_idx = i;
                 a.tools.stt.error = None;
-                if was_live {
-                    start(a, host);
-                }
                 a.dirty = true;
+            } else {
+                a.tell("That input is no longer available");
             }
         }
         SttAct::RefreshSources => {
@@ -138,54 +135,21 @@ pub fn run(a: &mut App, what: SttAct, host: &mut dyn Host) {
             refresh_sources(a);
             a.tell("Refreshed audio sources");
         }
-        SttAct::CycleModel => {
-            if a.tools.stt.downloaded.len() > 1 {
-                let was_live = a.tools.stt.listening || a.tools.stt.loading;
-                if was_live {
-                    stop_silent(a);
-                }
-                a.tools.stt.model_idx = (a.tools.stt.model_idx + 1) % a.tools.stt.downloaded.len();
+        SttAct::Model(i) => {
+            if i < a.tools.stt.downloaded.len() {
+                a.tools.stt.model_idx = i;
                 sync_langs_from_model(a);
-                if was_live {
-                    start(a, host);
-                }
                 a.dirty = true;
             }
         }
-        SttAct::CycleLang => {
-            if a.tools.stt.langs.len() > 1 {
-                let was_live = a.tools.stt.listening || a.tools.stt.loading;
-                if was_live {
-                    stop_silent(a);
-                }
-                a.tools.stt.lang_idx = (a.tools.stt.lang_idx + 1) % a.tools.stt.langs.len();
-                if was_live {
-                    start(a, host);
-                }
+        SttAct::Language(i) => {
+            if i < a.tools.stt.langs.len() {
+                a.tools.stt.lang_idx = i;
                 a.dirty = true;
             }
-        }
-        SttAct::ToggleDirect => {
-            a.tools.stt.direct_input = !a.tools.stt.direct_input;
-            a.tell(if a.tools.stt.direct_input {
-                "Direct input ON: hides launcher while listening and types into focused input"
-            } else {
-                "Direct input OFF: keeps live transcript inside Zeph"
-            });
-            a.dirty = true;
-        }
-        SttAct::ToggleWord(i) => {
-            let additive = a.mods.ctrl || a.mods.shift;
-            a.tools.stt.toggle_word(i, additive);
-            a.dirty = true;
-        }
-        SttAct::ToggleSegment(si) => {
-            let additive = a.mods.ctrl || a.mods.shift;
-            a.tools.stt.toggle_segment(si, additive);
-            a.dirty = true;
         }
         SttAct::SelectAll => {
-            a.tools.stt.select_all();
+            a.tools.stt.doc.all();
             a.dirty = true;
         }
         SttAct::Copy => {
@@ -196,27 +160,21 @@ pub fn run(a: &mut App, what: SttAct, host: &mut dyn Host) {
                 act::run(a, Act::CopyStay(text), host);
             }
         }
-        SttAct::Insert => {
+        SttAct::CopyClose => {
             let text = a.tools.stt.active_text();
             if text.is_empty() {
-                a.tell("No transcript text to insert");
+                a.tell("No transcript text to copy");
                 return;
             }
-            host.copy(&Clip::Text(text.clone()));
-            a.want_hide = true;
-            std::thread::spawn(move || {
-                std::thread::sleep(std::time::Duration::from_millis(160));
-                let _ = desk::system().type_text(&text);
-            });
+            // Do not inject text into an arbitrary window after a fixed delay.
+            act::run(a, Act::Copy(Clip::Text(text)), host);
         }
         SttAct::Translate => {
             let text = a.tools.stt.active_text();
             if text.is_empty() {
                 a.tell("No text to translate");
             } else {
-                if !a.tools.stt.direct_active() {
-                    stop_silent(a);
-                }
+                stop_silent(a);
                 a.show_text(Mode::Translate, &text.replace('\n', " "));
             }
         }
@@ -226,9 +184,7 @@ pub fn run(a: &mut App, what: SttAct, host: &mut dyn Host) {
             if word.is_empty() {
                 a.tell("No word to look up");
             } else {
-                if !a.tools.stt.direct_active() {
-                    stop_silent(a);
-                }
+                stop_silent(a);
                 a.show_text(Mode::Dictionary, word);
             }
         }
@@ -237,9 +193,7 @@ pub fn run(a: &mut App, what: SttAct, host: &mut dyn Host) {
             if text.is_empty() {
                 a.tell("No text to search");
             } else {
-                if !a.tools.stt.direct_active() {
-                    stop_silent(a);
-                }
+                stop_silent(a);
                 a.show_text(Mode::Web, &text.replace('\n', " "));
             }
         }
@@ -257,18 +211,7 @@ pub fn run(a: &mut App, what: SttAct, host: &mut dyn Host) {
                 a.tell("No text to read aloud");
             } else {
                 let lang = a.tools.stt.active_lang();
-                let lang_static: &'static str = match lang.as_str() {
-                    "fa" => "fa",
-                    "ar" => "ar",
-                    "de" => "de",
-                    "fr" => "fr",
-                    "es" => "es",
-                    "ru" => "ru",
-                    "ja" => "ja",
-                    "zh" => "zh",
-                    "ko" => "ko",
-                    _ => "en",
-                };
+                let lang_static = engine::net::language(&lang).map_or("en", |(_, code)| code);
                 act::run(a, Act::Speak(lang_static, text), host);
             }
         }
@@ -282,40 +225,54 @@ pub fn run(a: &mut App, what: SttAct, host: &mut dyn Host) {
     }
 }
 
-fn start(a: &mut App, host: &mut dyn Host) {
-    refresh_models(a);
+/// Quick dictation always uses the microphone, never a previously selected
+/// system or application stream. Keep the normal transcript intact.
+pub fn dictate(a: &mut App) {
+    start(a, true);
+}
+
+fn start(a: &mut App, dictating: bool) {
+    if !models::stt_enabled(&a.world.set) || a.mode != Mode::Stt {
+        return;
+    }
+    if a.tools.stt.downloaded.is_empty() {
+        refresh_models(a);
+    }
     let Some(model) = a.tools.stt.active_model().cloned() else {
-        a.tools.stt.error = Some("Download a Telegram TinyASR model in Models → Speech to text first".into());
+        a.tools.stt.error = Some("Choose a speech model first".into());
         a.dirty = true;
         return;
     };
-    let Some(source) = a.tools.stt.active_source().cloned() else {
-        a.tools.stt.error = Some("No audio source available".into());
+    let input = if dictating {
+        Some(host::system::AudioSource {
+            id: "mic:default".into(),
+            name: "Microphone".into(),
+            detail: String::new(),
+            kind: host::system::AudioSourceKind::Mic,
+            device: None,
+            stream_index: None,
+        })
+    } else {
+        a.tools.stt.active_source().cloned()
+    };
+    let Some(source) = input else {
+        a.tools.stt.error = Some("Choose an input or refresh the list".into());
         a.dirty = true;
         return;
     };
     let lang = a.tools.stt.active_lang();
-    let direct = a.tools.stt.direct_input;
     let source_name = source.name.clone();
     let (tx, rx) = channel::<SttMsg>();
     let wake = a.kit.work.waker();
 
-    match worker::start_stt(model.folder(), lang, source, move |msg| {
-        if direct {
-            if let SttMsg::Commit { text, .. } = &msg {
-                let clean = text.trim();
-                if !clean.is_empty() {
-                    let to_type = format!("{clean} ");
-                    std::thread::spawn(move || {
-                        let _ = desk::system().type_text(&to_type);
-                    });
-                }
-            }
-        }
+    match recording::start_stt(model.folder(), lang, source, move |msg| {
         let _ = tx.send(msg);
         wake();
     }) {
         Ok(handle) => {
+            a.tools.stt.dictating = dictating;
+            a.tools.stt.session_start = a.tools.stt.segments.len();
+            a.tools.stt.doc.selection = 0..0;
             a.tools.stt.session = Some(Arc::new(handle));
             a.tools.stt.rx = Some(rx);
             a.tools.stt.loading = true;
@@ -326,11 +283,6 @@ fn start(a: &mut App, host: &mut dyn Host) {
             a.tools.stt.partial.clear();
             a.tools.stt.error = None;
             a.tools.stt.status = format!("Loading TinyASR for {source_name}…");
-            if direct {
-                a.tell(format!("Listening ({source_name}) — reopen Zeph to stop"));
-                a.want_hide = true;
-            }
-            let _ = host;
             a.dirty = true;
         }
         Err(e) => {
@@ -341,36 +293,24 @@ fn start(a: &mut App, host: &mut dyn Host) {
     }
 }
 
-pub fn stop(a: &mut App, host: &mut dyn Host) {
-    if let Some(h) = a.tools.stt.session.take() {
+pub fn stop(a: &mut App, _: &mut dyn Host) {
+    if let Some(h) = &a.tools.stt.session {
         h.stop();
+        a.tools.stt.finishing = true;
+        a.tools.stt.status = "Finishing transcript…".into();
+        a.dirty = true;
     }
-    a.tools.stt.listening = false;
-    a.tools.stt.loading = false;
-    a.tools.stt.levels.fill(0.03);
-    a.tools.stt.status = if a.tools.stt.segments.is_empty() && a.tools.stt.partial.is_empty() {
-        "Ready".into()
-    } else {
-        format!("Finished · {} words", a.tools.stt.total_words())
-    };
-    if prefs::on(&a.world.set, "speech.auto_copy") {
-        let text = a.tools.stt.active_text();
-        if !text.is_empty() {
-            host.copy(&Clip::Text(text));
-            a.tell("Transcript copied");
-        }
-    }
-    a.dirty = true;
 }
 
 pub fn stop_silent(a: &mut App) {
     if let Some(h) = a.tools.stt.session.take() {
         h.stop();
     }
-    worker::stop_stt();
-    crate::models::hub().unload(ml::Kind::Stt);
-    sys::trim_memory();
+    a.tools.stt.dictating = false;
+    a.tools.stt.finishing = false;
+    a.tools.stt.copy_ready = false;
     a.tools.stt.rx = None;
+    a.tools.stt.source_request = a.tools.stt.source_request.wrapping_add(1);
     a.tools.stt.listening = false;
     a.tools.stt.loading = false;
     a.tools.stt.levels.fill(0.03);
@@ -405,7 +345,9 @@ pub fn drain_live(a: &mut App) {
         }
         return;
     }
+    let mut edited = false;
     for msg in msgs {
+        edited |= !matches!(msg, SttMsg::Level(_) | SttMsg::Ready { .. });
         match msg {
             SttMsg::Ready { langs, active_lang } => {
                 if !langs.is_empty() {
@@ -431,22 +373,23 @@ pub fn drain_live(a: &mut App) {
             SttMsg::Commit { start_ms, end_ms, text } => {
                 a.tools.stt.partial.clear();
                 if !text.trim().is_empty() {
-                    a.tools.stt.segments.push(Segment { start_ms, _end_ms: end_ms, text });
+                    a.tools.stt.segments.push(Segment { _start_ms: start_ms, _end_ms: end_ms, text });
                 }
                 changed = true;
             }
             SttMsg::Replace(text) => {
                 a.tools.stt.partial.clear();
+                a.tools.stt.doc.selection = 0..0;
                 if !text.trim().is_empty() {
-                    a.tools.stt.segments = vec![Segment {
-                        start_ms: 0,
-                        _end_ms: a.tools.stt.elapsed_secs * 1000,
-                        text,
-                    }];
+                    a.tools.stt.segments.truncate(a.tools.stt.session_start);
+                    a.tools.stt.segments.push(Segment { _start_ms: 0, _end_ms: a.tools.stt.elapsed_secs * 1000, text });
                 }
                 changed = true;
             }
             SttMsg::Error(err) => {
+                a.tools.stt.finishing = false;
+                a.tools.stt.dictating = false;
+                a.tell(err.clone());
                 a.tools.stt.error = Some(err);
                 a.tools.stt.loading = false;
                 a.tools.stt.listening = false;
@@ -455,8 +398,14 @@ pub fn drain_live(a: &mut App) {
                 a.tools.stt.status = "Error".into();
                 a.gives_back = true;
                 changed = true;
+                break;
             }
             SttMsg::Done => {
+                a.tools.stt.copy_ready = a.tools.stt.finishing && (a.tools.stt.dictating || prefs::on(&a.world.set, "speech.auto_copy"));
+                if !a.tools.stt.copy_ready {
+                    a.tools.stt.dictating = false;
+                }
+                a.tools.stt.finishing = false;
                 a.tools.stt.loading = false;
                 a.tools.stt.listening = false;
                 a.tools.stt.session = None;
@@ -464,11 +413,7 @@ pub fn drain_live(a: &mut App) {
                 a.tools.stt.levels.fill(0.03);
                 if !a.tools.stt.partial.trim().is_empty() {
                     let rem = std::mem::take(&mut a.tools.stt.partial);
-                    a.tools.stt.segments.push(Segment {
-                        start_ms: a.tools.stt.elapsed_secs * 1000,
-                        _end_ms: a.tools.stt.elapsed_secs * 1000,
-                        text: rem,
-                    });
+                    a.tools.stt.segments.push(Segment { _start_ms: a.tools.stt.elapsed_secs * 1000, _end_ms: a.tools.stt.elapsed_secs * 1000, text: rem });
                 }
                 let n = a.tools.stt.total_words();
                 a.tools.stt.status = if n > 0 { format!("Finished · {n} words") } else { "Ready".into() };
@@ -477,7 +422,37 @@ pub fn drain_live(a: &mut App) {
             }
         }
     }
+    if edited {
+        a.tools.stt.update_document();
+    }
     if changed {
         a.dirty = true;
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn stop_waits_for_final_words_and_keeps_prior_recordings() {
+        crate::desk::pretend();
+        let Some(fonts) = paint::text::Fonts::load(None) else { return };
+        let mut a = App::new(fonts, Arc::new(|| {}));
+        let (tx, rx) = channel();
+        a.tools.stt.rx = Some(rx);
+        a.tools.stt.segments.push(Segment { _start_ms: 0, _end_ms: 10, text: "first recording".into() });
+        a.tools.stt.session_start = 1;
+        a.tools.stt.dictating = true;
+        a.tools.stt.finishing = true;
+        tx.send(SttMsg::Partial("unfinished".into())).unwrap();
+        drain_live(&mut a);
+        assert!(!a.tools.stt.copy_ready);
+        tx.send(SttMsg::Replace("final words".into())).unwrap();
+        tx.send(SttMsg::Done).unwrap();
+        drain_live(&mut a);
+        assert!(a.tools.stt.copy_ready);
+        assert_eq!(a.tools.stt.finished_text(), "final words");
+        assert_eq!(a.tools.stt.active_text(), "first recording final words");
+        assert!(a.tools.stt.rx.is_none());
     }
 }

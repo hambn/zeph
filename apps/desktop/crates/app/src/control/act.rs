@@ -80,6 +80,9 @@ impl ControlApp {
                 self.facts.login = setup::at_login();
             }
             Do::Install => self.install(),
+            Do::StopJobs => {
+                if !run::tell("stop-jobs") {self.tell("Launcher is not running");}
+            }
             Do::Show => {
                 self.want_launcher = true;
                 self.soon("Opening…", 600);

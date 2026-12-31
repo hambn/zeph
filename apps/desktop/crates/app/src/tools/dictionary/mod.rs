@@ -6,7 +6,6 @@ pub mod panel;
 mod state;
 pub use state::State;
 
-use crate::desk;
 use crate::help::Page;
 use crate::help::demo::Scene;
 use crate::item::{About, Details, Mode, Row};
@@ -67,7 +66,7 @@ impl Tool for Dictionary {
     }
 
     fn enter(&self, a: &mut App) {
-        a.world.speaks = desk::system().speaks();
+        a.world.speaks = crate::models::can_speak(&a.world.set);
     }
 
     fn typed(&self, a: &mut App, text: &str) {

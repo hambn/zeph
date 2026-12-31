@@ -128,6 +128,7 @@ impl App {
         host.cursor(match h {
             Some(Hit::Field) => Cursor::Text,
             Some(Hit::Plot) => if self.pointer.pressed == Some(Hit::Plot) { Cursor::Grab } else { Cursor::Cross },
+            Some(Hit::OcrCanvas) if self.tools.ocr.reading() => Cursor::Text,
             Some(Hit::OcrCanvas) => Cursor::Cross,
             Some(Hit::SttStage) => Cursor::Text,
             _ if matches!(self.pointer.pressed, Some(Hit::Ruler(_))) => Cursor::Grab,

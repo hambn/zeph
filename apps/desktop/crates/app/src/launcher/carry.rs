@@ -71,7 +71,6 @@ impl App {
             return;
         }
         if was == Some(Hit::SttStage) {
-            crate::tools::stt::canvas::released(self);
             return;
         }
         if let Some(twice) = self.let_viewer_go() {

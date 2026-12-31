@@ -48,7 +48,7 @@ pub const OCR_WHEN_MODES: &[&str] = &["Only in Files", "While Zeph is open", "Al
 const PREFS: &[Pref] = prefs! {
     "files.words" "Keywords" "Typed before a space on the first page" Text("f, file, files"), "f, file, files, find";
     "files.skip" "Folders to leave out" "By name or by path, with commas between them" Text("Archive, ~/Work/old"), "";
-    "files.refresh" "Look for new files" "So that they are found at once, also while Zeph is closed. Never on battery then, and only when nothing else needs the computer" Choice(&["Every 10 minutes", "Every hour", "Every day", "Only while in use"]), "Every 10 minutes";
+    "files.refresh" "Look for new files" "So that they are found at once, also while Zeph is closed. Never on battery then, and only when nothing else needs the computer" Choice(&["Every 10 minutes", "Every hour", "Every day", "Only while in use"]), "Only while in use";
     "files.details" "Search details" "Who made it, its title, when a photo was taken and with what: read from music, pictures, videos and documents beforehand, and kept on this computer" Switch, "yes";
     "files.inside" "Search inside files" "After names, look for the words in texts and documents. Files are read only while you search, and nothing is sent anywhere" Choice(&["Everywhere", "Only in Files", "Never"]), "Everywhere";
     "files.pictures" "Search text with OCR" "Read text in pictures, videos, scanned PDFs and office documents. Never runs on battery" Switch, "no";
@@ -91,7 +91,7 @@ impl Tool for Files {
 
     fn settle(&self, a: &mut App) {
         files::keep_details(prefs::on(&a.world.set, "files.details"));
-        if files::leave_out(&prefs::list(&a.world.set, "files.skip")) && a.world.opened > 0 {
+        if files::leave_out(&prefs::list(&a.world.set, "files.skip")) && a.mode == Mode::Files {
             a.index();
         }
         let ocr_on = crate::models::ocr_enabled(&a.world.set) && prefs::on(&a.world.set, crate::models::ON);
@@ -99,11 +99,11 @@ impl Tool for Files {
         if !crate::models::ocr_enabled(&a.world.set) {
             crate::run::worker::stop_index();
             crate::run::worker::stop_ocr();
-            crate::models::hub().clear();
+            crate::models::hub().unload(ml::Kind::Ocr);
             eyes::follow(&a.world.set);
         } else if !ocr_on || (ocr_when == "Only in Files" && a.mode != Mode::Files) {
             crate::run::worker::stop_index();
-        } else if eyes::follow(&a.world.set) && a.world.opened > 0 && (a.mode == Mode::Files || ocr_when == "Always in background") {
+        } else if eyes::follow(&a.world.set) && a.world.opened > 0 && (a.mode == Mode::Files || (ocr_when == "Always in background" && prefs::get(&a.world.set,"files.refresh")!="Only while in use" && prefs::memory_bytes(&a.world.set,"memory.idle").is_none())) {
             a.follow(refresh::every(a));
         }
         // Words that were taken out of documents are of no use then.

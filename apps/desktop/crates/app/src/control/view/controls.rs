@@ -82,6 +82,7 @@ pub(super) fn button_width(a: &mut ControlApp, b: &Button) -> f32 {
 
 /// A few short choices stand side by side; more of them open as a menu.
 pub(super) fn segments(a: &mut ControlApp, p: &prefs::Pref) -> Option<Vec<f32>> {
+    if p.key=="speech.source" && cfg!(windows){return None;}
     let Kind::Choice(all) = p.kind else { return None };
     let v: Vec<f32> = all.iter().map(|t| a.kit.fonts.width(t, 13.0, Weight::Medium) + 24.0).collect();
     (all.len() <= 4 && v.iter().sum::<f32>() < 390.0).then_some(v)

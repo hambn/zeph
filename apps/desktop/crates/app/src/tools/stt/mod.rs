@@ -1,10 +1,4 @@
-//! Live Speech-to-Text (STT) tool powered by Telegram's TinyASR INT4 models.
-//!
-//! Features selective audio capture (Microphone, System sound, individual
-//! running applications, or Everything combined), live streaming transcription
-//! with animated level meter, optional Direct Input dictation into any focused
-//! input field, and a rich interactive transcript review UI with word/segment
-//! selection and quick actions (Copy, Insert, Translate, Define, Web, Library, Speak).
+//! Live transcription with review before copying.
 
 pub mod acts;
 pub mod canvas;
@@ -33,14 +27,13 @@ pub const ABOUT: About = About {
     glyph: Glyph::Mic,
     color: Color::rgb(0x38bdf8),
     key: 'i',
-    hint: "Press Space to start listening, or pick a source below…",
-    what: "Live local speech recognition from microphone, system audio, or any app",
+    hint: "Local transcription",
+    what: "Transcribe audio on this device",
 };
 
 static PREFS: &[Pref] = prefs! {
     "speech.words" "Keywords" "Words that open Speech to text from the first page" Text("i, stt, voice, speech, dictate, mic"), "i, stt, voice, speech, dictate, mic";
     "speech.source" "Default audio source" "Which audio source is selected when Speech to text opens" Choice(&["Microphone", "System sound", "Everything"]), "Microphone";
-    "speech.direct" "Direct input by default" "Hide the launcher while listening and type recognized speech directly into the focused input field" Switch, "no";
     "speech.auto_copy" "Copy transcript on stop" "Automatically copy the recognized transcript to your clipboard when recording stops" Switch, "no";
     "speech.models" "Speech-to-text models" "Which downloaded Telegram TinyASR model to use" Text("tinyasr-en-es-it-pt"), "tinyasr-en-es-it-pt";
 };
@@ -74,6 +67,15 @@ impl Tool for Stt {
         canvas::draw(a, c)
     }
 
+    fn chord(&self, a: &mut App, letter: char, mods: Mods) -> bool {
+        if a.mode == Mode::Stt && !mods.shift && letter == 'a' && a.field.text.is_empty() {
+            a.tools.stt.doc.all();
+            a.dirty = true;
+            return true;
+        }
+        false
+    }
+
     fn key(&self, a: &mut App, key: Key, letter: char, mods: Mods, host: &mut dyn Host) -> bool {
         canvas::key(a, key, letter, mods, host)
     }
@@ -93,16 +95,16 @@ impl Tool for Stt {
     }
 
     fn settle(&self, a: &mut App) {
-        if !crate::models::stt_enabled(&a.world.set) {
+        if !crate::models::stt_enabled(&a.world.set) || !a.world.has(Mode::Stt) {
             acts::stop_silent(a);
-            crate::models::hub().unload(ml::Kind::Stt);
+            if !crate::run::recording::busy() {
+                crate::models::hub().unload(ml::Kind::Stt);
+            }
         }
     }
 
     fn forget(&self, a: &mut App) {
-        if !a.tools.stt.direct_active() {
-            acts::stop_silent(a);
-        }
+        acts::stop_silent(a);
     }
 
     fn settings(&self, a: &ControlApp) -> Vec<Group> {
@@ -112,20 +114,17 @@ impl Tool for Stt {
                 rows: vec![
                     crate::control::Row::new(
                         "Speech to text is disabled",
-                        "Turn Speech to text on in Models → Speech to text to download Telegram TinyASR models and use this tool",
+                        "Enable this tool to choose a model",
                         crate::control::Control::None,
                     )
                     .button("Open Models", crate::control::Do::Go(crate::control::Nav::SttModels)),
                 ],
             }];
         }
-        vec![Group {
-            title: "Telegram TinyASR models".into(),
-            rows: a.stt_model_rows(),
-        }]
+        vec![Group { title: "Telegram TinyASR models".into(), rows: a.stt_model_rows() }]
     }
 
     fn bytes(&self, a: &App) -> usize {
-        a.tools.stt.segments.iter().map(|s| s.text.len()).sum::<usize>() + a.tools.stt.partial.len()
+        a.tools.stt.segments.iter().map(|s| s.text.len()).sum::<usize>() + a.tools.stt.partial.len() + a.tools.stt.doc.bytes()
     }
 }

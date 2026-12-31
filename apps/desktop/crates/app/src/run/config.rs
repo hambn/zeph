@@ -116,7 +116,7 @@ pub fn all(s: &Settings) -> String {
     general("models.").iter().for_each(|p| o.pref(s, p));
     o.group("tts", "Local neural text-to-speech voice");
     general("tts.").iter().for_each(|p| o.pref(s, p));
-    o.group("browse", "Model Marketplace preferences");
+    o.group("browse", "Model discovery preferences");
     general("browse.").iter().for_each(|p| o.pref(s, p));
     o.group("memory", "Memory limits while closed and while open");
     general("memory.").iter().for_each(|p| o.pref(s, p));

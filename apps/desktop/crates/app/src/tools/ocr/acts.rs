@@ -21,6 +21,8 @@ use std::rc::Rc;
 /// Actions specific to the OCR tool.
 #[derive(Clone, Debug)]
 pub enum OcrAct {
+    Speak,
+    SwitchView,
     /// Hide the launcher, capture the current screen, and open in crop mode.
     Capture,
     /// Read an image or file from the current clipboard.
@@ -51,6 +53,12 @@ pub enum OcrAct {
 
 pub fn run(a: &mut App, what: OcrAct, host: &mut dyn Host) {
     match what {
+        OcrAct::SwitchView => {a.tools.ocr.original=!a.tools.ocr.original;a.tools.ocr.selected.clear();a.tools.ocr.doc.selection=0..0;a.dirty=true;}
+        OcrAct::Speak => {
+            let text=a.tools.ocr.active_text();
+            let lang=crate::tools::translate::source(None,&text);
+            act::run(a,Act::Speak(if lang.is_empty(){"en"}else{lang},text),host);
+        }
         OcrAct::Capture => capture(a),
         OcrAct::Paste => paste(a),
         OcrAct::File(path) => open_file(a, path),
@@ -82,6 +90,7 @@ pub fn run(a: &mut App, what: OcrAct, host: &mut dyn Host) {
             a.dirty = true;
         }
         OcrAct::Clear => {
+            worker::stop_ocr();
             a.tools.ocr.clear();
             a.rebuild(true);
             a.dirty = true;
@@ -261,18 +270,19 @@ pub fn open_file(a: &mut App, path: String) {
     let job = a.tools.ocr.job;
     a.dirty = true;
 
+    let ticket=worker::ocr_ticket();
     a.kit.work.run(Lane::Slow, load::billed_to(Mode::Ocr, move || {
+        if !ticket.current(){return None;}
         let pic = eyes::load_picture(&path);
         let result = match (&pic, sight) {
-            (Some(p), Sight::Picture) => worker::ocr_picture(p, &folders).map(|lines| (lines, String::new())),
+            (Some(p), Sight::Picture) => worker::ocr_picture(ticket, p, &folders).map(|lines| (lines, String::new())),
             (Some(p), _) => {
                 // For PDF/video/documents: get interactive boxes for the preview page/frame
                 // AND full text across all pages/frames/embedded images.
-                let lines = worker::ocr_picture(p, &folders).unwrap_or_default();
-                let full = worker::ocr_file_text(&path, &folders, video_mode).unwrap_or_default();
-                Ok((lines, full))
+                let lines = worker::ocr_picture(ticket, p, &folders).unwrap_or_default();
+                worker::ocr_file_text(ticket, &path,&folders,video_mode).map(|full|(lines,full))
             }
-            (None, _) => worker::ocr_file_text(&path, &folders, video_mode).map(|full| (Vec::new(), full)),
+            (None, _) => worker::ocr_file_text(ticket, &path, &folders, video_mode).map(|full| (Vec::new(), full)),
         };
         Some(Box::new(move |a: &mut App| {
             if a.tools.ocr.job != job {
@@ -289,6 +299,7 @@ pub fn open_file(a: &mut App, path: String) {
                     a.tools.ocr.lines = lines;
                     a.tools.ocr.full_text = full;
                     a.tools.ocr.error = None;
+                    a.tools.ocr.update_document();
                     if a.tools.ocr.lines.is_empty() && a.tools.ocr.full_text.trim().is_empty() {
                         a.tell("No text found");
                     }
@@ -317,12 +328,15 @@ pub fn run_ocr_on_picture(a: &mut App, pic: Picture) {
     a.tools.ocr.lines.clear();
     a.tools.ocr.selected.clear();
     a.tools.ocr.full_text.clear();
+    a.tools.ocr.doc=Default::default();
     a.tools.ocr.job = a.tools.ocr.job.wrapping_add(1);
     let job = a.tools.ocr.job;
     a.dirty = true;
 
+    let ticket=worker::ocr_ticket();
     a.kit.work.run(Lane::Slow, load::billed_to(Mode::Ocr, move || {
-        let res = worker::ocr_picture(&pic, &folders);
+        if !ticket.current(){return None;}
+        let res = worker::ocr_picture(ticket, &pic, &folders);
         Some(Box::new(move |a: &mut App| {
             if a.tools.ocr.job != job {
                 return;
@@ -332,6 +346,7 @@ pub fn run_ocr_on_picture(a: &mut App, pic: Picture) {
                 Ok(lines) => {
                     a.tools.ocr.lines = lines;
                     a.tools.ocr.error = None;
+                    a.tools.ocr.update_document();
                     if a.tools.ocr.lines.is_empty() {
                         a.tell("No text detected in this area");
                     }

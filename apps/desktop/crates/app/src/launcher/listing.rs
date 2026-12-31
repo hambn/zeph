@@ -57,6 +57,9 @@ impl Default for Listing {
 impl App {
     pub fn enter(&mut self, mode: Mode) {
         let prev = self.mode;
+        if prev==Mode::Stt && mode!=Mode::Stt { tools::stt::acts::stop_silent(self); }
+        if prev==Mode::Clipboard && mode!=Mode::Clipboard {crate::run::worker::stop_ocr();}
+        if prev==Mode::Ocr && mode!=Mode::Ocr { crate::run::worker::stop_ocr(); self.tools.ocr.clear(); }
         if mode != Mode::Home {
             load::opened(mode);
         }

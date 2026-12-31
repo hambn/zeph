@@ -1,8 +1,8 @@
 //! Local machine learning models in the settings window:
 //! - Models → OCR / Speech to text / Text to speech:
 //!   Downloaded (at top), Recommended (curated list — Telegram TinyASR for STT,
-//!   PP-OCR for OCR, Piper VITS for TTS — no redundant tag), and Marketplace/Storage.
-//! - Models → Marketplace (App Store grid + detail sheet in `view/store.rs`).
+//!   PP-OCR for OCR, Piper VITS for TTS — no redundant tag), and Discover/Storage.
+//! - Models → Discover (compact results and a detail page).
 //! - Reusable per-tool downloaded-model selectors for Files, OCR, Clipboard, STT.
 
 use super::parts::{Below, Control, Do, Group, Nav, Row};
@@ -66,13 +66,99 @@ fn verify_for_kind(kind: &str) -> fn(&Path) -> Result<(), String> {
 }
 
 impl ControlApp {
+    pub(crate) fn installed_groups(&self) -> Vec<Group> {
+        let mut groups = Vec::new();
+        if let Some(r) = self.download_row() {
+            groups.push(Group { title: "Download".into(), rows: vec![r] });
+        }
+        for (kind, label, key, page) in [
+            (OCR, "OCR", models::OCR_ENABLED, Nav::Models),
+            (STT, "Speech to text", models::STT_ENABLED, Nav::SttModels),
+            (TTS, "Text to speech", models::TTS_ENABLED, Nav::TtsModels),
+        ] {
+            let available = kind != TTS || models::piper_available();
+            let mut rows = Vec::new();
+            if available {
+                if let Some(p) = prefs::pref(key) {
+                    let mut row = self.row_of(p);
+                    row.title = format!("Enable {label}");
+                    row.note = match kind {
+                        OCR => "Read text from images, files and the clipboard",
+                        STT => "Transcribe audio locally",
+                        _ => "Read matching text aloud with Piper",
+                    }
+                    .into();
+                    rows.push(row);
+                }
+            }
+            for (m, _) in kind_list(self, kind).iter().filter(|(_, here)| *here) {
+                let uses: Vec<_> =
+                    [(CHOSEN, "Files"), (CLIPBOARD_MODELS, "Clipboard"), (OCR_MODELS, "OCR"), (STT_MODELS, "Transcription"), (TTS_MODELS, "Read aloud")]
+                        .into_iter()
+                        .filter_map(|(k, name)| self.is_used_for(kind, k, &m.id).then_some(name))
+                        .collect();
+                let note = if uses.is_empty() { "Installed".into() } else { format!("Selected for {}", uses.join(", ")) };
+                let remove = Do::Ask(format!("Remove {}?", m.name), "Remove", Box::new(Do::DropModel(kind.into(), m.id.clone())));
+                rows.push(Row::new(&m.name, note, Control::Value(files::size(self.installed_size(m)))).small(Glyph::Trash, remove));
+            }
+            if available {
+                let count = kind_list(self, kind).iter().filter(|(_, here)| *here).count();
+                let note = if count == 0 { "No models installed".into() } else { format!("{count} installed") };
+                rows.push(Row::line(Glyph::Download, "Recommended models", note).button("Manage", Do::Go(page)));
+            } else if !rows.is_empty() {
+                rows.push(Row::line(Glyph::Volume, "Piper unavailable", "Install the Piper speech synthesizer to use these voices"));
+            }
+            if !rows.is_empty() {
+                groups.push(Group { title: String::new(), rows });
+            }
+        }
+        groups
+    }
+
+    pub(crate) fn storage_groups(&self) -> Vec<Group> {
+        let dir = dirs::text(&folders::now(folders::MODELS));
+        let mut rows = vec![
+            Row::line(Glyph::Folder, "Models folder", dirs::short(&dir)).button("Open", Do::Open(dir)),
+            Row::line(Glyph::Gear, "Storage location", "Move model files to another folder").button("Change", Do::Go(Nav::Data)),
+        ];
+        let ocr = dirs::text(&folders::now(folders::OCR));
+        rows.push(Row::line(Glyph::Folder, "OCR folder", dirs::short(&ocr)).button("Open", Do::Open(ocr)));
+        {
+            let check_row = match &self.fresh {
+                News::Unasked => Row::line(Glyph::Download, "OCR model updates", "Check whether newer versions of your recommended models are available")
+                    .button("Check", Do::CheckModels),
+                News::Busy(t) => Row::line(Glyph::Clock, *t, "You can go on with other things"),
+                News::Same => Row::line(Glyph::Check, "Up to date", "Your downloaded models are the latest available").button("Check", Do::CheckModels),
+                News::Newer(v) => ControlApp::changes(v),
+                News::Failed(e) => {
+                    let mut r = Row::line(Glyph::Download, "Could not check for updates", "").button("Try again", Do::CheckModels);
+                    r.warn = e.clone();
+                    r
+                }
+                News::Done => Row::line(Glyph::Check, "Updated", "The new models are in place"),
+            };
+            rows.push(check_row);
+            if let Some(p) = prefs::pref(models::AUTO) {
+                let mut r = self.row_of(p);
+                r.icon = Some(Icon::Line(Glyph::Restart, Color(0xc8f0f2f6)));
+                rows.push(r);
+            }
+        }
+
+        vec![Group { title: "Storage and updates".into(), rows }]
+    }
+
     /// Look at which models are installed locally across OCR, STT, and TTS.
     pub(super) fn look_at_models(&mut self) {
-        let scan = |kind: &str| -> Vec<(Model, bool)> {
+        self.installed_bytes.clear();
+        let mut scan = |kind: &str| -> Vec<(Model, bool)> {
             catalog::all(kind)
                 .into_iter()
                 .map(|m| {
                     let here = m.is_here();
+                    if here {
+                        self.installed_bytes.insert((m.kind.clone(), m.id.clone()), m.disk_size());
+                    }
                     (m, here)
                 })
                 .collect()
@@ -83,6 +169,10 @@ impl ControlApp {
         self.stt_best = catalog::best(STT);
         self.tts_models = scan(TTS);
         self.tts_best = catalog::best(TTS);
+    }
+
+    fn installed_size(&self, m: &Model) -> u64 {
+        self.installed_bytes.get(&(m.kind.clone(), m.id.clone())).copied().unwrap_or_default()
     }
 
     /// Whether a model of `kind` is installed locally.
@@ -100,7 +190,7 @@ impl ControlApp {
     /// Order:
     /// 1. **Downloaded** — every installed model on top for clean management.
     /// 2. **Recommended** — curated compatible models (no redundant "Recommended" tag).
-    /// 3. **More models and storage** — Marketplace jump (pre-filtered), updates, folder.
+    /// 3. **More models and storage** — Discover jump (pre-filtered), updates, folder.
     pub(crate) fn models_page_for(&self, kind: &'static str) -> Vec<Group> {
         let list = kind_list(self, kind);
         let best_ids = kind_best(self, kind);
@@ -109,8 +199,8 @@ impl ControlApp {
                 Glyph::Mic,
                 Color::rgb(0x38bdf8),
                 "STT",
-                "No Speech-to-Text models downloaded yet",
-                "Download a Telegram TinyASR pack below (~32 MB, 75 languages) or explore the Marketplace",
+                "No speech models installed",
+                "Download a Telegram TinyASR pack below (~32 MB, 75 languages) or explore Discover",
                 "Browse all 20+ Telegram TinyASR language packs on Hugging Face and GitHub",
             ),
             TTS => (
@@ -118,20 +208,33 @@ impl ControlApp {
                 Color::rgb(0xa78bfa),
                 "TTS",
                 "No Text-to-Speech voices downloaded yet",
-                "Download a Piper neural voice below or explore more voices in the Marketplace",
+                "Download a Piper neural voice below or explore more voices in Discover",
                 "Browse verified Piper VITS neural voices on Hugging Face",
             ),
             _ => (
                 Glyph::Scan,
                 Color::rgb(0x34d399),
                 "OCR",
-                "No OCR models downloaded yet",
-                "Download a recommended model below or explore verified models in the Marketplace",
+                "No OCR models installed",
+                "Download a recommended model below or explore other models in Discover",
                 "Search Hugging Face and ModelScope for Zeph-compatible OCR models",
             ),
         };
 
         let mut groups = Vec::new();
+        if kind == TTS {
+            let rows = list
+                .iter()
+                .filter(|(_, here)| *here)
+                .map(|(m, _)| {
+                    let used = self.is_used_for(TTS, TTS_MODELS, &m.id);
+                    Row::new(&m.name, "Read matching text aloud", Control::Turn(Do::UseToolModel(TTS, TTS_MODELS, m.id.clone(), !used), used))
+                })
+                .collect::<Vec<_>>();
+            if !rows.is_empty() {
+                groups.push(Group { title: "Active voice".into(), rows });
+            }
+        }
 
         // 1. Downloaded models on top.
         let mut downloaded_rows = Vec::new();
@@ -150,7 +253,7 @@ impl ControlApp {
             downloaded_rows.push(r);
         } else {
             for m in &installed {
-                let size = m.size();
+                let size = self.installed_size(m);
                 let mut parts = Vec::new();
                 if size > 0 {
                     parts.push(files::size(size));
@@ -162,11 +265,7 @@ impl ControlApp {
                     parts.push(m.about.clone());
                 }
                 let drop = Do::DropModel(kind.into(), m.id.clone());
-                let remove = if m.is_known() || m.is_browsed() {
-                    drop
-                } else {
-                    Do::Ask(format!("Put the model “{}” into the trash?", m.name), "Remove", Box::new(drop))
-                };
+                let remove = Do::Ask(format!("Remove {}?", m.name), "Remove", Box::new(drop));
                 let mut r = Row::new(&m.name, parts.join(" · "), Control::Value("Downloaded".into())).small(Glyph::Trash, remove);
                 r.icon = Some(Icon::Line(glyph, accent));
                 downloaded_rows.push(r);
@@ -194,44 +293,15 @@ impl ControlApp {
             groups.push(Group { title: heading.into(), rows: recommended_rows });
         }
 
-        // 3. Marketplace, updates & storage shortcut.
+        // 3. Discover, updates & storage shortcut.
         let mut extra = Vec::new();
-        extra.push(
-            Row::line(Glyph::Globe, "Explore Marketplace", browse_note)
-                .button("Open Marketplace", Do::BrowseCategory(cat_label)),
-        );
-        if kind == OCR {
-            let check_row = match &self.fresh {
-                News::Unasked => Row::line(Glyph::Download, "Model updates", "Check whether newer versions of your recommended models are available").button("Check", Do::CheckModels),
-                News::Busy(t) => Row::line(Glyph::Clock, *t, "You can go on with other things"),
-                News::Same => Row::line(Glyph::Check, "Up to date", "Your downloaded models are the latest available").button("Check", Do::CheckModels),
-                News::Newer(v) => ControlApp::changes(v),
-                News::Failed(e) => {
-                    let mut r = Row::line(Glyph::Download, "Could not check for updates", "").button("Try again", Do::CheckModels);
-                    r.warn = e.clone();
-                    r
-                }
-                News::Done => Row::line(Glyph::Check, "Updated", "The new models are in place"),
-            };
-            extra.push(check_row);
-            if let Some(p) = prefs::pref(models::AUTO) {
-                let mut r = self.row_of(p);
-                r.icon = Some(Icon::Line(Glyph::Restart, Color(0xc8f0f2f6)));
-                extra.push(r);
-            }
-        }
-        let dir = if kind == OCR {
-            dirs::text(&folders::now(folders::OCR))
-        } else {
-            dirs::text(&folders::now(folders::MODELS).join(kind))
-        };
-        extra.push(Row::line(Glyph::Folder, "Models folder", dirs::short(&dir)).button("Open", Do::Open(dir)));
-        groups.push(Group { title: "More models and storage".into(), rows: extra });
+        extra.push(Row::line(Glyph::Globe, "More models", browse_note).button("Discover", Do::BrowseCategory(cat_label)));
+        groups.push(Group { title: String::new(), rows: extra });
 
         groups
     }
 
-    /// Filtered Marketplace items matching active Category, Registry, and live query.
+    /// Filtered Discover items matching active Category, Registry, and live query.
     pub fn filtered_browse(&self) -> Vec<&Remote> {
         let kind_label = prefs::get(&self.set, "browse.kind");
         let want_kind = catalog::browse::kind_filter_key(kind_label);
@@ -241,24 +311,20 @@ impl ControlApp {
         self.browse_results
             .iter()
             .filter(|rm| {
-                if let Some(k) = want_kind && rm.kind != k {
+                if rm.kind == TTS && !models::piper_available() {
+                    return false;
+                }
+                if let Some(k) = want_kind
+                    && rm.kind != k
+                {
                     return false;
                 }
                 if source_name != SOURCES[0] && rm.source != source_name {
                     return false;
                 }
                 if !query.is_empty() {
-                    let hay = format!(
-                        "{} {} {} {} {} {} {}",
-                        rm.name,
-                        rm.about,
-                        rm.repo,
-                        rm.author,
-                        rm.source,
-                        rm.runtime,
-                        rm.languages.join(" ")
-                    )
-                    .to_lowercase();
+                    let hay =
+                        format!("{} {} {} {} {} {} {}", rm.name, rm.about, rm.repo, rm.author, rm.source, rm.runtime, rm.languages.join(" ")).to_lowercase();
                     if !query.split_whitespace().all(|w| hay.contains(w)) {
                         return false;
                     }
@@ -271,11 +337,11 @@ impl ControlApp {
     /// Summary rows used by settings search (`control/find.rs`) for `Nav::Browse`.
     pub(crate) fn browse_search_rows(&self) -> Vec<Group> {
         let rows = vec![
-            Row::new("Search Marketplace", "Search Hugging Face, ModelScope and GitHub for OCR, STT and TTS models", Control::None),
-            Row::new("Category", "Filter by OCR, Speech to text (STT) or Text to speech (TTS)", Control::None),
+            Row::new("Search Discover", "Search online by model name or language", Control::None),
+            Row::new("Category", "Filter by tool", Control::None),
             Row::new("Registry", "Filter by Hugging Face, ModelScope or GitHub", Control::None),
         ];
-        vec![Group { title: "Marketplace".into(), rows }]
+        vec![Group { title: "Discover".into(), rows }]
     }
 
     /// Rows for picking which already-downloaded OCR models a tool uses.
@@ -283,8 +349,12 @@ impl ControlApp {
         let installed: Vec<&Model> = self.models.iter().filter(|(_, here)| *here).map(|(m, _)| m).collect();
         let mut rows = Vec::new();
         if installed.is_empty() {
-            let mut r = Row::new("No OCR models downloaded", "Download OCR models in Models → OCR first", Control::None)
-                .button("Manage models", Do::Go(Nav::Models));
+            if let Some(r) = self.download_row() {
+                return vec![r];
+            }
+            let mut r = Row::new("No OCR models downloaded", "Install the recommended recognition models", Control::None)
+                .button("Install recommended", Do::GetBest(OCR))
+                .button("Browse", Do::Go(Nav::Models));
             r.warn = NONE_OCR.into();
             rows.push(r);
             return rows;
@@ -293,8 +363,8 @@ impl ControlApp {
         let mut idle = !any_used && key == CHOSEN;
         for m in &installed {
             let used = self.is_used_for(OCR, key, &m.id);
-            let note = if m.size() > 0 {
-                format!("Model · {} · {}", files::size(m.size()), m.about)
+            let note = if self.installed_size(m) > 0 {
+                format!("{} on disk · {}", files::size(self.installed_size(m)), m.about)
             } else if !m.about.is_empty() {
                 format!("Model · {}", m.about)
             } else {
@@ -315,19 +385,19 @@ impl ControlApp {
         let installed: Vec<&Model> = self.stt_models.iter().filter(|(_, here)| *here).map(|(m, _)| m).collect();
         let mut rows = Vec::new();
         if installed.is_empty() {
-            let mut r = Row::new("No STT models downloaded", "Download Telegram TinyASR in Models → Speech to text first", Control::None)
-                .button("Manage models", Do::Go(Nav::SttModels));
+            if let Some(r) = self.download_row() {
+                return vec![r];
+            }
+            let mut r = Row::new("No speech model installed", "Install the recommended language pack", Control::None)
+                .button("Install recommended", Do::GetBest(STT))
+                .button("Browse", Do::Go(Nav::SttModels));
             r.warn = NONE_STT.into();
             rows.push(r);
             return rows;
         }
         for m in &installed {
             let used = self.is_used_for(STT, STT_MODELS, &m.id);
-            let note = if m.size() > 0 {
-                format!("TinyASR · {} · {}", files::size(m.size()), m.about)
-            } else {
-                m.about.clone()
-            };
+            let note = if self.installed_size(m) > 0 { format!("{} on disk · {}", files::size(self.installed_size(m)), m.about) } else { m.about.clone() };
             rows.push(Row::new(&m.name, note, Control::Turn(Do::UseToolModel(STT, STT_MODELS, m.id.clone(), !used), used)));
         }
         rows.push(Row::new("More models", "Download more Telegram TinyASR language packs", Control::None).button("Manage models", Do::Go(Nav::SttModels)));
@@ -373,6 +443,7 @@ impl ControlApp {
     }
 
     pub(super) fn browse_category(&mut self, cat: &'static str) {
+        self.browse_clear();
         self.put("browse.kind", Some(cat));
         self.browse_detail = None;
         self.go(Nav::Browse);
@@ -387,10 +458,7 @@ impl ControlApp {
         self.browse_searched = false;
         self.browse_error = None;
         self.browse_results = catalog::browse::curated_extra("All");
-        self.put_all(&[
-            ("browse.kind".into(), Some("All".into())),
-            ("browse.source".into(), Some(SOURCES[0].into())),
-        ]);
+        self.put_all(&[("browse.kind".into(), Some("All".into())), ("browse.source".into(), Some(SOURCES[0].into()))]);
         self.dirty = true;
     }
 
@@ -406,9 +474,13 @@ impl ControlApp {
         self.browse_error = None;
         self.dirty = true;
         self.aside(move || {
-            let res = catalog::browse::search(&kind, &source, &query);
+            let res = catalog::browse::search(&kind, &source, &query, models::piper_available());
             Box::new(move |a: &mut ControlApp| {
                 a.browse_busy = false;
+                if a.text_of(BROWSE_DRAFT).trim() != query || prefs::get(&a.set, "browse.kind") != kind || prefs::get(&a.set, "browse.source") != source {
+                    a.dirty = true;
+                    return;
+                }
                 a.browse_searched = true;
                 match res {
                     Ok(v) => {
@@ -431,34 +503,45 @@ impl ControlApp {
     }
 
     pub(super) fn get_models(&mut self, kind: &'static str, ids: &[String]) {
+        if kind == TTS && !models::piper_available() {
+            return self.tell("Piper is not installed");
+        }
         let all: Vec<Model> = kind_list(self, kind).iter().filter(|m| ids.contains(&m.0.id)).map(|m| m.0.clone()).collect();
         let to = all.iter().map(|m| (m.name.clone(), m.size())).collect();
-        self.fetching(to, all, |m, tell| m.fetch(tell), |a, got| {
-            a.look_at_models();
-            a.set = Settings::load();
-            for m in &got {
-                match m.kind.as_str() {
-                    STT => {
-                        let mut ids = models::chosen_for(&a.set, STT_MODELS);
-                        models::choose(&mut ids, m, true, &a.stt_models);
-                        a.put(STT_MODELS, Some(&ids.join(", ")));
-                    }
-                    TTS => {
-                        let mut ids = models::chosen_for(&a.set, TTS_MODELS);
-                        models::choose(&mut ids, m, true, &a.tts_models);
-                        a.put(TTS_MODELS, Some(&ids.join(", ")));
-                    }
-                    _ => {
-                        let mut ids = models::chosen(&a.set);
-                        models::choose(&mut ids, m, true, &a.models);
-                        a.put(CHOSEN, Some(&ids.join(", ")));
+        self.fetching(
+            to,
+            all,
+            |m, tell| m.fetch(tell),
+            |a, got| {
+                a.look_at_models();
+                a.set = Settings::load();
+                for m in &got {
+                    match m.kind.as_str() {
+                        STT => {
+                            let mut ids = models::chosen_for(&a.set, STT_MODELS);
+                            models::choose(&mut ids, m, true, &a.stt_models);
+                            a.put(STT_MODELS, Some(&ids.join(", ")));
+                        }
+                        TTS => {
+                            let mut ids = models::chosen_for(&a.set, TTS_MODELS);
+                            models::choose(&mut ids, m, true, &a.tts_models);
+                            a.put(TTS_MODELS, Some(&ids.join(", ")));
+                        }
+                        _ => {
+                            let mut ids = models::chosen(&a.set);
+                            models::choose(&mut ids, m, true, &a.models);
+                            a.put(CHOSEN, Some(&ids.join(", ")));
+                        }
                     }
                 }
-            }
-        });
+            },
+        );
     }
 
     pub(super) fn get_remote(&mut self, kind: &str, id: &str) {
+        if kind == TTS && !models::piper_available() {
+            return self.tell("Piper is not installed");
+        }
         let Some(remote) = self.browse_results.iter().find(|r| r.kind == kind && r.id == id).cloned() else { return };
         let what = vec![(remote.name.clone(), remote.size)];
         self.fetching(
@@ -491,7 +574,13 @@ impl ControlApp {
     }
 
     /// Fetch several, one after the other, and then go on with those that came.
-    fn fetching<T: Send + 'static>(&mut self, what: Vec<(String, u64)>, all: Vec<T>, get: fn(&T, &mut dyn FnMut(u64) -> bool) -> Result<(), String>, then: fn(&mut ControlApp, Vec<T>)) {
+    fn fetching<T: Send + 'static>(
+        &mut self,
+        what: Vec<(String, u64)>,
+        all: Vec<T>,
+        get: fn(&T, &mut dyn FnMut(u64) -> bool) -> Result<(), String>,
+        then: fn(&mut ControlApp, Vec<T>),
+    ) {
         if self.busy.is_some() {
             return self.tell("One thing at a time");
         }
@@ -506,11 +595,14 @@ impl ControlApp {
                     if last.elapsed() > Duration::from_millis(100) {
                         last = Instant::now();
                         let n = done + n;
-                        let _ = out.send((false, Box::new(move |a: &mut ControlApp| {
-                            if let Some(g) = &mut a.getting {
-                                g.got = n;
-                            }
-                        })));
+                        let _ = out.send((
+                            false,
+                            Box::new(move |a: &mut ControlApp| {
+                                if let Some(g) = &mut a.getting {
+                                    g.got = n;
+                                }
+                            }),
+                        ));
                         wake();
                     }
                     !stop.load(Relaxed)
@@ -528,7 +620,7 @@ impl ControlApp {
                 match wrong {
                     Some(e) if e == net::STOPPED => a.tell("Stopped"),
                     Some(e) => a.tell(format!("That did not work: {e}")),
-                    None => a.tell("Installed and verified"),
+                    None => a.tell("Installed"),
                 }
                 if !got.is_empty() {
                     then(a, got);
@@ -548,6 +640,9 @@ impl ControlApp {
         let Some(m) = list.iter().find(|m| m.0.id == id).map(|m| m.0.clone()) else { return };
         self.set = Settings::load();
         let mut ids = models::chosen_for(&self.set, key);
+        if on && kind != OCR {
+            ids.clear();
+        }
         models::choose(&mut ids, &m, on, &list);
         self.put(key, Some(&ids.join(", ")));
     }
@@ -602,16 +697,21 @@ impl ControlApp {
         }
         let News::Newer(v) = std::mem::replace(&mut self.fresh, News::Unasked) else { return };
         let what = v.iter().map(|c| (c.to.name.clone(), c.to.size())).collect();
-        self.fetching(what, v, |c, tell| c.make(tell), |a, made| {
-            a.set = Settings::load();
-            if models::put(&mut a.set, &made) {
-                let ids = models::chosen(&a.set).join(", ");
-                a.put(CHOSEN, Some(&ids));
-            } else {
-                run::tell("reload");
-            }
-            a.fresh = News::Done;
-        });
+        self.fetching(
+            what,
+            v,
+            |c, tell| c.make(tell),
+            |a, made| {
+                a.set = Settings::load();
+                if models::put(&mut a.set, &made) {
+                    let ids = models::chosen(&a.set).join(", ");
+                    a.put(CHOSEN, Some(&ids));
+                } else {
+                    run::tell("reload");
+                }
+                a.fresh = News::Done;
+            },
+        );
     }
 
     /// Whether there is anything about models to keep new.

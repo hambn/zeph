@@ -128,6 +128,8 @@ fn bytes(a: &App) -> [usize; SLOTS] {
 /// What the settings window is told.
 pub fn report(a: &App) -> String {
     let mut s = format!("pid\t{}\n", std::process::id());
+    let [index,ocr] = crate::run::worker::active_workers();
+    s += &format!("workers\t{index}\t{ocr}\t{}\n", crate::run::recording::busy() as u8);
     let b = bytes(a);
     for i in 0..SLOTS {
         let helped = if i == slot(Mode::Files) { engine::files::helped() } else { 0 };

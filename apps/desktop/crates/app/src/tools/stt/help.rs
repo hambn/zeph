@@ -7,11 +7,12 @@ use crate::help::{HERE, Page};
 #[rustfmt::skip]
 pub const PAGE: Page = Page {
     what: &[
-        "Live offline speech recognition powered by Telegram TinyASR (~32 MB per pack). Transcribe your microphone, system audio, any single running application, or everything at once.",
-        "Toggle Direct input to hide Zeph while listening and type recognized speech directly into the focused input field, or keep it open to review the transcript, click or drag to select words, and Copy, Insert, Translate, Define or Web search them.",
+        "Choose a local speech model and a microphone or system audio. Linux can also capture one application or combine inputs when supported.",
+        "Drag to select text. Copy and close returns to your application so you can paste when ready. More opens translation, lookup and other actions.",
     ],
     tries: &[],
     keys: &[
+        ("zeph dictate", "Run twice from a shortcut to record, then copy and close"),
         ("Space", "Start or stop live speech recognition"),
         ("Ctrl+C", "Copy selected words (or full transcript)"),
         ("Ctrl+A", "Select all words in the transcript"),
@@ -24,8 +25,8 @@ pub const PAGE: Page = Page {
         ("Selective sources", &[
             ("Microphone", "Capture from your default microphone or another hardware input"),
             ("System sound", "Transcribe everything playing through your speakers"),
-            ("Everything", "Mix microphone and system sound simultaneously"),
-            ("Per-app", "Pick any running audio app (Firefox, Discord, Spotify, etc.) from the top bar"),
+            ("Everything", "Mix microphone and system audio on Linux"),
+            ("Per-app", "Choose an active playback stream on Linux"),
         ]),
     ],
     at_home: false,

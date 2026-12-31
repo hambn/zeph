@@ -214,9 +214,9 @@ impl App {
     pub fn copied(&mut self, c: &Clip) {
         if self.world.has(Mode::Clipboard) {
             if let Some(id) = self.tools.clipboard.copied(c) {
-                // While an idle memory limit is active, defer OCR until
+                // Defer OCR until
                 // Clipboard is actually opened so copying never spikes idle RAM.
-                if self.mode == Mode::Clipboard || crate::prefs::memory_bytes(&self.world.set, "memory.idle").is_none() {
+                if self.mode == Mode::Clipboard {
                     tools::clipboard::acts::ocr_clip(self, id);
                 }
             }

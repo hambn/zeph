@@ -54,6 +54,14 @@ impl ControlApp {
     }
 
     pub(super) fn switch(&mut self, key: &str) {
+        // A tool dimmed by its master switch must be possible to enable in
+        // one click. Turning the standalone OCR tool off still leaves Files alone.
+        for (mode,master) in [(item::Mode::Ocr,models::OCR_ENABLED),(item::Mode::Stt,models::STT_ENABLED)] {
+            if mode.about().is_some_and(|m|prefs::switch(m)==key) && !self.on(master) {
+                self.put_all(&[(master.into(),Some("yes".into())),(key.into(),Some("yes".into()))]);
+                return;
+            }
+        }
         let on = !self.on(key);
         self.put(key, Some(if on { "yes" } else { "no" }));
     }

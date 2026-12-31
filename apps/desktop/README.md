@@ -99,15 +99,26 @@ Type to search apps, then places, then everything else. `?` in an empty field, o
 
 File search covers the whole computer, hidden files and folders included: on Linux with the drives you mounted, on Windows with every local drive and the Linux systems in WSL that are running. Your own files come first, and among those what you use and changed lately; files of programs and the system follow. Network drives on Windows are left out. Results come in this order: files and folders with that name, what is in a folder with that name ("trips rome" shows what is in Trips/Rome), files with fitting details, files with the words in them.
 
-Zeph keeps lists of all this ready, also while it is closed: at the interval in the settings it looks for new, renamed and deleted files, which takes a few milliseconds, but not on battery and only when nothing else needs the computer. **Only while in use** turns that off. On NTFS drives changes are found at once.
+The default is **Only while in use**. Choose a periodic refresh in Files to let Zeph check for changes while closed and off battery. A configured idle memory limit disables those background refreshes.
 
 Details are what files say about themselves: artist, title, album, year and genre of music and videos, the day a photo was taken, its camera and lens, title, author, subject and keywords of PDFs, office documents and EPUB books. So "bowie heroes" finds a song that is called track07.mp3, and "canon june 2023" the photos of that month. They are read once, and again when a file changes, and stay on this computer. **Search details** turns it off and deletes them.
 
 After that, your words are looked for inside files: texts and code, PDFs, Word, Excel, PowerPoint, LibreOffice texts and EPUB books. Signs count too, so `port=4500`, `don't` or `#include <` find just that, and "words in quotes" have to stand there exactly so. Your own files and the settings of the system, such as `/etc`, are read first. The Files tool goes on with programs and the rest of the system when it found little; caches, the trash and `.git` are only read when you search in one of them, and files in WSL never are. The words you looked for are marked in the line that was found and in the panel. Files are read only while you search, and reading stops as soon as you type on or close the launcher; only the text taken out of documents is kept for the next time. **Search inside files** in the settings limits this to the Files tool or turns it off.
 
+### Local models and recognition
+
+OCR and Speech to text are off by default. Enable either tool in Settings and install its recommended model, or use **Models → Installed** to manage the shared capabilities. **Discover** filters the local catalog as you type. Search explicitly contacts online registries. Curated means included with Zeph’s catalog, not a guarantee about a publisher or a successful test on your device. **Storage** links to the folders and OCR update controls.
+
+- **OCR** reads a selection, pasted image or file. Drag across the text to select it, switch to Original for image overlays, or use More for other actions.
+- **Speech to text** runs TinyASR locally. Choose an input, language and pack. Space records or stops. On Linux, `parec` supports microphone and playback streams; `pactl` is needed for discovery. `pw-record` alone supports the default microphone. Windows uses WASAPI for the default microphone or system playback, not per-application capture.
+- **Quick dictation:** bind `zeph dictate` to a desktop shortcut. Press it once to record the microphone with Zeph visible, again to finish, copy just that recording and close. Paste into your target field yourself. The former `speech.direct` behavior is disabled; Zeph does not inject speech into whichever window happens to have focus.
+- **Read aloud** uses system voices by default. Local neural voices require the Piper speech CLI on PATH (`piper --model ... --config ... --output_file ...`) plus working audio playback. Install and enable a matching voice under Installed. Text goes to the local process on stdin; Zeph deletes its temporary WAV after playback. A different language falls back to the platform voice.
+
+Resources shows launcher memory separately from Settings and tracked indexing/OCR workers. Per-tool allocations are estimates, not extra memory to add to the process total. Linux cgroup limits are optional and default to Unlimited. A low limit can terminate work or Zeph itself. The current cgroup value is read separately from the requested setting.
+
 ### Text in pictures
 
-Off until you turn it on, in the settings of Files. Then words are also found in screenshots and photos (PNG, JPEG, WebP, GIF, BMP), in scanned pages of PDFs, in films (H.264, a picture every few seconds) and in pictures inside documents of Word, Excel, PowerPoint and LibreOffice.
+Enable OCR, then turn on **Search text with OCR** in Files. Then words are also found in screenshots and photos (PNG, JPEG, WebP, GIF, BMP), in scanned pages of PDFs, in films (H.264, a picture every few seconds) and in pictures inside documents of Word, Excel, PowerPoint and LibreOffice.
 
 A model reads them. Download the recommended one with a single button, or choose:
 
@@ -146,7 +157,7 @@ All that Zeph keeps is in one folder, `~/.config/zeph`, also on Windows (`%USERP
 | `settings` | Your settings, in `settings.jsonc` and any other `.json` or `.jsonc` file you put there |
 | `extensions` | The extensions you added |
 | `data` | Clipboard history, what Zeph learned, and its lists for searching |
-| `models` | What was downloaded, a folder for each kind: `ocr` reads pictures |
+| `models` | Local bundles in `ocr`, `stt` and `tts` folders |
 
 Each can be elsewhere: change it under **Data and files**, and what is in it moves along. `data` and `models` have a `.gitignore` of their own, so the whole folder can be in a repository with your dotfiles.
 
@@ -252,7 +263,7 @@ Clipboard history and what it learns about your use stay in `~/.config/zeph/data
 | `paint` | Shapes, glass, fonts, text, SVG, PNG, JPEG, WebP and GIF |
 | `pages` | Drawing the pages of PDFs: their fonts, colours and pictures, within limits of time and memory |
 | `film` | Playing H.264 videos from MP4 and Matroska files, without sound |
-| `ml` | Unified local machine learning runtime (ONNX on CPU), model hub, and OCR pipeline |
+| `ml` | CPU ONNX and OCR, TinyASR streaming recognition, voice metadata and shared model hub |
 | `engine` | Search, files, maths, conversion, colours, emoji, clipboard history: everything that needs no window |
 | `host` | What the app asks of a desktop (windows, input) and of a system (players, sound, power, keys) |
 | `platform` | Those answers, a folder for each system. `linux/` is Wayland and D-Bus: `client/` is the window and its input, `bus/` is D-Bus, `services/` is what Linux desktops share, `desktops/` what KDE, GNOME or Hyprland does its own way. `windows/` has `client/` and `services/` too |
@@ -274,6 +285,9 @@ In `app/src/tools/<name>/`, `mod.rs` says what the tool is and fills the `Tool` 
 ```sh
 ./dev cargo build --release        # target/release/zeph, for trying a change
 ./dev cargo test --workspace
+./dev cargo test -p zeph launcher_open_close_budget -- --ignored --test-threads=1 --nocapture
+# The optional stream smoke test can unpack files beside their compressed originals.
+ZEPH_TEST_STT=/path/to/disposable/model-copy ./dev cargo test -p ml repeated_streams_release_model -- --ignored
 target/release/zeph render out.png Ctrl+M '"sin(x), cos(x)'   # a picture, without a desktop
 target/release/zeph render out.png --check Down wait:300      # says where a frame differs from one painted anew
 ZEPH_TIMES=1 zeph daemon                                  # prints how long frames take

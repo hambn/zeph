@@ -298,3 +298,13 @@ is left intact and the author of the modification summarizes
 the changes in this header.
 
 This file is distributed without any expressed or implied warranty.
+
+TinyASR
+-------
+The Rust sources under apps/desktop/crates/ml/src/stt/tinyasr are an
+adapted copy of TinyASR, distributed under the Apache License, Version 2.0.
+The license is included in that directory. The imported snapshot first
+appeared in Zeph commit ae62368; the original upstream source revision
+was not recorded. Zeph integrates the runtime as a Rust module with local
+compatibility, threading and model-loading code. Separately downloaded
+model weights are subject to their respective publishers' terms.

@@ -78,7 +78,9 @@ impl ControlApp {
     fn word_of(&self, (n, guide): (Nav, bool)) -> String {
         let word = match n {
             Nav::Prefs(i) => &self.pages[i].name,
-            Nav::Models => "models",
+            Nav::Installed => "installed-models",
+            Nav::Storage => "model-storage",
+            Nav::Models => "ocr-models",
             Nav::SttModels => "stt-models",
             Nav::TtsModels => "tts-models",
             Nav::Browse => "marketplace",

@@ -30,6 +30,8 @@ impl App {
     }
 
     /// List every file again, without getting in anyone's way.
+    pub fn index_background(&mut self){self.spawn_index(None,self.ocr_allowed(true));}
+
     pub fn index(&mut self) {
         let allow_ocr = self.ocr_allowed(false);
         self.spawn_index(None, allow_ocr);
@@ -56,14 +58,16 @@ impl App {
             return;
         }
         let (tx, wake) = self.kit.work.sender();
-        let _ = std::thread::Builder::new().name("index".into()).stack_size(sys::guard::STACK).spawn(move || {
+        let ticket=worker::index_ticket();
+        let started = std::thread::Builder::new().name("index".into()).stack_size(sys::guard::STACK).spawn(move || {
             let send = |d: fn(&mut App)| {
                 let _ = tx.send(Box::new(d) as Done);
                 wake();
             };
             let tell = || send(|a| a.find_files());
-            let changed = match worker::spawn_index(follow, allow_ocr, &tell) {
+            let changed = match worker::spawn_index(ticket,follow, allow_ocr, &tell) {
                 Ok(c) => c,
+                Err(()) if !cfg!(test) && !crate::desk::pretending()=>false,
                 Err(()) => {
                     // Fallback when not running as a standalone binary (tests / pretend).
                     sys::lower_priority();
@@ -91,5 +95,6 @@ impl App {
                 send(|a| a.gives_back = true);
             }
         });
+        if started.is_err(){RUNNING.store(false,Relaxed);}
     }
 }

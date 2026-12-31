@@ -3,8 +3,8 @@
 
 use super::{fail, fonts};
 use crate::desk;
-use crate::here::{self, Client};
 use crate::here::door::{self, Door};
+use crate::here::{self, Client};
 use crate::item::{Mode, named};
 use crate::launcher::{App, view};
 use crate::load::{self, Meter};
@@ -56,7 +56,8 @@ pub fn run(first: Option<&str>) {
         desk::system().limit_memory(prefs::memory_bytes(&app.world.set, "memory.idle"));
     }
 
-    let mut l = Launcher { door, figures, host, app, size: 1.0, times: Times { on: std::env::var_os("ZEPH_TIMES").is_some(), asked: None, painted: None, last: None } };
+    let mut l =
+        Launcher { door, figures, host, app, size: 1.0, times: Times { on: std::env::var_os("ZEPH_TIMES").is_some(), asked: None, painted: None, last: None } };
     let mut commands: Vec<(String, String)> = first.map(|c| (c.to_string(), door::token())).into_iter().collect();
     let mut events = Vec::new();
     let mut meter = Meter::new();
@@ -80,11 +81,13 @@ pub fn run(first: Option<&str>) {
             trim = trim.or(Some(Instant::now()));
         }
         // Once settled after closing, finish retiring threads/models, trim
-        // heap pages, and enforce the hard idle cgroup memory limit (unless
-        // Direct Input STT is deliberately listening while hidden).
+        // heap pages and request any optional idle limit.
         if trim.is_some_and(|t| t <= Instant::now()) {
             trim = None;
-            if !l.host.visible() && !l.app.tools.stt.direct_active() {
+            if !l.host.visible() && super::recording::busy() {
+                // A stopped stream may still be returning model pages to the OS.
+                trim = Some(Instant::now() + Duration::from_millis(200));
+            } else if !l.host.visible() {
                 l.app.kit.work.retire();
                 crate::models::hub().clear();
                 sys::trim_memory();
@@ -132,6 +135,18 @@ pub fn run(first: Option<&str>) {
         l.app.finish();
         l.come_back();
         l.app.tick();
+        if std::mem::take(&mut l.app.tools.stt.copy_ready) {
+            let dictated = std::mem::take(&mut l.app.tools.stt.dictating);
+            let text = l.app.tools.stt.finished_text();
+            if !text.is_empty() {
+                l.host.copy(&host::Clip::Text(text));
+                if dictated {
+                    l.app.want_hide = true;
+                } else {
+                    l.app.tell("Transcript copied");
+                }
+            }
+        }
         meter.turn(l.host.visible().then_some(l.app.mode));
         if let Some(d) = &l.figures {
             d.answer(|| load::report(&l.app));
@@ -146,11 +161,43 @@ impl Launcher {
         let (verb, rest) = command.split_once(' ').unwrap_or((command, ""));
         let (mode, text) = rest.split_once(' ').unwrap_or((rest, ""));
         match verb {
+            "stop-jobs" => {
+                super::worker::stop_index();
+                super::worker::stop_ocr();
+                if self.app.tools.ocr.busy {
+                    self.app.tools.ocr.clear();
+                    self.app.dirty = true;
+                }
+                if self.app.tools.stt.session.is_some() {
+                    crate::tools::stt::acts::stop(&mut self.app, &mut self.host);
+                }
+            }
+            "dictate" => {
+                self.app.freshen();
+                if !self.app.world.has(Mode::Stt) {
+                    if !self.host.visible() {
+                        self.show(Mode::Home, token);
+                    }
+                    self.app.tell("Enable Speech to text in Settings first");
+                    return;
+                }
+                if self.app.tools.stt.session.is_some() {
+                    crate::tools::stt::acts::stop(&mut self.app, &mut self.host);
+                    return;
+                }
+                if !self.host.visible() {
+                    self.show(Mode::Stt, token);
+                }
+                if self.app.mode != Mode::Stt {
+                    self.app.enter(Mode::Stt);
+                }
+                crate::tools::stt::acts::dictate(&mut self.app);
+            }
             "hide" if self.host.visible() => self.app.put_aside(),
             "hide" => {}
             "reload" => {
                 self.app.reload();
-                let key = if self.host.visible() { "memory.active" } else { "memory.idle" };
+                let key = if self.host.visible() || super::recording::busy() { "memory.active" } else { "memory.idle" };
                 desk::system().limit_memory(prefs::memory_bytes(&self.app.world.set, key));
             }
             "keys" => here::hold_keys(&self.door),

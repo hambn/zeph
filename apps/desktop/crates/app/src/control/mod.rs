@@ -119,6 +119,7 @@ pub struct ControlApp {
     /// The OCR, STT and TTS models, and whether each is here; the ones to
     /// begin with, and what is newer.
     pub models: Vec<(Model, bool)>,
+    installed_bytes: std::collections::HashMap<(String,String),u64>,
     pub best: Vec<String>,
     pub stt_models: Vec<(Model, bool)>,
     pub stt_best: Vec<String>,
@@ -126,7 +127,7 @@ pub struct ControlApp {
     pub tts_best: Vec<String>,
     pub fresh: News<Vec<Change>>,
     getting: Option<models::Getting>,
-    /// Multi-category App Store Marketplace state.
+    /// Discover filters and results.
     pub browse_results: Vec<Remote>,
     pub browse_detail: Option<(String, String)>,
     pub browse_busy: bool,
@@ -201,8 +202,8 @@ impl ControlApp {
         let mut nav = vec![Nav::Setup, Nav::Prefs(0), Nav::Shortcuts];
         nav.extend((1..pages.len()).map(Nav::Prefs));
         let models_at = nav.len();
-        nav.extend([Nav::Models, Nav::SttModels, Nav::TtsModels, Nav::Browse]);
-        let parts = vec![(3, "Appearance"), (tools + 2, "Tools"), (models_at, "Models"), (nav.len(), "More")];
+        nav.extend([Nav::Installed, Nav::Browse, Nav::Storage]);
+        let parts = vec![(3, "Appearance"), (tools + 2, "Tools"), (models_at, "Models"), (nav.len(), "System")];
         nav.extend([Nav::Extensions, Nav::Load, Nav::Data, Nav::Update, Nav::Changed, Nav::About]);
         let _ = prefs::FAMILIES.set(fonts.families());
         let mut a = ControlApp {
@@ -249,6 +250,7 @@ impl ControlApp {
             built: News::Unasked,
             models: Vec::new(),
             best: Vec::new(),
+            installed_bytes:Default::default(),
             stt_models: Vec::new(),
             stt_best: Vec::new(),
             tts_models: Vec::new(),

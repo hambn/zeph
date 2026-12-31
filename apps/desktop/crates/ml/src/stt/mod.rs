@@ -304,3 +304,24 @@ mod tests {
         assert!((rms_level(&out) - (0.5f32 / 4.0f32).sqrt()).abs() < 1e-3);
     }
 }
+
+#[cfg(test)]
+#[test]
+#[ignore = "set ZEPH_TEST_STT to a disposable copy of a TinyASR bundle"]
+fn repeated_streams_release_model() {
+    let dir = std::env::var_os("ZEPH_TEST_STT").expect("ZEPH_TEST_STT");
+    let hub = crate::Hub::default();
+    for _ in 0..3 {
+        let model = hub.stt(Path::new(&dir)).unwrap();
+        assert!(hub.bytes() > 0);
+        let mut stream = model.stream("en").unwrap();
+        for _ in 0..250 {
+            let _ = stream.push(&[0.; 640]);
+        }
+        let _ = stream.finish();
+        drop(stream);
+        drop(model);
+        assert!(hub.unload(crate::Kind::Stt));
+        assert_eq!(hub.bytes(), 0);
+    }
+}

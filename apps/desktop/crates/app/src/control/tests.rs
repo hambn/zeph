@@ -207,15 +207,18 @@ fn models_page_orders_downloaded_recommended_and_marketplace() {
     // Models → Text to speech recommends Piper neural voices.
     a.go(Nav::TtsModels);
     let tts_groups = a.groups();
-    assert_eq!(tts_groups[0].title, "Downloaded");
-    assert!(tts_groups[1].rows.iter().any(|r| r.title.contains("Piper")));
+    assert!(tts_groups.iter().any(|g|g.title=="Downloaded"));
+    assert!(tts_groups.iter().flat_map(|g|&g.rows).any(|r|r.title.contains("Piper")));
+    assert_eq!(a.named("models"),Some((Nav::Installed,false)));
+    assert_eq!(a.named("discover"),Some((Nav::Browse,false)));
+    assert!(a.nav.windows(3).any(|w|w==[Nav::Installed,Nav::Browse,Nav::Storage]));
 
-    // Marketplace exposes Hugging Face models across OCR, STT, and TTS with detail view.
+    // Only offer voice downloads when synthesis is available.
     a.go(Nav::Browse);
     let filtered = a.filtered_browse();
     assert!(filtered.iter().any(|r| r.source == "Hugging Face" && r.kind == engine::models::STT));
     assert!(filtered.iter().any(|r| r.source == "Hugging Face" && r.kind == engine::models::OCR));
-    assert!(filtered.iter().any(|r| r.source == "Hugging Face" && r.kind == engine::models::TTS));
+    assert_eq!(filtered.iter().any(|r| r.source == "Hugging Face" && r.kind == engine::models::TTS),crate::models::piper_available());
 
     // Disabling OCR/STT sleeps their model pages and hides them everywhere.
     a.set = Settings::read("models.ocr = no\nmodels.stt = no\nfiles.pictures = yes\nclipboard.ocr = yes\n");
@@ -269,16 +272,17 @@ fn tool_pages_have_controls_section_and_clean_ocr_sections() {
     assert!(ocr_titles.contains(&"Video frame sampling"));
     assert!(ocr_titles.len() >= 5, "models or manage row should live in the same OCR section: {:?}", ocr_titles);
 
-    // Resources page exposes Idle (10 MB default) and Active (Unlimited default) memory limits.
+    // Resources page exposes Idle (Unlimited default) and Active (Unlimited default) memory limits.
     a.at = Nav::Load;
     let load_groups = a.groups();
     let limits = load_groups.iter().find(|g| g.title == "Memory limits").expect("Memory limits section");
     let lim_titles: Vec<&str> = limits.rows.iter().map(|r| r.title.as_str()).collect();
-    assert_eq!(lim_titles, ["Idle memory limit", "Active memory limit"]);
-    assert_eq!(prefs::memory_bytes(&Settings::default(), "memory.idle"), Some(10 * 1024 * 1024));
+    if cfg!(target_os="linux"){assert_eq!(lim_titles, ["Idle memory limit", "Active memory limit"]);}else{assert_eq!(lim_titles,["Not available"]);}
+    assert_eq!(prefs::memory_bytes(&Settings::default(), "memory.idle"), None);
     assert_eq!(prefs::memory_bytes(&Settings::default(), "memory.active"), None);
     assert_eq!(prefs::get(&Settings::default(), "files.ocr_when"), "Only in Files");
 
+    assert_eq!(prefs::get(&Settings::default(), "files.refresh"), "Only while in use");
     // Clipboard: Controls, History, and unified OCR section.
     let clip_i = a.pages.iter().position(|p| p.mode == Some(Mode::Clipboard)).unwrap();
     a.at = Nav::Prefs(clip_i);

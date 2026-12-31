@@ -18,10 +18,12 @@ pub enum Nav {
     /// One of `pages`.
     Prefs(usize),
     /// Machine learning models: OCR, Speech to text, Text to speech.
+    Installed,
+    Storage,
     Models,
     SttModels,
     TtsModels,
-    /// App-store Marketplace for discovering & installing Zeph-compatible models.
+    /// Discover for discovering & installing Zeph-compatible models.
     Browse,
     Extensions,
     /// Where it lives, its keys and the other launchers.
@@ -55,6 +57,7 @@ pub enum Do {
     Install,
     /// Open the launcher.
     Show,
+    StopJobs,
     /// End the launcher that waits.
     Quit,
     /// Whether the launcher waits while its window is closed.
@@ -92,14 +95,14 @@ pub enum Do {
     /// Fetch the recommended models, or this one (`kind`, `id`), and use them.
     GetBest(&'static str),
     GetModel(&'static str, String),
-    /// Download a verified Zeph-compatible model from the Marketplace (`kind`, `id`).
+    /// Download a model from Discover (`kind`, `id`).
     GetRemote(String, String),
-    /// Open or close a model's Marketplace detail sheet.
+    /// Open or close a model's Discover detail sheet.
     BrowseOpen(String, String),
     BrowseBack,
-    /// Open Marketplace filtered to a specific category (`"All"`, `"OCR"`, `"STT"`, `"TTS"`).
+    /// Open Discover filtered to a specific category (`"All"`, `"OCR"`, `"STT"`, `"TTS"`).
     BrowseCategory(&'static str),
-    /// Run a live online search in Marketplace, or reset filters.
+    /// Run a live online search in Discover, or reset filters.
     BrowseSearch,
     BrowseClear,
     /// End that.

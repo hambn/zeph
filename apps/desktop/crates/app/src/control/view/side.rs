@@ -25,10 +25,12 @@ pub fn nav_face(a: &ControlApp, n: Nav) -> (&'static str, Glyph, Color, bool) {
             });
             (p.name, p.glyph, p.color, enabled)
         }
-        Nav::Models => ("OCR", Glyph::Scan, Color::rgb(0x34d399), a.on(crate::models::OCR_ENABLED)),
-        Nav::SttModels => ("Speech to text", Glyph::Mic, Color::rgb(0x38bdf8), a.on(crate::models::STT_ENABLED)),
+        Nav::Installed => ("Installed",Glyph::Stack,quiet,true),
+        Nav::Storage => ("Storage",Glyph::Folder,quiet,true),
+        Nav::Models => ("OCR models", Glyph::Scan, Color::rgb(0x34d399), a.on(crate::models::OCR_ENABLED)),
+        Nav::SttModels => ("Speech models", Glyph::Mic, Color::rgb(0x38bdf8), a.on(crate::models::STT_ENABLED)),
         Nav::TtsModels => ("Text to speech", Glyph::Volume, Color::rgb(0xa78bfa), a.on(crate::models::TTS_ENABLED)),
-        Nav::Browse => ("Marketplace", Glyph::Globe, Color::rgb(0x5aa9ff), true),
+        Nav::Browse => ("Discover", Glyph::Globe, Color::rgb(0x5aa9ff), true),
         Nav::Extensions => ("Extensions", Glyph::Puzzle, Color::rgb(0x4cc38a), true),
         Nav::Setup => ("Zeph", Glyph::Gear, quiet, true),
         Nav::Shortcuts => ("Shortcuts", Glyph::Keyboard, Color::rgb(0x8ab4ff), true),

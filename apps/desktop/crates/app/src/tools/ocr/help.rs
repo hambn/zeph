@@ -8,7 +8,7 @@ use crate::help::{HERE, Page};
 pub const PAGE: Page = Page {
     what: &[
         "Reads text from pictures, PDFs, videos, office documents, the clipboard, or a cropped capture of your current screen.",
-        "Detected text lines are highlighted directly on the image so you can click or drag to select words and copy, translate, define or search them.",
+        "Drag to select text in the document. Original shows the image and its detected lines. More opens translation, lookup, cropping and other actions.",
     ],
     tries: &[("capture", "Capture & crop the current screen"), ("paste", "Read an image or file from the clipboard")],
     keys: &[

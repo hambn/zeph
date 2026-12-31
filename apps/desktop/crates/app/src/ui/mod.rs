@@ -8,5 +8,6 @@ pub mod kit;
 pub mod marks;
 pub mod morph;
 pub mod pics;
+pub mod result;
 pub mod skin;
 pub mod spring;

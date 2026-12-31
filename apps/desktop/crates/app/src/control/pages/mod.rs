@@ -176,7 +176,7 @@ impl ControlApp {
                     }
                 }
                 _ => {
-                    let rest: Vec<Row> = page.prefs.iter().filter(|p| !p.key.ends_with(".words")).map(|p| self.row_of(p)).collect();
+                    let rest: Vec<Row> = page.prefs.iter().filter(|p| !p.key.ends_with(".words") && !p.key.ends_with(".models")).map(|p| self.row_of(p)).collect();
                     if !rest.is_empty() {
                         let title = match mode {
                             Mode::Apps | Mode::Web | Mode::Maths | Mode::System => "Search",
@@ -243,6 +243,8 @@ impl ControlApp {
     pub fn groups(&self) -> Vec<Group> {
         match self.at {
             Nav::Prefs(i) => self.prefs_groups(&self.pages[i]),
+            Nav::Installed => self.installed_groups(),
+            Nav::Storage => self.storage_groups(),
             Nav::Models => self.models_page_for(engine::models::OCR),
             Nav::SttModels => self.models_page_for(engine::models::STT),
             Nav::TtsModels => self.models_page_for(engine::models::TTS),
