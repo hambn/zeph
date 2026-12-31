@@ -8,4 +8,12 @@ export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_LINKER="$here/.toolchain/mingw/bin
 export CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_LINKER="$here/.toolchain/mingw/bin/aarch64-w64-mingw32-clang"
 export CARGO_TARGET_X86_64_PC_WINDOWS_GNULLVM_RUSTFLAGS="-C target-feature=+crt-static"
 export CARGO_TARGET_AARCH64_PC_WINDOWS_GNULLVM_RUSTFLAGS="-C target-feature=+crt-static"
+# The tests read and write settings and lists: theirs, never those of whoever runs them.
+if [ "$1 $2" = "cargo test" ]; then
+    own=$(mktemp -d "${TMPDIR:-/tmp}/zeph-tests.XXXXXX") || exit 1
+    trap 'rm -rf "$own"' EXIT
+    export XDG_CONFIG_HOME="$own/config" XDG_CACHE_HOME="$own/cache" XDG_DATA_HOME="$own/data" XDG_STATE_HOME="$own/state"
+    "$@"
+    exit
+fi
 exec "$@"
