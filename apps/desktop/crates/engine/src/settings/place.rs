@@ -191,14 +191,13 @@ pub fn arranges(key: &str) -> bool {
     key == FILES || key == KIND
 }
 
-#[cfg(test)]
+#[cfg(all(test, unix))]
 mod tests {
     use super::*;
 
     /// All that depends on where the home is, in one test, as that is one for
     /// the whole program.
     #[test]
-    #[cfg(unix)]
     fn goes_where_it_is_told() {
         let top = std::env::temp_dir().join(format!("zeph-place-{}", std::process::id()));
         let _ = fs::remove_dir_all(&top);
