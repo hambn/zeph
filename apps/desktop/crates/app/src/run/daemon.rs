@@ -7,6 +7,8 @@ use crate::here::door::{self, Door};
 use crate::item::{Mode, named};
 use crate::launcher::{App, view};
 use crate::load::{self, Meter};
+use engine::folders;
+use engine::settings::Settings;
 use host::{Event, Frame, Host, Shape};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -34,7 +36,13 @@ pub fn run(first: Option<&str>) {
     let door = Door::open(door::LAUNCHER, &mut host).unwrap_or_else(|e| fail(e));
     let figures = Door::open(door::FIGURES, &mut host).ok();
     here::hold_keys(&door);
-    crate::rivals::wanted::follow(&engine::settings::Settings::load());
+    // This is the only launcher now, so the folders can go where they belong.
+    folders::settle();
+    let set = Settings::load();
+    if let Err(e) = folders::follow(&set) {
+        eprintln!("zeph: a folder could not be moved: {e}");
+    }
+    crate::rivals::wanted::follow(&set);
     let fonts = fonts();
     let waker = host.waker();
     let mut app = App::new(fonts, Arc::new(move || waker.wake()));
@@ -75,6 +83,7 @@ pub fn run(first: Option<&str>) {
         // Nobody is to notice that a newer version takes its place.
         let unseen = !l.host.visible() && !l.host.holds_copy() && l.app.want_show.is_none();
         let update = l.app.keep_new(unseen);
+        let models = l.app.keep_models();
         let ready = l.app.keep_ready(unseen);
         // Something copied from here lives only as long as this program does.
         let leaving = !l.host.visible() && !l.app.world.stays() && !l.host.holds_copy();
@@ -96,7 +105,7 @@ pub fn run(first: Option<&str>) {
             Some(l.app.idle())
         };
         let trims = trim.map(|t| t.saturating_duration_since(Instant::now()).as_millis() as u32 + 1);
-        let wait = wait.into_iter().chain(update).chain(ready).chain(trims).min();
+        let wait = wait.into_iter().chain(update).chain(models).chain(ready).chain(trims).min();
         l.host.no_pictures = !l.app.tools.clipboard.pictures || !l.app.world.has(Mode::Clipboard);
         l.host.events(wait, &mut events);
         if l.host.lost {

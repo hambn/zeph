@@ -3,7 +3,7 @@
 //! menu, and a few values in their part of the registry. `remove` deletes it.
 
 use crate::rivals;
-use engine::dirs;
+use engine::{dirs, folders};
 use std::io;
 use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
@@ -215,32 +215,19 @@ fn list(program: &Path) -> io::Result<()> {
     Ok(())
 }
 
-/// What `remove` leaves: history, what was learned, caches, and the settings
+/// What `remove` leaves: history, what was learned, models, and the settings
 /// with their extensions. Those go to the bin, as someone may have written them.
 /// In a folder of the user's own they stay.
 pub fn erase() {
+    if let Err(e) = folders::erase() {
+        // Better a folder that is left than work that is lost.
+        return eprintln!("zeph: could not remove everything: {e}");
+    }
+    // What versions up to 0.7.8 had: empty, as all of it was taken over.
     let own = dirs::own();
-    if !own.ends_with("Zeph") || !own.is_dir() {
-        return;
+    if own.ends_with("Zeph") {
+        let _ = std::fs::remove_dir(own);
     }
-    for written in [own.join("settings"), own.join("extensions"), engine::settings::usual()] {
-        let empty = written.is_dir() && std::fs::read_dir(&written).is_ok_and(|mut d| d.next().is_none());
-        if !written.exists() || empty {
-            continue;
-        }
-        if let Err(e) = engine::files::trash(&dirs::text(&written)) {
-            // Better a folder that is left than work that is lost.
-            return eprintln!("zeph: could not move {} to the bin: {e}", written.display());
-        }
-    }
-    // Whoever was asked to end may still hold a file for a moment.
-    for _ in 0..20 {
-        match std::fs::remove_dir_all(&own) {
-            Err(e) if e.kind() != io::ErrorKind::NotFound => std::thread::sleep(std::time::Duration::from_millis(100)),
-            _ => return,
-        }
-    }
-    eprintln!("zeph: could not remove all of {}", own.display());
 }
 
 /// Take away all that makes Windows find it, and give back what it took.
@@ -266,7 +253,7 @@ pub fn package() -> Option<crate::update::Package> {
 pub fn remove() -> bool {
     take_away();
     sweep();
-    println!("Removed Zeph. Your clipboard history and what it learned are still in {}", dirs::short(&dirs::text(&dirs::own())));
+    println!("Removed Zeph. Your clipboard history and what it learned are still in {}", dirs::short(&dirs::text(&dirs::chosen())));
     true
 }
 

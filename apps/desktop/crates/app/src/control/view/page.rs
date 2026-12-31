@@ -202,6 +202,12 @@ fn row(a: &mut ControlApp, c: &mut Canvas, r: &Row, l: &Laid, b: Rect, view: Rec
     let mut y = if lines == 0 { mid } else { b.y + 20.0 };
     let (size, color) = if matches!(r.control, Control::Heads(_)) { (12.5, FAINT) } else { (14.0, TEXT) };
     let wide = a.kit.line(c, x, y, if r.reset.is_some() { room - 26.0 } else { room }, &r.title, size, Weight::Medium, color);
+    if !r.tag.is_empty() {
+        let w = a.kit.fonts.width(r.tag, 11.0, Weight::Medium) + 14.0;
+        let t = rect(x + wide + 10.0, y - 9.0, w, 18.0);
+        c.fill_round(t, 9.0, a.kit.accent.fade(0.28));
+        a.kit.middle(c, t, r.tag, 11.0, Weight::Medium, a.kit.accent.mix(Color::WHITE, 0.55));
+    }
     if let Some(d) = &r.reset {
         undo(a, c, x + wide, y, d.clone(), view);
     }

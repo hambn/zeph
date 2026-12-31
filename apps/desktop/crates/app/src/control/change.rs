@@ -1,12 +1,13 @@
 //! Reading and writing what was chosen.
 
-use super::{ControlApp, FIND, News, PLACE};
-use crate::{desk, item, prefs, update};
+use super::{ControlApp, FIND, News};
+use crate::{desk, item, models, prefs, update};
 use crate::rivals::{self, Desk};
 use crate::run;
-use engine::dirs;
+use engine::{dirs, folders};
 use engine::settings::{self, Settings};
 use host::keys::Code;
+use std::path::PathBuf;
 use std::time::Instant;
 
 impl ControlApp {
@@ -27,9 +28,6 @@ impl ControlApp {
             let v = value.as_deref().filter(|v| stays(v));
             self.set.set(key, v);
         }
-        if v.iter().any(|(k, _)| settings::arranges(k)) {
-            self.set.arrange();
-        }
         if let Err(e) = self.set.save() {
             self.tell(format!("The settings could not be kept: {e}"));
         }
@@ -39,6 +37,9 @@ impl ControlApp {
                 self.news = News::Unasked;
             }
             update::soon();
+        }
+        if v.iter().any(|(k, _)| k == models::AUTO) {
+            models::soon();
         }
         run::tell("reload");
         self.apply();
@@ -59,8 +60,8 @@ impl ControlApp {
             return self.field.text.clone();
         }
         match prefs::pref(id) {
+            _ if is_folder(id) => self.drafts.get(id).cloned().unwrap_or_else(|| place_of(id)),
             Some(_) => prefs::get(&self.set, id).to_string(),
-            None if id == PLACE && !self.drafts.contains_key(id) => dirs::short(&settings::folder().to_string_lossy()).into(),
             None => self.drafts.get(id).cloned().unwrap_or_default(),
         }
     }
@@ -72,12 +73,17 @@ impl ControlApp {
         if id == FIND {
             // The search stays until it is ended.
             self.find.set(&self.field.text.clone());
+        } else if is_folder(&id) {
+            // Moving it takes a press on the button.
+            if t == place_of(&id) || t.is_empty() {
+                self.drafts.remove(&id);
+            } else {
+                self.drafts.insert(id, t);
+            }
         } else if prefs::pref(&id).is_some() {
             if t != prefs::get(&self.set, &id) {
                 self.put(&id, Some(&t));
             }
-        } else if id == PLACE && t == dirs::short(&settings::folder().to_string_lossy()) {
-            self.drafts.remove(&id);
         } else {
             self.drafts.insert(id, t);
         }
@@ -96,25 +102,38 @@ impl ControlApp {
         self.dirty = true;
     }
 
-    /// Keep the settings in the folder that was typed, or in the usual one.
-    pub(super) fn place(&mut self, usual: bool) {
-        let to = if usual { String::new() } else { self.drafts.get(PLACE).cloned().unwrap_or_default() };
-        match settings::move_to(&to) {
-            Ok(()) => {
-                self.drafts.remove(PLACE);
-                self.tell(format!("The settings are in {} now", dirs::short(&settings::folder().to_string_lossy())));
+    /// Have one of the folders where was typed, or in its usual place.
+    pub(super) fn place(&mut self, key: &'static str, usual: bool) {
+        let to = if usual { String::new() } else { self.drafts.get(key).cloned().unwrap_or_default() };
+        self.later("Moving it…", move || {
+            // The launcher would go on writing to the old one.
+            let waits = run::waits();
+            if waits {
+                run::quit();
             }
-            Err(e) => self.tell(format!("They stay where they are: {e}")),
-        }
-        self.set = Settings::load();
-        run::tell("reload");
-        self.look_up();
-        self.apply();
+            let r = move_to(key, &to);
+            if waits {
+                run::launch("daemon", "");
+            }
+            Box::new(move |a: &mut ControlApp| {
+                a.set = Settings::load();
+                a.look_up();
+                a.check_facts();
+                a.apply();
+                match r {
+                    Ok(()) => {
+                        a.drafts.remove(key);
+                        a.tell(format!("It is in {} now", place_of(key)));
+                    }
+                    Err(e) => a.tell(format!("It stays where it is: {e}")),
+                }
+            })
+        });
     }
 
     /// The settings, and every key that was given to a mode.
     pub(super) fn reset_all(&mut self) {
-        let keys: Vec<String> = self.pages.iter().flat_map(|p| p.keys()).chain(self.good.iter().map(|e| prefs::extension(&e.0.id))).chain([update::AUTO, update::CHANNEL].map(String::from)).collect();
+        let keys: Vec<String> = self.pages.iter().flat_map(|p| p.keys()).chain(self.good.iter().map(|e| prefs::extension(&e.0.id))).chain([update::AUTO, update::CHANNEL, models::AUTO, models::CHOSEN].map(String::from)).collect();
         self.put_all(&keys.into_iter().map(|k| (k, None)).collect::<Vec<_>>());
         if desk::pretending() || !self.keys.known || !self.facts.installed || self.keys.desk == Desk::Other {
             return self.tell("Everything is as it came");
@@ -127,6 +146,31 @@ impl ControlApp {
             set.into_iter().map(|(id, old)| key(&id, old, None)).fold(given, Result::and)
         });
     }
+}
+
+/// Whether this is one of the folders of Zeph, and not only a text.
+pub(super) fn is_folder(id: &str) -> bool {
+    id == folders::SETTINGS || folders::ALL.contains(&id)
+}
+
+/// Where one of them is.
+pub(super) fn path_of(key: &str) -> PathBuf {
+    if key == folders::SETTINGS { settings::folder() } else { folders::now(key) }
+}
+
+/// The same, as it is written.
+fn place_of(key: &str) -> String {
+    dirs::short(&dirs::text(&path_of(key)))
+}
+
+fn move_to(key: &str, to: &str) -> std::io::Result<()> {
+    if key == folders::SETTINGS {
+        return settings::move_to(to);
+    }
+    let at = folders::move_to(key, to)?;
+    let mut s = Settings::load();
+    s.set(key, at.as_deref());
+    s.save()
 }
 
 /// Give an action another key, here and in the settings.

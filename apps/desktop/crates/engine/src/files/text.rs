@@ -302,13 +302,17 @@ impl Zip<'_> {
     }
 
     pub(super) fn read(&mut self, name: &str) -> Option<String> {
+        let b = self.data(name)?;
+        Some(String::from_utf8(b).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
+    }
+
+    pub(super) fn data(&mut self, name: &str) -> Option<Vec<u8>> {
         let e = self.all.iter().find(|e| e.name == name)?;
         let (at, len, packed) = (e.at, e.len, e.packed);
         let head = self.bytes(at, 30)?;
         let from = at + 30 + n16(&head, 26)? as u64 + n16(&head, 28)? as u64;
         let b = self.bytes(from, Some(len).filter(|l| *l <= LARGEST)?)?;
-        let b = if packed { inflate(&b, 32 << 20)? } else { b };
-        Some(String::from_utf8(b).unwrap_or_else(|e| String::from_utf8_lossy(e.as_bytes()).into_owned()))
+        if packed { inflate(&b, 32 << 20) } else { Some(b) }
     }
 }
 

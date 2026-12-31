@@ -1,6 +1,8 @@
 //! What takes longer than a frame, done on a thread of its own.
 
 use super::ControlApp;
+use crate::work::Wake;
+use std::sync::mpsc::Sender;
 
 /// Whether it was the one that is waited for, and what to do with it.
 pub(super) type Told = (bool, Done);
@@ -27,6 +29,11 @@ impl ControlApp {
             let _ = out.send((false, job()));
             wake();
         });
+    }
+
+    /// For what tells more than once how far it is.
+    pub(super) fn teller(&self) -> (Sender<Told>, Wake) {
+        (self.done.0.clone(), self.wake.clone())
     }
 
     /// Take in what other threads finished.

@@ -23,6 +23,17 @@ name = "host"
 version = "0.7.8"
 
 [[package]]
+name = "nets"
+version = "0.7.8"
+
+[[package]]
+name = "ocr"
+version = "0.7.8"
+dependencies = [
+ "nets",
+]
+
+[[package]]
 name = "pages"
 version = "0.7.8"
 dependencies = [
@@ -59,6 +70,7 @@ dependencies = [
  "engine",
  "film",
  "host",
+ "ocr",
  "pages",
  "paint",
  "platform",

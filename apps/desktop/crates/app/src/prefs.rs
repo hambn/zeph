@@ -128,8 +128,12 @@ static GENERAL: &[Pref] = prefs! {
 
     "update.channel" "Versions" "Nightly ones come much more often, with the newest changes. They are less tested and can have bugs" Choice(&["Stable", "Nightly"]), "Stable";
 
-    "config.files" "Files" "One for each part is easier to share or to keep in a repository" Choice(&["One file", "One for each part"]), "One file";
-    "config.kind" "Kind" "JSONC can have notes in it. Changing to JSON takes yours out" Choice(&["JSONC", "JSON"]), "JSONC";
+    "update.models" "Update them by themselves" "Asks once a day, and has better models in place of those you use" Switch, "no";
+
+    "folders.data" "What Zeph keeps" "Your history, what it learned and its lists for searching" Text("~/.config/zeph/data"), "";
+    "folders.models" "Models" "What was downloaded to read pictures, with a folder for each kind" Text("~/.config/zeph/models"), "";
+    "folders.ocr" "Models that read pictures" "Those of the kind that finds text in pictures" Text("~/.config/zeph/models/ocr"), "";
+    "folders.extensions" "Extensions" "Those you made or added" Text("~/.config/zeph/extensions"), "";
 };
 
 /// Every setting: the general ones, then each tool's.
@@ -145,7 +149,7 @@ pub fn pref(key: &str) -> Option<&'static Pref> {
 pub fn is_list(key: &str) -> bool {
     match pref(key).map(|p| p.kind) {
         Some(Kind::Many(_)) => true,
-        Some(Kind::Text(_)) => key.ends_with(".words") || matches!(key, "home.first" | "home.never" | "files.skip"),
+        Some(Kind::Text(_)) => key.ends_with(".words") || matches!(key, "home.first" | "home.never" | "files.skip" | "files.models"),
         _ => false,
     }
 }
@@ -154,6 +158,34 @@ pub fn is_list(key: &str) -> bool {
 pub fn is_ours(group: &str) -> bool {
     let is = |k: &str| k.split('.').next() == Some(group);
     matches!(group, "launcher" | "keys" | "ext" | "saved") || all().any(|p| is(p.key))
+}
+
+/// What a setting is for, in one line, to stand over it in a file.
+pub fn says(key: &str) -> Option<String> {
+    let name = |id: &str| MODES.iter().find(|m| m.id() == id).map(|m| m.name);
+    if let Some(p) = pref(key) {
+        // The first thing that is said about it is enough here.
+        let about = p.about.split(['.', ';', ':']).next().unwrap_or("").trim();
+        let mut t = format!("{}: {about}", p.name);
+        if let Kind::Choice(c) = p.kind {
+            let all = c.join(", ");
+            if t.chars().count() + all.chars().count() < 100 {
+                t += &format!(" ({all})");
+            }
+        }
+        return Some(t);
+    }
+    let (group, rest) = key.split_once('.')?;
+    match (group, rest) {
+        ("keys", "open") => Some("The key that opens Zeph".into()),
+        ("keys", "menu") => Some("Whether Meta or Win alone opens Zeph".into()),
+        ("keys", id) => Some(format!("The key that opens {}", name(id)?)),
+        ("launcher", "stay") => Some("Whether Zeph waits in the background, to open at once".into()),
+        ("launcher", "login") => Some("Whether Zeph starts at login".into()),
+        ("update", "auto") => Some("Whether newer versions of Zeph are put in place by themselves".into()),
+        (id, "on") => Some(format!("Whether there is {}", name(id)?)),
+        _ => None,
+    }
 }
 
 /// The key of a mode's own switch.
@@ -255,7 +287,8 @@ pub fn accent(name: &str) -> Option<Color> {
 
 /// The pages, in their order.
 pub fn pages() -> Vec<Page> {
-    let of = |start: &str| all().filter(|p| p.key.starts_with(start)).collect::<Vec<_>>();
+    // The models are chosen in a list of their own.
+    let of = |start: &str| all().filter(|p| p.key.starts_with(start) && p.key != crate::models::CHOSEN).collect::<Vec<_>>();
     let mut v = vec![
         Page { name: "First page", glyph: Glyph::Search, color: Color::rgb(0x9aa4b2), about: "What Zeph shows before you type", mode: None, prefs: of("home.") },
         Page { name: "Style and colours", glyph: Glyph::Palette, color: Color::rgb(0xff6bd6), about: "What the window is made of, and its colours", mode: None, prefs: of("look.") },
@@ -272,10 +305,11 @@ mod tests {
     #[test]
     fn every_setting_has_a_page() {
         let shown: usize = pages().iter().map(|p| p.prefs.len()).sum();
-        // The one for which versions come has its row with the updates, and
-        // those of the files are with the data.
-        assert_eq!(shown + 3, all().count());
-        assert!(pref(crate::update::CHANNEL).is_some());
+        // What is about updates has its rows there, the folders are with the
+        // data, and the models are a list.
+        assert_eq!(shown + 3 + engine::folders::ALL.len(), all().count());
+        assert!(engine::folders::ALL.iter().all(|k| pref(k).is_some()));
+        assert!([crate::update::CHANNEL, crate::models::AUTO, crate::models::CHOSEN, crate::models::ON].iter().all(|k| pref(k).is_some()));
         for p in all() {
             if let Choice(c) = p.kind {
                 assert!(c.contains(&p.normal), "{}", p.key);
@@ -301,6 +335,14 @@ mod tests {
         assert!(!changed(&set("Hibernate, Log out, Clipboard, Settings, Help, Lock"), "home.buttons"));
         assert!(changed(&set("Hibernate, Log out, Clipboard, Settings, Help"), "home.buttons"));
         assert!(changed(&set(""), "home.buttons"), "all of them on");
+    }
+
+    #[test]
+    fn says_it_in_a_line() {
+        for k in all().map(|p| p.key.to_string()).chain(["keys.files", "keys.open", "web.on", "update.auto"].map(String::from)) {
+            let t = says(&k).unwrap_or_default();
+            assert!((8..130).contains(&t.chars().count()) && !t.contains('\n'), "{k}: {t}");
+        }
     }
 
     #[test]

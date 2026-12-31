@@ -9,7 +9,7 @@
 
 mod details;
 
-use super::details::Searching;
+use super::keeper::Searching;
 use super::index::{self, OWN, REST};
 use super::list::{self, Line, List, Part, Quick, Sort, Told, parts};
 use super::{Hit, Item, helping, within};

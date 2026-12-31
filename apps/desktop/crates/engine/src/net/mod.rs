@@ -13,6 +13,7 @@ pub use rates::Rates;
 pub use translate::{Translation, translate};
 
 use crate::{dirs, room};
+use std::path::Path;
 use std::process::{Command, Stdio};
 
 pub(crate) fn fetch(url: &str) -> Result<String, String> {
@@ -45,6 +46,9 @@ fn failed(code: Option<i32>) -> String {
 }
 
 const NONE: &str = "curl is not installed";
+/// Why it ended, when somebody wanted that.
+pub const STOPPED: &str = "Stopped";
+pub(crate) const NOTHING: &str = "Nothing found";
 
 /// What is at an address, if it is no larger than `most`.
 fn bytes(url: &str, most: usize) -> Result<Vec<u8>, String> {
@@ -63,9 +67,41 @@ fn answer(mut c: Command, url: &str, most: usize) -> Result<Vec<u8>, String> {
     body.truncate(end);
     match code.as_str() {
         "200" => Ok(body),
-        "404" => Err("Nothing found".into()),
+        "404" => Err(NOTHING.into()),
         "429" => Err("Too many requests, try again in a while".into()),
         c => Err(format!("The service answered with an error ({c})")),
+    }
+}
+
+/// Have a request take as long as it needs, while something comes.
+fn patient(mut c: Command) -> Command {
+    c.args(["--max-time", "1800", "--connect-timeout", "12", "--speed-limit", "1000", "--speed-time", "30"]);
+    c
+}
+
+/// Put what is at an address into a file, and say how much came by now. Ends
+/// when that says no.
+pub(crate) fn save(url: &str, to: &Path, size: u64, tell: &mut dyn FnMut(u64) -> bool) -> Result<(), String> {
+    use std::io::Read;
+    let mut p = patient(curl(url)).args(["-f", "--max-filesize", &size.to_string(), "--url", url, "-o"]).arg(to).stdout(Stdio::null()).stderr(Stdio::piped()).spawn().map_err(|_| NONE)?;
+    let s = loop {
+        if let Some(s) = p.try_wait().map_err(|e| e.to_string())? {
+            break s;
+        }
+        if !tell(std::fs::metadata(to).map_or(0, |m| m.len())) {
+            let _ = p.kill();
+            let _ = p.wait();
+            return Err(STOPPED.into());
+        }
+        std::thread::sleep(std::time::Duration::from_millis(100));
+    };
+    let mut why = String::new();
+    let _ = p.stderr.take().map(|e| e.take(4000).read_to_string(&mut why));
+    match s.code() {
+        Some(0) => Ok(()),
+        Some(22) if why.contains("404") => Err(NOTHING.into()),
+        Some(23) => Err("It could not be kept: is the drive full?".into()),
+        c => Err(failed(c)),
     }
 }
 
@@ -91,7 +127,7 @@ pub(crate) fn kept(url: &str, ask: bool) -> Result<String, String> {
     let file = dir.join(crate::md5::hex(url.as_bytes()));
     match std::fs::read_to_string(&file) {
         Ok(t) => Ok(t),
-        Err(_) if !ask => Err("Nothing found".into()),
+        Err(_) if !ask => Err(NOTHING.into()),
         Err(_) => {
             let t = fetch(url)?;
             if std::fs::create_dir_all(&dir).and_then(|_| dirs::write(&file, t.as_bytes())).is_ok() {

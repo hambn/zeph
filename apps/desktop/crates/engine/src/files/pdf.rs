@@ -18,4 +18,4 @@ pub use info::info;
 pub use names::letter;
 pub use read::{Dict, Obj, Reader, hex, is_space};
 pub use unpack::{Filter, pour, unpack};
-pub use words::{named, text};
+pub use words::{letters, named, text};

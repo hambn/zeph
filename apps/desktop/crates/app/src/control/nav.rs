@@ -99,7 +99,10 @@ impl ControlApp {
         match n {
             Nav::Extensions => self.look_up(),
             Nav::Setup | Nav::Data | Nav::Update | Nav::Shortcuts | Nav::Changed | Nav::Load | Nav::About => self.check_facts(),
-            Nav::Prefs(_) => self.library = library::load(),
+            Nav::Prefs(_) => {
+                self.library = library::load();
+                self.look_at_models();
+            }
         }
         self.record = None;
         self.check_keys();

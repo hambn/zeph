@@ -7,7 +7,6 @@ use crate::dirs;
 use crate::os::script;
 /// What the program of a new one is called.
 pub use crate::os::script::FILE;
-use crate::settings::folder;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
@@ -54,7 +53,12 @@ const MANIFEST: &str = "extension";
 const PATIENCE: Duration = Duration::from_secs(8);
 
 pub fn home() -> PathBuf {
-    folder().join("extensions")
+    crate::folders::now(crate::folders::EXTENSIONS)
+}
+
+/// Whether there are any in this folder.
+pub fn any_in(dir: &Path) -> bool {
+    std::fs::read_dir(dir).into_iter().flatten().flatten().any(|d| d.path().join(MANIFEST).is_file())
 }
 
 fn read(id: &str, dir: PathBuf, t: &str) -> Option<Extension> {

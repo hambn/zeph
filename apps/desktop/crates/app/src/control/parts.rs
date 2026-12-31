@@ -8,6 +8,7 @@ use host::Mods;
 use host::keys::{Action, Code};
 use paint::canvas::Color;
 use paint::picture::Picture;
+use std::borrow::Cow;
 use std::path::PathBuf;
 use std::rc::Rc;
 
@@ -36,8 +37,8 @@ pub enum Do {
     /// Only after a yes: the question, the word for yes, and what then.
     Ask(String, &'static str, Box<Do>),
     Open(String),
-    /// Keep the settings in the folder that was typed, or in the usual one.
-    Place(bool),
+    /// Have this folder where was typed, or in its usual place.
+    Place(&'static str, bool),
     Create,
     Fetch,
     Drop(String),
@@ -82,13 +83,23 @@ pub enum Do {
     Build,
     /// All of a list on or off.
     All(&'static str, bool),
+    /// Fetch the recommended models, or this one, and use them.
+    GetBest,
+    GetModel(String),
+    /// End that.
+    Halt,
+    UseModel(String, bool),
+    DropModel(String),
+    /// The same as with versions, for those that are used.
+    CheckModels,
+    UpdateModels,
     /// Back to what is normal, for these.
     Reset(Vec<String>),
     ResetAll,
 }
 
 pub struct Button {
-    pub name: &'static str,
+    pub name: Cow<'static, str>,
     /// Drawn in place of the name.
     pub glyph: Option<Glyph>,
     pub act: Do,
@@ -154,6 +165,8 @@ pub enum Below {
 
 pub struct Row {
     pub title: String,
+    /// A word that stands out beside the title.
+    pub tag: &'static str,
     pub note: String,
     pub warn: String,
     pub icon: Option<Icon>,
@@ -167,7 +180,7 @@ pub struct Row {
 
 impl Row {
     pub fn new(title: impl Into<String>, note: impl Into<String>, control: Control) -> Row {
-        Row { title: title.into(), note: note.into(), warn: String::new(), icon: None, picture: None, control, buttons: Vec::new(), below: Below::None, reset: None }
+        Row { title: title.into(), tag: "", note: note.into(), warn: String::new(), icon: None, picture: None, control, buttons: Vec::new(), below: Below::None, reset: None }
     }
 
     pub fn reset(mut self, changed: bool, back: Do) -> Row {
@@ -175,13 +188,13 @@ impl Row {
         self
     }
 
-    pub fn button(mut self, name: &'static str, act: Do) -> Row {
-        self.buttons.push(Button { name, glyph: None, act, red: false });
+    pub fn button(mut self, name: impl Into<Cow<'static, str>>, act: Do) -> Row {
+        self.buttons.push(Button { name: name.into(), glyph: None, act, red: false });
         self
     }
 
     pub fn small(mut self, glyph: Glyph, act: Do) -> Row {
-        self.buttons.push(Button { name: "", glyph: Some(glyph), act, red: false });
+        self.buttons.push(Button { name: "".into(), glyph: Some(glyph), act, red: false });
         self
     }
 
@@ -301,9 +314,10 @@ pub struct Facts {
     /// Bytes of memory of the launcher that waits.
     pub memory: Option<u64>,
     pub cache: u64,
-    /// Of the program, and of settings and history.
+    /// Of the program, of settings and history, and of the models.
     pub program: u64,
     pub kept: u64,
+    pub models: u64,
     pub copies: usize,
     pub habits: bool,
     pub source: Option<PathBuf>,

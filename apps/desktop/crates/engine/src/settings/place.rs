@@ -1,31 +1,41 @@
-//! Where the files of the settings are. That itself is kept beside the
-//! history, as the files cannot say where they are.
+//! Where the files of the settings are, and those that versions before kept
+//! in other places.
 
-use super::{Doc, KEYS, KIND, FILES, MAIN, Settings, group, stem};
-use crate::dirs;
+use super::{Doc, HEAD, KEYS, MAIN, MAINS, PAST, Settings, group, stem};
+use crate::{dirs, folders};
 use std::fs;
-use std::io::{Error, Result};
+use std::io::{Error, ErrorKind, Result};
 use std::path::{Path, PathBuf};
 use std::time::UNIX_EPOCH;
 
-fn told() -> PathBuf {
-    dirs::state().join("settings-in")
-}
+/// The name of the file with the lines, while the folder takes its place.
+const ASIDE: &str = "settings-before";
 
 /// Where they are if nobody said otherwise.
 pub fn usual() -> PathBuf {
-    dirs::chosen()
+    folders::usual(folders::SETTINGS)
 }
 
 /// Whether the environment says where, so that nothing else can.
 pub fn settled() -> bool {
-    std::env::var_os("ZEPH_CONFIG").is_some_and(|v| !v.is_empty())
+    asked().is_some()
+}
+
+fn asked() -> Option<PathBuf> {
+    absolute(&std::env::var("ZEPH_CONFIG").ok()?)
+}
+
+fn absolute(p: &str) -> Option<PathBuf> {
+    Some(PathBuf::from(dirs::long(p.trim()))).filter(|p| p.is_absolute())
+}
+
+/// Where a version before 0.8 was told to keep them.
+fn told() -> Option<PathBuf> {
+    absolute(&fs::read_to_string(dirs::before()[0].join("settings-in")).ok()?)
 }
 
 pub fn folder() -> PathBuf {
-    let from = |p: String| Some(PathBuf::from(dirs::long(p.trim()))).filter(|p| p.is_absolute());
-    let asked = std::env::var("ZEPH_CONFIG").ok().and_then(from);
-    asked.or_else(|| fs::read_to_string(told()).ok().and_then(from)).unwrap_or_else(usual)
+    asked().or_else(told).unwrap_or_else(|| folders::now(folders::SETTINGS))
 }
 
 /// The files in a folder that can hold settings, by name.
@@ -39,41 +49,117 @@ fn files(dir: &Path) -> Vec<PathBuf> {
 fn docs(dir: &Path) -> Vec<Doc> {
     let read = |p: PathBuf| Some(Doc::new(&p, fs::read_to_string(&p).ok()?));
     // Other files may be in there too, such as a `package.json`.
-    let ours = |d: &Doc| stem(&d.path) == MAIN || KEYS.get().is_none_or(|k| d.all.is_empty() || d.all.iter().any(|m| (k.ours)(group(&m.key))));
+    let ours = |d: &Doc| MAINS.contains(&stem(&d.path)) || KEYS.get().is_none_or(|k| d.all.is_empty() || d.all.iter().any(|m| (k.ours)(group(&m.key))));
     files(dir).into_iter().filter_map(read).filter(ours).collect()
 }
 
 impl Settings {
     pub fn load() -> Settings {
         let dir = folder();
-        let s = Settings { docs: docs(&dir), gone: Vec::new() };
-        if s.docs.is_empty() { take_over(&dir).unwrap_or(s) } else { s }
+        let mut s = Settings { docs: docs(&dir) };
+        // Those of before, until `settle` brings them.
+        if s.docs.is_empty() && dir == usual() {
+            s.docs = docs(&dirs::chosen());
+        }
+        if s.docs.is_empty() { lines(&dir).map_or(s, |(l, _)| l) } else { s }
     }
 }
 
-/// What versions up to 0.7.8 kept, as they wrote it.
-fn take_over(dir: &Path) -> Option<Settings> {
-    let before = dirs::chosen_before();
-    let from = [dir, &before].into_iter().find(|d| d.join("settings").is_file() || d.join("library").is_file())?;
-    let read = |name: &str| fs::read_to_string(from.join(name)).unwrap_or_default();
-    let mut s = Settings::read(&read("settings"));
-    for k in crate::library::read(&read("library")) {
+/// What versions up to 0.7.8 kept, as they wrote it, and in which files.
+fn lines(dir: &Path) -> Option<(Settings, Vec<PathBuf>)> {
+    let from = [dir.into(), dirs::chosen(), dirs::chosen_before()].into_iter().find(|d: &PathBuf| d.join("settings").is_file() || d.join("library").is_file())?;
+    let files: Vec<PathBuf> = ["settings", "library"].map(|n| from.join(n)).into();
+    let read = |p: &Path| fs::read_to_string(p).unwrap_or_default();
+    let mut s = Settings::read(&read(&files[0]));
+    for k in crate::library::read(&read(&files[1])) {
         s.set(&format!("{}{}", crate::library::SAVED, k.word), Some(&k.text));
     }
-    if let Some(p) = s.get("update.source").map(String::from) {
-        // Only means something on this computer.
-        let _ = fs::write(source(), p);
-        s.set("update.source", None);
-    }
-    if from != dir && !dir.join("extensions").exists() && fs::create_dir_all(dir).is_ok() {
-        let _ = fs::rename(from.join("extensions"), dir.join("extensions"));
-    }
-    if s.save().is_ok() {
-        for name in ["settings", "library"] {
-            let _ = fs::remove_file(from.join(name));
+    Some((s, files))
+}
+
+/// Bring what versions before kept elsewhere to where it is now.
+pub fn settle() {
+    if let Some(p) = told().filter(|_| asked().is_none()) {
+        if folders::keep(folders::SETTINGS, &p).is_err() {
+            return;
+        }
+        let _ = fs::remove_file(dirs::before()[0].join("settings-in"));
+        // They were in there too.
+        let ext = p.join("extensions");
+        if ext.is_dir() && ext != folders::usual(folders::EXTENSIONS) && folders::keep(folders::EXTENSIONS, &ext).is_ok() {
+            let mut s = Settings::load();
+            s.set(folders::EXTENSIONS, Some(&dirs::short(&dirs::text(&ext))));
+            let _ = s.save();
         }
     }
-    Some(s)
+    if let Err(e) = settle_in(&folder(), &dirs::chosen()) {
+        eprintln!("zeph: could not bring the settings of before: {e}");
+    }
+    let (ext, new) = (dirs::chosen_before().join("extensions"), folders::now(folders::EXTENSIONS));
+    if ext != new && ext.is_dir() && !new.exists() {
+        let _ = folders::carry(&ext, &new);
+    }
+}
+
+fn settle_in(dir: &Path, root: &Path) -> Result<()> {
+    let mut brought = false;
+    if docs(dir).is_empty() {
+        let before = if dir == root.join("settings") { docs(root) } else { Vec::new() };
+        if !before.is_empty() {
+            brought = true;
+            clear(dir)?;
+            dirs::private(dir)?;
+            for d in &before {
+                let name = d.path.file_name().unwrap_or_default().to_string_lossy();
+                let name = name.strip_prefix("zeph.").map_or(name.to_string(), |end| format!("settings.{end}"));
+                bring(&d.path, &dir.join(name))?;
+            }
+        } else if let Some((mut s, files)) = lines(dir) {
+            if let Some(p) = s.get("update.source").map(String::from) {
+                // Only means something on this computer.
+                let _ = fs::write(source(), p);
+                s.set("update.source", None);
+            }
+            write_in(&mut s, dir)?;
+            for f in files.iter().filter(|f| f.is_file()) {
+                fs::remove_file(f)?;
+            }
+        }
+    }
+    if !docs(dir).is_empty() {
+        let _ = fs::remove_file(dir.with_file_name(ASIDE));
+    }
+    // What is no setting any more goes, and what Zeph wrote before it said
+    // what each is for gets that. Only once: who takes a note out wants it so.
+    let mut s = Settings { docs: docs(dir) };
+    if s.wrong().is_some() {
+        return Ok(());
+    }
+    PAST.iter().for_each(|k| s.set(k, None));
+    for d in s.docs.iter_mut().filter(|d| brought && d.noted() && d.text.starts_with(HEAD)) {
+        let keys: Vec<String> = d.all.iter().filter(|m| m.text().is_some()).map(|m| m.key.clone()).collect();
+        keys.iter().for_each(|k| d.say(k));
+    }
+    if s.docs.iter().any(|d| d.changed) { write_in(&mut s, dir) } else { Ok(()) }
+}
+
+/// A file may be where the folder should be: the one with the lines.
+fn clear(dir: &Path) -> Result<()> {
+    if dir.is_file() { fs::rename(dir, dir.with_file_name(ASIDE)) } else { Ok(()) }
+}
+
+/// Move one file. A link goes on leading to where it did.
+fn bring(from: &Path, to: &Path) -> Result<()> {
+    #[cfg(unix)]
+    if from.is_symlink() {
+        std::os::unix::fs::symlink(from.canonicalize()?, to)?;
+        return fs::remove_file(from);
+    }
+    if fs::rename(from, to).is_ok() {
+        return Ok(());
+    }
+    dirs::write(to, &fs::read(from)?)?;
+    fs::remove_file(from)
 }
 
 /// Names the folder this was built from.
@@ -86,18 +172,18 @@ pub fn write(s: &mut Settings) -> Result<()> {
 }
 
 fn write_in(s: &mut Settings, dir: &Path) -> Result<()> {
-    fs::create_dir_all(dir)?;
+    if s.docs.iter().any(|d| d.changed && d.path.is_relative()) {
+        clear(dir)?;
+        fs::create_dir_all(dir)?;
+    }
     for d in s.docs.iter_mut().filter(|d| d.changed) {
         d.path = dir.join(&d.path);
-        if stem(&d.path) != MAIN && d.is_empty() {
+        if !MAINS.contains(&stem(&d.path)) && d.is_empty() {
             let _ = fs::remove_file(&d.path);
         } else {
             dirs::write(&d.path, d.text.as_bytes())?;
         }
         d.changed = false;
-    }
-    for p in s.gone.drain(..) {
-        let _ = fs::remove_file(p);
     }
     Ok(())
 }
@@ -115,27 +201,26 @@ pub fn stamp() -> u64 {
     n
 }
 
-/// Keep the settings and extensions in another folder from now on, or with
-/// nothing in the usual one. What is there already counts, and else they move.
+/// Keep the settings in another folder from now on, or with nothing in the
+/// usual one. What is there already counts, and else they move.
 pub fn move_to(to: &str) -> Result<()> {
-    let from = folder();
     let to = match to.trim() {
         "" => usual(),
-        t => PathBuf::from(dirs::long(t)),
+        t => match absolute(t) {
+            Some(p) if p == usual() => p,
+            Some(p) => room(&p),
+            None => return Err(Error::other("the whole path is needed, such as ~/dotfiles/zeph")),
+        },
     };
-    if !to.is_absolute() {
-        return Err(Error::other("the whole path is needed, such as ~/dotfiles/zeph"));
-    }
-    let to = if to == usual() { to } else { room(&to) };
+    let from = folder();
     if to == from {
         return Ok(());
     }
-    bring(&from, &to)?;
-    if to == usual() {
-        let _ = fs::remove_file(told());
-        return Ok(());
+    if [folders::DATA, folders::MODELS, folders::EXTENSIONS].iter().any(|k| to.starts_with(folders::now(k))) || to == dirs::chosen() {
+        return Err(Error::other("that folder of Zeph is for something else"));
     }
-    dirs::write(&told(), dirs::text(&to).as_bytes())
+    move_in(&from, &to)?;
+    folders::keep(folders::SETTINGS, &to)
 }
 
 /// A folder full of other things gets one of ours in it.
@@ -144,92 +229,112 @@ fn room(to: &Path) -> PathBuf {
     if full && docs(to).is_empty() && !to.ends_with("zeph") { to.join("zeph") } else { to.into() }
 }
 
-/// Bring the files and the extensions of one folder to another.
-fn bring(from: &Path, to: &Path) -> Result<()> {
-    let (ext, new) = (from.join("extensions"), to.join("extensions"));
-    if to.starts_with(&ext) {
-        return Err(Error::other("that is a folder of extensions"));
+/// Bring the files of one folder to another.
+fn move_in(from: &Path, to: &Path) -> Result<()> {
+    if to.is_file() {
+        return Err(ErrorKind::NotADirectory.into());
     }
     dirs::private(to)?;
-    let mut moved = Vec::new();
     if docs(to).is_empty() {
         for d in docs(from) {
-            let new = to.join(d.path.file_name().unwrap_or_default());
-            dirs::write(&new, d.text.as_bytes())?;
-            moved.push(d.path);
+            bring(&d.path, &to.join(d.path.file_name().unwrap_or(MAIN.as_ref())))?;
         }
-    }
-    if ext.is_dir() && !new.exists() {
-        carry(&ext, &new)?;
-    }
-    for p in moved {
-        let _ = fs::remove_file(p);
     }
     // Only if nothing is left in it.
     let _ = fs::remove_dir(from);
     Ok(())
 }
 
-/// Move a folder, to another drive as well.
-fn carry(from: &Path, to: &Path) -> Result<()> {
-    fn copy(from: &Path, to: &Path) -> Result<()> {
-        if !from.is_dir() {
-            return fs::copy(from, to).map(|_| ());
-        }
-        fs::create_dir_all(to)?;
-        fs::read_dir(from)?.try_for_each(|e| e.and_then(|e| copy(&e.path(), &to.join(e.file_name()))))
-    }
-    if fs::rename(from, to).is_ok() {
-        return Ok(());
-    }
-    copy(from, to)?;
-    fs::remove_dir_all(from)
-}
-
-/// Whether a key says how the files are arranged.
-pub fn arranges(key: &str) -> bool {
-    key == FILES || key == KIND
-}
-
-#[cfg(all(test, unix))]
+#[cfg(test)]
 mod tests {
     use super::*;
 
-    /// All that depends on where the home is, in one test, as that is one for
-    /// the whole program.
+    fn top(name: &str) -> PathBuf {
+        let p = PathBuf::from(dirs::text(&std::env::temp_dir())).join(format!("zeph-{name}-{}", std::process::id()));
+        let _ = fs::remove_dir_all(&p);
+        fs::create_dir_all(&p).unwrap();
+        p
+    }
+
+    fn put(p: PathBuf, t: &str) {
+        fs::create_dir_all(p.parent().unwrap()).unwrap();
+        fs::write(p, t).unwrap();
+    }
+
+    fn get(dir: &Path, key: &str) -> Option<String> {
+        Settings { docs: docs(dir) }.get(key).map(String::from)
+    }
+
     #[test]
     fn goes_where_it_is_told() {
-        let top = std::env::temp_dir().join(format!("zeph-place-{}", std::process::id()));
-        let _ = fs::remove_dir_all(&top);
-        let (a, b, real) = (top.join("a"), top.join("b"), top.join("real"));
-        for d in [&a, &b, &real] {
-            fs::create_dir_all(d).unwrap();
-        }
-        let put = |p: PathBuf, t: &str| fs::write(p, t).unwrap();
-        // A link stays one, and what it leads to is written.
-        put(real.join("mine"), "{\n  \"look\": { \"theme\": \"Clear\" }\n}\n");
-        std::os::unix::fs::symlink(real.join("mine"), a.join("zeph.jsonc")).unwrap();
-        let mut s = Settings { docs: docs(&a), gone: Vec::new() };
-        s.set("look.theme", Some("Glass"));
-        write_in(&mut s, &a).unwrap();
-        assert!(a.join("zeph.jsonc").is_symlink());
-        assert_eq!(fs::read_to_string(real.join("mine")).unwrap(), "{\n  \"look\": { \"theme\": \"Glass\" }\n}\n");
-        // To a folder that is full of other things, with the extensions.
-        fs::create_dir_all(a.join("extensions/one")).unwrap();
-        put(a.join("extensions/one/run"), "x");
+        let top = top("place");
+        let (a, b) = (top.join("a"), top.join("b"));
+        put(a.join("settings.jsonc"), "{\n  \"look\": { \"theme\": \"Glass\" }\n}\n");
+        // To a folder that is full of other things.
         put(b.join("other"), "x");
         let to = room(&b);
         assert_eq!(to, b.join("zeph"));
-        bring(&a, &to).unwrap();
-        assert_eq!(Settings { docs: docs(&to), gone: Vec::new() }.get("look.theme"), Some("Glass"));
-        assert!(to.join("extensions/one/run").is_file() && !a.exists());
+        move_in(&a, &to).unwrap();
+        assert_eq!(get(&to, "look.theme").as_deref(), Some("Glass"));
+        assert!(!a.exists());
         // What is there already counts, and nothing is lost.
-        fs::create_dir_all(&a).unwrap();
-        put(a.join("zeph.json"), "{\"look\": {\"theme\": \"Midnight\"}}");
-        bring(&to, &a).unwrap();
+        put(a.join("settings.json"), "{\"look\": {\"theme\": \"Midnight\"}}");
+        move_in(&to, &a).unwrap();
         assert_eq!(docs(&a).len(), 1);
-        assert!(to.join("zeph.jsonc").exists() && a.join("extensions/one/run").is_file());
-        assert!(bring(&a, &a.join("extensions/two")).is_err());
+        assert!(to.join("settings.jsonc").exists());
+        let _ = fs::remove_dir_all(&top);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_stays_one() {
+        let top = top("link");
+        let (root, real) = (top.join("zeph"), top.join("dots/mine"));
+        put(real.clone(), "{\n  \"look\": { \"theme\": \"Clear\" }\n}\n");
+        fs::create_dir_all(&root).unwrap();
+        std::os::unix::fs::symlink("../dots/mine", root.join("zeph.jsonc")).unwrap();
+        let dir = root.join("settings");
+        settle_in(&dir, &root).unwrap();
+        assert!(dir.join("settings.jsonc").is_symlink() && !root.join("zeph.jsonc").exists());
+        let mut s = Settings { docs: docs(&dir) };
+        s.set("look.theme", Some("Glass"));
+        write_in(&mut s, &dir).unwrap();
+        assert!(dir.join("settings.jsonc").is_symlink());
+        assert_eq!(fs::read_to_string(&real).unwrap(), "{\n  \"look\": { \"theme\": \"Glass\" }\n}\n");
+        let _ = fs::remove_dir_all(&top);
+    }
+
+    #[test]
+    fn brings_the_files_of_before() {
+        let top = top("before");
+        let (root, dir) = (top.join("zeph"), top.join("zeph/settings"));
+        put(root.join("zeph.jsonc"), &format!("{HEAD}{{\n  \"config\": {{\n    \"files\": \"One for each part\"\n  }},\n  \"update\": {{\n    \"auto\": true\n  }}\n}}\n"));
+        put(root.join("web.jsonc"), "{\n  // mine\n  \"web\": { \"on\": false }\n}\n");
+        put(root.join("places"), "");
+        settle_in(&dir, &root).unwrap();
+        assert_eq!(files(&dir), [dir.join("settings.jsonc"), dir.join("web.jsonc")]);
+        assert_eq!((get(&dir, "config.files"), get(&dir, "update.auto").as_deref(), get(&dir, "web.on").as_deref()), (None, Some("yes"), Some("no")));
+        assert_eq!(fs::read_to_string(dir.join("settings.jsonc")).unwrap().replace(HEAD, ""), "{\n  \"update\": {\n    \"auto\": true\n  }\n}\n");
+        assert!(files(&root).is_empty());
+        // Once done, nothing more changes.
+        let s = fs::metadata(dir.join("settings.jsonc")).unwrap().modified().unwrap();
+        settle_in(&dir, &root).unwrap();
+        assert_eq!(fs::metadata(dir.join("settings.jsonc")).unwrap().modified().unwrap(), s);
+        let _ = fs::remove_dir_all(&top);
+    }
+
+    #[test]
+    fn brings_the_lines_of_before() {
+        let top = top("lines");
+        let (root, dir) = (top.join("zeph"), top.join("zeph/settings"));
+        // The file has the name of the folder.
+        put(dir.clone(), "look.theme = Clear\n");
+        let mut s = Settings::read(&fs::read_to_string(&dir).unwrap());
+        write_in(&mut s, &dir).unwrap();
+        assert_eq!(get(&dir, "look.theme").as_deref(), Some("Clear"));
+        assert!(root.join(ASIDE).is_file());
+        settle_in(&dir, &root).unwrap();
+        assert!(!root.join(ASIDE).exists());
         let _ = fs::remove_dir_all(&top);
     }
 }

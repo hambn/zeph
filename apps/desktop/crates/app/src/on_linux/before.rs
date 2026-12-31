@@ -5,7 +5,7 @@
 use super::door;
 use crate::rivals;
 use engine::dirs;
-use engine::settings::{self, Settings};
+use engine::settings::Settings;
 use std::fs;
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
@@ -37,7 +37,7 @@ pub fn at_login() -> Option<bool> {
 /// anything of ours is read.
 pub fn move_in() {
     door::end("supahelp.sock");
-    let kept = settings::folder();
+    let kept = dirs::chosen();
     // Without a file of our own, the whole folder just moves.
     if let (true, Ok(t)) = (kept.is_dir(), fs::read_to_string(old(&kept).join("settings"))) {
         let mut set = Settings::load();
@@ -46,8 +46,9 @@ pub fn move_in() {
             let _ = fs::remove_file(old(&kept).join("settings"));
         }
     }
-    let cache = dirs::cache();
-    for ours in [&kept, &dirs::state(), &cache] {
+    // Where Zeph itself had them then; `settle` takes them on from there.
+    let [state, cache] = dirs::before();
+    for ours in [&kept, &state, &cache] {
         carry(&old(ours), ours);
     }
     // What is left of this one was made again already.
@@ -96,7 +97,8 @@ pub fn move_out() {
     if let Err(e) = keys {
         eprintln!("zeph: set these keys again in its settings: {e}\n");
     }
-    for d in [settings::folder(), dirs::state()].map(|d| old(&d)).iter().filter(|d| d.exists()) {
+    let [state, _] = dirs::before();
+    for d in [dirs::chosen(), state].map(|d| old(&d)).iter().filter(|d| d.exists()) {
         println!("Zeph had some of its own already, so a part of the old ones stays in {}\n", dirs::short(&d.to_string_lossy()));
     }
 }

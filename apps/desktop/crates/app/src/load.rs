@@ -54,6 +54,11 @@ pub fn billed_to<R>(m: Mode, job: impl FnOnce() -> R + Send) -> impl FnOnce() ->
     to(slot(m), job)
 }
 
+/// What a tool did on this thread since `from`, a time of the thread.
+pub fn bill(m: Mode, from: Duration) {
+    TOOK[slot(m)].fetch_add((sys::thread_time() - from).as_micros() as u64, Relaxed);
+}
+
 fn to<R>(who: usize, job: impl FnOnce() -> R + Send) -> impl FnOnce() -> R + Send {
     move || {
         let from = sys::thread_time();

@@ -16,32 +16,28 @@ pub fn data_home() -> PathBuf {
     var("XDG_DATA_HOME", ".local/share")
 }
 
-/// Our own state: usage, clipboard, colours.
-pub fn state() -> PathBuf {
-    made(var("XDG_STATE_HOME", ".local/state").join("zeph"))
+/// Where every program keeps what it can make again.
+pub fn caches() -> PathBuf {
+    var("XDG_CACHE_HOME", ".cache")
 }
 
-pub fn cache() -> PathBuf {
-    made(var("XDG_CACHE_HOME", ".cache").join("zeph"))
+/// Where our state and what can be made again were in versions up to 0.7.8.
+pub fn before() -> [PathBuf; 2] {
+    [var("XDG_STATE_HOME", ".local/state").join("zeph"), caches().join("zeph")]
 }
 
 pub fn config() -> PathBuf {
     var("XDG_CONFIG_HOME", ".config")
 }
 
-/// Where the settings are.
+/// The folder with everything we keep.
 pub fn chosen() -> PathBuf {
     config().join("zeph")
 }
 
-/// Where they were in versions up to 0.7.8.
+/// Where the settings were in versions up to 0.7.8.
 pub fn chosen_before() -> PathBuf {
     chosen()
-}
-
-fn made(p: PathBuf) -> PathBuf {
-    let _ = private(&p);
-    p
 }
 
 /// Make a folder that only the user can look into.

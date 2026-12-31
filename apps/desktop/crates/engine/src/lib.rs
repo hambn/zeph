@@ -1,5 +1,6 @@
 //! Everything the launcher knows, with no idea of how it is shown.
 
+mod alike;
 pub mod apps;
 pub mod clips;
 pub mod colors;
@@ -9,6 +10,7 @@ pub mod dirs;
 pub mod emoji;
 pub mod extend;
 pub mod files;
+pub mod folders;
 pub mod icons;
 pub mod json;
 pub mod kinds;
@@ -16,6 +18,7 @@ pub mod library;
 pub mod maths;
 pub mod md5;
 pub mod mime;
+pub mod models;
 pub mod net;
 #[cfg_attr(windows, path = "windows/mod.rs")]
 #[cfg_attr(not(windows), path = "linux/mod.rs")]

@@ -23,6 +23,9 @@ pub fn open(page: &str) {
     sys::tune_memory();
     let mut host = here::connect(true);
     host.sizing = Some(view::sizing());
+    if !talk::waits() {
+        engine::folders::settle();
+    }
     let mut app = app_for(&mut host);
     app.go_named(page);
     // Opened here, not come from another page.

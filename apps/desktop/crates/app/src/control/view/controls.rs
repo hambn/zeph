@@ -77,7 +77,7 @@ pub(super) fn keys_width(a: &mut ControlApp, keys: &str) -> f32 {
 }
 
 pub(super) fn button_width(a: &mut ControlApp, b: &Button) -> f32 {
-    if b.glyph.is_some() { 28.0 } else { a.kit.fonts.width(b.name, 13.0, Weight::Medium) + 26.0 }
+    if b.glyph.is_some() { 28.0 } else { a.kit.fonts.width(&b.name, 13.0, Weight::Medium) + 26.0 }
 }
 
 /// A few short choices stand side by side; more of them open as a menu.
@@ -99,7 +99,7 @@ pub(super) fn button(a: &mut ControlApp, c: &mut Canvas, r: Rect, b: &Button, vi
         }
         None => {
             c.fill_round(r, 8.0, if b.red { RED.fade(if hover { 0.34 } else { 0.22 }) } else { Color(if hover { 0x2effffff } else { 0x1cffffff }) });
-            a.kit.middle(c, r, b.name, 13.0, Weight::Medium, color);
+            a.kit.middle(c, r, &b.name, 13.0, Weight::Medium, color);
         }
     }
     a.hits.push((r, view, Hit::Do(b.act.clone())));
@@ -151,7 +151,7 @@ pub(super) fn control(a: &mut ControlApp, c: &mut Canvas, r: &Row, right: f32, y
             match any {
                 Anywhere::Not => {}
                 Anywhere::Line(line) => {
-                    let copy = Button { name: "Copy", glyph: None, act: Do::Copy(line.clone()), red: false };
+                    let copy = Button { name: "Copy".into(), glyph: None, act: Do::Copy(line.clone()), red: false };
                     let w = button_width(a, &copy);
                     button(a, c, rect(cell.x, cell.y, w, cell.h), &copy, view);
                 }

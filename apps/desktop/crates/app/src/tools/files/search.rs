@@ -3,6 +3,7 @@
 use crate::item::{Mode, Row};
 use crate::launcher::App;
 use crate::launcher::filters::Filter;
+use crate::models::ON;
 use crate::prefs;
 use crate::tools::files::list::walked;
 use crate::tools::files::refresh;
@@ -100,11 +101,13 @@ impl App {
         let turn = self.tools.files.turn.clone();
         let q = self.field.text.trim().to_string();
         let brief = self.mode != Mode::Files;
-        let on = match prefs::get(&self.world.set, "files.inside") {
+        let inside = match prefs::get(&self.world.set, "files.inside") {
             "Never" => false,
             "Only in Files" => !brief,
             _ => true,
         };
+        // Text in pictures was read before, so finding it is no work.
+        let on = inside || prefs::on(&self.world.set, ON);
         // On the first page only when that found little, as somebody who
         // starts a program is not after files.
         let little = || self.list.rows.len() < FEW + self.tools.files.inside.len() && self.extension(&self.field.text).is_none() && !q.starts_with('$') && walked(&q).is_none();
@@ -131,10 +134,14 @@ impl App {
                 }) as Done
             };
             let ask = files::Ask { text: &q, want: &want, limit: if brief { 5 } else { 30 }, brief, used: &used, turn: &turn, mine };
-            let v = files::inside(&ask, |v| {
-                let _ = tx.send(found(v));
-                wake();
-            });
+            let v = if inside {
+                files::inside(&ask, |v| {
+                    let _ = tx.send(found(v));
+                    wake();
+                })
+            } else {
+                files::seen(&ask)
+            };
             Some(found(v))
         });
     }

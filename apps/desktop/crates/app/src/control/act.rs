@@ -1,15 +1,15 @@
 //! Carrying out what was clicked.
 
 use super::ControlApp;
-use super::change::{key, menu_key};
+use super::change::{key, menu_key, path_of};
 use super::newer::{News, look_for_news, renew};
 use super::parts::{Do, Menu, Record};
 use crate::{desk, item};
 use crate::{rivals, run, update};
 use crate::here::setup;
 use crate::prefs::{self, Kind};
-use engine::{apps, clips, dirs, usage};
-use engine::settings::{self, Settings};
+use engine::{apps, clips, dirs, folders, usage};
+use engine::settings::Settings;
 use host::{Mods, keys as shortcuts};
 use std::process::Command;
 use std::time::{Duration, Instant};
@@ -59,13 +59,14 @@ impl ControlApp {
                 self.menu = Some(Menu::Ask(text, yes, *then));
             }
             Do::Open(path) => {
-                // The folder is only there once something was changed.
-                if path == settings::folder().to_string_lossy() && std::fs::create_dir_all(&path).is_err() {
+                // One of ours is only there once something is in it.
+                let ours = [folders::SETTINGS].iter().chain(folders::ALL).any(|k| dirs::text(&path_of(k)) == path);
+                if ours && dirs::private(std::path::Path::new(&path)).is_err() {
                     return self.tell("The folder could not be made");
                 }
                 open(&path);
             }
-            Do::Place(usual) => self.place(usual),
+            Do::Place(key, usual) => self.place(key, usual),
             Do::Create => self.create(),
             Do::Fetch => self.fetch(),
             Do::Shelve => self.shelve(),
@@ -131,6 +132,13 @@ impl ControlApp {
                 }
                 self.put(update::AUTO, on.then_some("yes"));
             }
+            Do::GetBest => self.get_best(),
+            Do::GetModel(id) => self.get_models(&[id]),
+            Do::Halt => self.halt(),
+            Do::UseModel(id, on) => self.use_model(&id, on),
+            Do::DropModel(id) => self.drop_model(&id),
+            Do::CheckModels => self.check_models(),
+            Do::UpdateModels => self.update_models(),
             Do::CheckSource => self.check_source(),
             Do::Build => self.build(),
             Do::All(key, on) => {

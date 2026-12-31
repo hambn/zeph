@@ -5,7 +5,7 @@ mod config;
 mod daemon;
 mod talk;
 mod window;
-pub use talk::{launch, open, tell, told, waits};
+pub use talk::{launch, open, quit, tell, told, waits};
 
 use crate::here::{self, door, setup};
 use crate::item::MODES;
@@ -85,6 +85,8 @@ fn set_up() -> bool {
     let Some(program) = setup::setup() else { return false };
     engine::net::releases::clear();
     talk::quit();
+    // Nobody uses them now.
+    engine::folders::settle();
     door::start(program, "daemon", "")();
     door::send(door::WINDOW, window::RENEWED, "");
     true

@@ -339,6 +339,8 @@ struct Pages<'a> {
     end: Option<(f32, f32)>,
     steps: usize,
     over: &'a dyn Fn() -> bool,
+    /// How many letters each page has.
+    letters: Vec<usize>,
 }
 
 impl Pages<'_> {
@@ -360,7 +362,7 @@ impl Pages<'_> {
         let ids: Vec<Obj> = match d.get("Contents") {
             Some(Obj::List(v)) => v.clone(),
             Some(r @ Obj::Ref(_)) => self.f.list(Some(r)).unwrap_or_else(|| vec![r.clone()]),
-            _ => return,
+            _ => Vec::new(),
         };
         let mut all = Vec::new();
         for o in ids {
@@ -376,8 +378,10 @@ impl Pages<'_> {
         }
         let with = self.f.dict(own).unwrap_or_default();
         self.end = None;
+        let from = self.out.len();
         self.run(&all, &with, SAME, 0);
         self.close();
+        self.letters.push(self.out[from..].chars().filter(|c| c.is_alphanumeric()).count());
     }
 
     /// The line is whole.
@@ -643,13 +647,23 @@ pub(super) fn alone(c: char) -> Option<char> {
 /// All words, line by line, up to so many bytes. None when they can't be read,
 /// as when it is locked with a password.
 pub fn text(b: &[u8], most: usize, over: &dyn Fn() -> bool) -> Option<String> {
+    read(b, most, over).map(|r| r.0)
+}
+
+/// How many letters each page has, as far as they were counted. A page that is
+/// a picture has none.
+pub fn letters(b: &[u8], over: &dyn Fn() -> bool) -> Option<Vec<usize>> {
+    read(b, 4 << 20, over).map(|r| r.1)
+}
+
+fn read(b: &[u8], most: usize, over: &dyn Fn() -> bool) -> Option<(String, Vec<usize>)> {
     if !b[..b.len().min(1024)].windows(5).any(|w| w == b"%PDF-") {
         return None;
     }
     let f = File::open(b, over)?;
     let pages = f.root()?.get("Pages")?.clone();
-    let mut p = Pages { f: &f, fonts: HashMap::new(), out: String::new(), most, line: String::new(), spots: Vec::new(), end: None, steps: 5_000_000, over };
+    let mut p = Pages { f: &f, fonts: HashMap::new(), out: String::new(), most, line: String::new(), spots: Vec::new(), end: None, steps: 5_000_000, over, letters: Vec::new() };
     p.tree(&pages, None, 0, &mut 20_000);
     p.close();
-    Some(p.out)
+    Some((p.out, p.letters))
 }

@@ -63,7 +63,7 @@ impl ControlApp {
         let cpu = Row::line(Glyph::Bolt, "Processor", format!("{} of work since it started {} ago, {} of one core on average", secs(s.all.cpu as f32), span(s.all.age), part(s.all.cpu / s.all.age.max(1.0))))
             .value(part(now as f64))
             .below(Below::Chart(self.watch.cpu.iter().copied().collect(), 0.1, Color::rgb(0x34c77b)));
-        let disk = Row::line(Glyph::Folder, "On the disk", format!("The program is {}. Names of files, covers and pages take {}, settings and history {}.", size(self.facts.program), size(self.facts.cache), size(self.facts.kept))).value(size(self.facts.program + self.facts.cache + self.facts.kept));
+        let disk = Row::line(Glyph::Folder, "On the disk", format!("The program is {}. Names of files, covers and pages take {}, settings and history {}{}.", size(self.facts.program), size(self.facts.cache), size(self.facts.kept), if self.facts.models > 0 { format!(", models {}", size(self.facts.models)) } else { String::new() })).value(size(self.facts.program + self.facts.cache + self.facts.kept + self.facts.models));
         let window = Row::line(Glyph::Gear, "This window", "Only while it is open").value(size(s.here.memory));
 
         let on: Vec<&About> = item::MODES.iter().filter(|m| self.on(&prefs::switch(m))).collect();

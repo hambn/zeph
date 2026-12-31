@@ -72,7 +72,7 @@ impl Out {
 
 pub fn all(s: &Settings) -> String {
     let mut o = Out { text: "// Everything that can be set in Zeph, as it is now. Put what you want of it in\n".into(), group: String::new() };
-    let _ = writeln!(o.text, "// {}/zeph.jsonc, or in as many .json and .jsonc files there as\n// you like: what a later one says counts, by name. What you leave out stays\n// as it comes.\n{{", engine::dirs::short(&settings::folder().to_string_lossy()));
+    let _ = writeln!(o.text, "// {}/settings.jsonc, or in as many .json and .jsonc files there as\n// you like: what a later one says counts, by name. What you leave out stays\n// as it comes.\n{{", engine::dirs::short(&settings::folder().to_string_lossy()));
     let yes = |b: bool| if b { "true" } else { "false" };
     for page in prefs::pages() {
         let Some(name) = page.prefs.first().map(|p| p.key.split('.').next().unwrap_or("")) else { continue };
@@ -109,8 +109,8 @@ pub fn all(s: &Settings) -> String {
     o.line(update::AUTO, &["Whether newer versions are put in place by themselves"], yes(update::on(s)));
     let general = |start: &str| prefs::all().filter(move |p| p.key.starts_with(start)).collect::<Vec<_>>();
     general("update.").iter().for_each(|p| o.pref(s, p));
-    o.group("config", "These files");
-    general("config.").iter().for_each(|p| o.pref(s, p));
+    o.group("folders", "Where the folders of Zeph are. A change counts from the next start of the launcher");
+    general("folders.").iter().for_each(|p| o.pref(s, p));
     let found = extend::all().0;
     if !found.is_empty() {
         o.group("ext", "Extensions, by the names of their folders");
@@ -137,7 +137,7 @@ pub fn files(s: &Settings) -> String {
     let dir = settings::folder();
     let mut t: String = s.files().iter().map(|f| format!("{}\n", dir.join(f).display())).collect();
     if t.is_empty() {
-        t = format!("{}\n", dir.join("zeph.jsonc").display());
+        t = format!("{}\n", dir.join("settings.jsonc").display());
     }
     if let Some(w) = s.wrong() {
         let _ = writeln!(t, "There is a mistake in {w}");
@@ -152,8 +152,7 @@ mod tests {
     /// What it prints can be read again, and says the same.
     #[test]
     fn prints_what_can_be_used() {
-        let mut s = Settings::read("look.theme = Midnight\nweb.on = no\nhome.first = Firefox, ~/a\nkeys.files = Meta+E\nupdate.auto = no\nhome.buttons = Lock\nsaved.a.b = one\\two \"three\"\n");
-        s.set(settings::FILES, Some(settings::MANY));
+        let s = Settings::read("look.theme = Midnight\nweb.on = no\nhome.first = Firefox, ~/a\nkeys.files = Meta+E\nupdate.auto = no\nhome.buttons = Lock\nsaved.a.b = one\\two \"three\"\n");
         let t = all(&s);
         let again = Settings::of(&t);
         assert_eq!(again.wrong(), None, "{t}");

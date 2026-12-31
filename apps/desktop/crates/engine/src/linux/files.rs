@@ -269,7 +269,7 @@ pub fn thumbnail(path: &str, _size: u32) -> Option<PathBuf> {
     let real = std::fs::canonicalize(path).ok()?;
     let uri = format!("file://{}", web::encode_path(real.to_str()?));
     let name = crate::md5::hex(uri.as_bytes()) + ".png";
-    let base = dirs::cache().parent()?.join("thumbnails");
+    let base = dirs::caches().join("thumbnails");
     ["x-large", "xx-large", "large", "normal"].iter().map(|s| base.join(s).join(&name)).find(|p| p.is_file())
 }
 

@@ -3,6 +3,18 @@
 
 pub use crate::os::dirs::*;
 
+/// What we keep: history, what was learned, and how things stand.
+pub fn state() -> std::path::PathBuf {
+    crate::folders::made(crate::folders::DATA)
+}
+
+/// The part of it that can be made again.
+pub fn cache() -> std::path::PathBuf {
+    let p = state().join("cache");
+    let _ = private(&p);
+    p
+}
+
 /// Write a file so that a crash halfway cannot leave a broken one. A link
 /// stays one: what it leads to is written.
 pub fn write(path: &std::path::Path, data: &[u8]) -> std::io::Result<()> {

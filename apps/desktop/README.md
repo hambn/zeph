@@ -29,7 +29,7 @@ Installed, there are two entries in your menu, both the same program:
 
 Making them takes `python3`; `tools/appimage.py` and `tools/packages.py` write the files.
 
-Installing from the AppImage puts it in `~/Applications`, a link to it at `~/.local/bin/zeph`, plus the two menu entries, an icon and a login entry, for you alone. `zeph setup` and `zeph remove` do the same from a terminal. Installing over an older version keeps the keys, the settings and the history. If you swap the file in `~/Applications` by hand, open the new one once: it takes the place of the one that is gone, so menus and keys work again. Removing gives the keys back. Remove in the app keeps your settings and history; Remove everything deletes the history and caches and puts the settings and extensions in the trash, unless you keep them in a folder of your own.
+Installing from the AppImage puts it in `~/Applications`, a link to it at `~/.local/bin/zeph`, plus the two menu entries, an icon and a login entry, for you alone. `zeph setup` and `zeph remove` do the same from a terminal. Installing over an older version keeps the keys, the settings and the history. If you swap the file in `~/Applications` by hand, open the new one once: it takes the place of the one that is gone, so menus and keys work again. Removing gives the keys back. Remove in the app keeps your settings and history; Remove everything deletes the history, the caches and downloaded models and puts the settings and extensions in the trash, unless you keep them in a folder of your own.
 
 A `.deb` or `.rpm` puts the program at `/usr/bin/zeph`. Its keys and settings are still your own, and `zeph remove`, or Remove in the app, takes the package away after asking for your password.
 
@@ -42,7 +42,7 @@ A `.deb` or `.rpm` puts the program at `/usr/bin/zeph`. Its keys and settings ar
 
 Open the `.msi` and answer **Yes**. It needs no administrator, and offers to open the app when it is done; everything else is set there. `msiexec /i Zeph-Windows-x86_64.msi /qn` installs without a question. Windows warns about an unknown publisher, because the file is not signed: **More info**, then **Run anyway**. Opening a newer `.msi` updates Zeph and keeps your keys, settings and history.
 
-The program is in `%LOCALAPPDATA%\Programs\Zeph`, your settings in `%USERPROFILE%\.config\zeph`, and everything else it keeps in `%LOCALAPPDATA%\Zeph`. In the app, Remove keeps your settings and history, and Remove everything deletes the history and caches and puts the settings and extensions in the Recycle Bin. Uninstalling from the settings of Windows asks first, then does the same as Remove everything.
+The program is in `%LOCALAPPDATA%\Programs\Zeph`, and your settings and everything else it keeps in `%USERPROFILE%\.config\zeph`. In the app, Remove keeps your settings and history, and Remove everything deletes the history, the caches and downloaded models and puts the settings and extensions in the Recycle Bin. Uninstalling from the settings of Windows asks first, then does the same as Remove everything.
 
 The portable `.zip` installs nothing: unpack it and open `zeph.exe`. While the folder `zeph-data` is beside the program, all that Zeph keeps goes in there, so the whole folder can be moved to another place. It is not updated from the app; unpack a newer one over it.
 
@@ -58,7 +58,9 @@ An installed Zeph fetches newer versions from [the releases](https://github.com/
 
 A `.deb` or `.rpm` is updated from the same page, through the package manager and with your password, so not by itself. A `.tar.gz` is replaced by hand.
 
-Keys, settings and history stay. What was fetched has to match the SHA-256 that GitHub gives for it, or it is thrown away. The files are not signed, so this trusts GitHub and the account that publishes there. Versions up to 0.7.1 cannot do this: open the newer file once. In versions up to 0.7.4 an open window stays in the old version until it is opened again.
+The models that read pictures have a check of their own on that page, and can also be renewed by themselves, once a day at most. An update of Zeph leaves them as they are.
+
+Keys, settings, history and models stay. What was fetched has to match the SHA-256 that GitHub gives for it, or it is thrown away. The files are not signed, so this trusts GitHub and the account that publishes there. Versions up to 0.7.1 cannot do this: open the newer file once. In versions up to 0.7.4 an open window stays in the old version until it is opened again.
 
 ## Commands
 
@@ -98,9 +100,27 @@ File search covers the whole computer, hidden files and folders included: on Lin
 
 Zeph keeps lists of all this ready, also while it is closed: at the interval in the settings it looks for new, renamed and deleted files, which takes a few milliseconds, but not on battery and only when nothing else needs the computer. **Only while in use** turns that off. On NTFS drives changes are found at once.
 
-Details are what files say about themselves: artist, title, album, year and genre of music and videos, the day a photo was taken, its camera and lens, title, author, subject and keywords of PDFs, office documents and EPUB books. So "bowie heroes" finds a song that is called track07.mp3, and "canon june 2023" the photos of that month. They are read once, and again when a file changes, and stay in the cache folder of this computer. **Search details** turns it off and deletes them.
+Details are what files say about themselves: artist, title, album, year and genre of music and videos, the day a photo was taken, its camera and lens, title, author, subject and keywords of PDFs, office documents and EPUB books. So "bowie heroes" finds a song that is called track07.mp3, and "canon june 2023" the photos of that month. They are read once, and again when a file changes, and stay on this computer. **Search details** turns it off and deletes them.
 
-After that, your words are looked for inside files: texts and code, PDFs, Word, Excel, PowerPoint, LibreOffice texts and EPUB books. Signs count too, so `port=4500`, `don't` or `#include <` find just that, and "words in quotes" have to stand there exactly so. Your own files and the settings of the system, such as `/etc`, are read first. The Files tool goes on with programs and the rest of the system when it found little; caches, the trash and `.git` are only read when you search in one of them, and files in WSL never are. The words you looked for are marked in the line that was found and in the panel. Files are read only while you search, and reading stops as soon as you type on or close the launcher; only the text taken out of documents is kept for the next time, in the cache folder. **Search inside files** in the settings limits this to the Files tool or turns it off.
+After that, your words are looked for inside files: texts and code, PDFs, Word, Excel, PowerPoint, LibreOffice texts and EPUB books. Signs count too, so `port=4500`, `don't` or `#include <` find just that, and "words in quotes" have to stand there exactly so. Your own files and the settings of the system, such as `/etc`, are read first. The Files tool goes on with programs and the rest of the system when it found little; caches, the trash and `.git` are only read when you search in one of them, and files in WSL never are. The words you looked for are marked in the line that was found and in the panel. Files are read only while you search, and reading stops as soon as you type on or close the launcher; only the text taken out of documents is kept for the next time. **Search inside files** in the settings limits this to the Files tool or turns it off.
+
+### Text in pictures
+
+Off until you turn it on, in the settings of Files. Then words are also found in screenshots and photos (PNG, JPEG, WebP, GIF, BMP), in scanned pages of PDFs, in films (H.264, a picture every few seconds) and in pictures inside documents of Word, Excel, PowerPoint and LibreOffice.
+
+A model reads them. Download the recommended one with a single button, or choose:
+
+| Model | Size | Reads |
+| --- | --- | --- |
+| Quick, recommended | 6 MB | Languages in Latin letters, and Chinese |
+| Exact | 31 MB | The same and Japanese, better with small or blurred text; takes about four times as long |
+| Arabic, Cyrillic, Greek, Hindi, Korean, Thai, Tamil, Telugu | 10 to 15 MB each | These, used along with one of the two above |
+
+Vietnamese loses some of its marks, and Hebrew is not read at all. Handwriting is not what they are made for.
+
+They are the PP-OCR models of [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR), under the Apache License 2.0, and come straight from their makers' pages on Hugging Face. Each has to match a SHA-256 that Zeph knows. Zeph runs them itself, on one core of the processor, without any library and without the graphics card.
+
+Every file is read once, and again when it changes: the newest in your own folders first, only while nothing else needs the computer, with a rest after each, and never on battery. A screenshot takes a part of a second, a full page one or two. Meanwhile Zeph takes up to about 60 MB more memory, which goes back when all is read. A search does not look at pictures, only at the text that was read, so it stays as fast as before. That text takes 5 MB at most. Turning it off deletes it.
 
 Ctrl+K, the Menu key or the right mouse button lists the actions for what is selected. → picks another app to open a file with, and Tab goes into a folder.
 
@@ -118,22 +138,32 @@ Everything can be switched off, and what is off costs nothing: its shortcut, its
 
 ### The settings as files
 
-They are in `~/.config/zeph`, also on Windows (`%USERPROFILE%\.config\zeph`), as JSON:
+All that Zeph keeps is in one folder, `~/.config/zeph`, also on Windows (`%USERPROFILE%\.config\zeph`):
+
+| Folder | Holds |
+| --- | --- |
+| `settings` | Your settings, in `settings.jsonc` and any other `.json` or `.jsonc` file you put there |
+| `extensions` | The extensions you added |
+| `data` | Clipboard history, what Zeph learned, and its lists for searching |
+| `models` | What was downloaded, a folder for each kind: `ocr` reads pictures |
+
+Each can be elsewhere: change it under **Data and files**, and what is in it moves along. `data` and `models` have a `.gitignore` of their own, so the whole folder can be in a repository with your dotfiles.
 
 ```jsonc
-// zeph.jsonc
+// settings/settings.jsonc
 {
-  "look": { "theme": "Midnight" },
+  "look": {
+    // Theme
+    "theme": "Midnight"
+  },
   "keys.open": "Meta+Space",
   "home.never": ["Steam"]
 }
 ```
 
-What you change in the app is written there, in its place, and your notes stay. What you write there counts the next time the launcher opens. `zeph config` prints every setting with what it does and what it can be, as a file to start from; `zeph config files` says where yours are and whether there is a mistake in one. With a mistake in a file, Zeph goes on with what it had read before and never writes over it.
+What you change in the app is written there: only the value, in its place, so your order and your notes stay. A setting that is new gets a short note above it, in `.jsonc` files only. What you write there counts the next time the launcher opens. `zeph config` prints every setting with what it does and what it can be, as a file to start from; `zeph config files` says where yours are and whether there is a mistake in one. With a mistake in a file, Zeph goes on with what it had read before and never writes over it.
 
-Every `.json` and `.jsonc` in the folder is read, by name, and later ones win, so one file or twenty are the same. Under **Data and files** you choose one file or one for each part, JSONC or plain JSON, and the folder; `ZEPH_CONFIG` names another folder too. Links to files elsewhere are followed and stay links. Shortcuts are in there as well: they are set when Zeph starts, on a new computer too.
-
-History, what Zeph learned and caches are not settings and stay out of this folder.
+Every `.json` and `.jsonc` in the folder is read, by name, and later ones win, so one file or twenty are the same. A setting is changed in the file that has it, and new ones go into `settings.jsonc`. `ZEPH_CONFIG` names another folder for the settings too. Links to files elsewhere are followed and stay links. Shortcuts are in there as well: they are set when Zeph starts, on a new computer too.
 
 The app is an ordinary window. Minimize it, maximize it (the button, or a double click at the top) or drag any edge or corner; a right click at the top has the desktop's window menu. It opens as you left it, at the same size and maximized if it was.
 
@@ -158,7 +188,7 @@ The page Zeph is about the program itself:
 
 Keys are set through Plasma or GNOME. Hyprland, niri and Sway keep theirs in a file of yours, so there Zeph shows the line to add. On Windows, Zeph itself listens for them, so they work while it stays in the background. No key is set until you choose one.
 
-An extension is a folder in `extensions`, beside the settings, with a program in any language that prints rows. The Extensions page makes a first one to start from. Extensions run as you, so add only ones you trust.
+An extension is a folder in `extensions` with a program in any language that prints rows. The Extensions page makes a first one to start from. Extensions run as you, so add only ones you trust.
 
 ## Desktops
 
@@ -202,9 +232,9 @@ On Windows the same come from Windows: kinds of files from the registry, languag
 
 ## What leaves the computer
 
-Nothing while you type. When you press Enter, a translation goes to MyMemory, which takes about 5,000 characters a day (short texts count twice), and a word to Wiktionary. Currency rates come from the European Central Bank, at most once a day. Tab in Web search asks the search service for results, and the page you rest on is read for its preview, without scripts or cookies. Covers of what is playing come from the address the player gives. GitHub is asked for a newer version of Zeph when you press Check, and every hour if it updates by itself. Each of these can be switched off, and the services for translation, words and web results can be changed.
+Nothing while you type. When you press Enter, a translation goes to MyMemory, which takes about 5,000 characters a day (short texts count twice), and a word to Wiktionary. Currency rates come from the European Central Bank, at most once a day. Tab in Web search asks the search service for results, and the page you rest on is read for its preview, without scripts or cookies. Covers of what is playing come from the address the player gives. GitHub is asked for a newer version of Zeph when you press Check, and every hour if it updates by itself. A model that reads pictures comes from Hugging Face when you press Download, and GitHub is asked whether there are better ones when you press Check, or once a day if they update by themselves. The pictures never leave the computer. Each of these can be switched off, and the services for translation, words and web results can be changed.
 
-Clipboard history and what it learns about your use stay in `~/.local/state/zeph`, or `%LOCALAPPDATA%\Zeph\State`, readable by you alone. Entries that a password manager marks as secret are not kept.
+Clipboard history and what it learns about your use stay in `~/.config/zeph/data`, readable by you alone. Entries that a password manager marks as secret are not kept.
 
 ## Limits
 
@@ -221,6 +251,8 @@ Clipboard history and what it learns about your use stay in `~/.local/state/zeph
 | `paint` | Shapes, glass, fonts, text, SVG, PNG, JPEG, WebP and GIF |
 | `pages` | Drawing the pages of PDFs: their fonts, colours and pictures, within limits of time and memory |
 | `film` | Playing H.264 videos from MP4 and Matroska files, without sound |
+| `nets` | Running neural networks from ONNX files, on the processor |
+| `ocr` | Finding and reading the text in a picture with them |
 | `engine` | Search, files, maths, conversion, colours, emoji, clipboard history: everything that needs no window |
 | `host` | What the app asks of a desktop (windows, input) and of a system (players, sound, power, keys) |
 | `platform` | Those answers, a folder for each system. `linux/` is Wayland and D-Bus: `client/` is the window and its input, `bus/` is D-Bus, `services/` is what Linux desktops share, `desktops/` what KDE, GNOME or Hyprland does its own way. `windows/` has `client/` and `services/` too |

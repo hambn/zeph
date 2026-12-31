@@ -14,6 +14,8 @@ paint = { path = "crates/paint" }
 engine = { path = "crates/engine" }
 pages = { path = "crates/pages" }
 film = { path = "crates/film" }
+nets = { path = "crates/nets" }
+ocr = { path = "crates/ocr" }
 platform = { path = "crates/platform" }
 
 [profile.release]
@@ -24,3 +26,10 @@ strip = "symbols"
 
 [profile.dev]
 opt-level = 1
+
+# Networks take many times as long otherwise.
+[profile.dev.package.nets]
+opt-level = 3
+
+[profile.dev.package.ocr]
+opt-level = 3

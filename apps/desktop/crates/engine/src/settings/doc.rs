@@ -131,13 +131,6 @@ impl Doc {
         self.read();
     }
 
-    /// The same with the value as it is written, for what is not there yet.
-    pub fn bring(&mut self, key: &str, raw: &str) {
-        self.changed = true;
-        self.add(key, raw);
-        self.read();
-    }
-
     fn nl(&self) -> &'static str {
         if self.text.contains("\r\n") { "\r\n" } else { "\n" }
     }
@@ -300,14 +293,23 @@ impl Doc {
         self.read();
     }
 
-    /// Whether someone wrote something about a key.
-    pub fn is_noted(&self, key: &str) -> bool {
-        self.notes(key) != Notes::default()
+    /// Write what a key is for above it, if nobody wrote anything there.
+    pub fn say(&mut self, key: &str) {
+        if let Some(l) = super::says(key).filter(|_| self.notes(key) == Notes::default()) {
+            self.note(key, &Notes { above: vec![l], beside: None });
+        }
     }
 
-    /// A value as it is written.
-    pub fn raw(&self, m: &Member) -> &str {
-        &self.text[m.at.clone()]
+    /// Take out the line right above a member, if it is this one.
+    pub fn unnote(&mut self, key: &str, line: &str) {
+        let Some(m) = self.all.iter().rfind(|m| m.key == key) else { return };
+        let end = self.line(m.from);
+        let from = self.line(end.saturating_sub(1));
+        if from < end && self.text[from..end].trim() == line {
+            self.put(from..end, "");
+            self.changed = true;
+            self.read();
+        }
     }
 
     /// Whether nothing is left in it, notes neither.
@@ -495,7 +497,7 @@ mod tests {
     use super::*;
 
     fn doc(t: &str) -> Doc {
-        let d = Doc::new(Path::new("zeph.jsonc"), t.into());
+        let d = Doc::new(Path::new("settings.jsonc"), t.into());
         assert_eq!(d.wrong, None, "{t}");
         d
     }

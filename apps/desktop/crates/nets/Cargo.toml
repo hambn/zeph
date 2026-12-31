@@ -1,0 +1,4 @@
+[package]
+name = "nets"
+version.workspace = true
+edition.workspace = true

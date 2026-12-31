@@ -7,7 +7,7 @@ pub fn fold(s: &str) -> String {
     s.chars().flat_map(folded).collect()
 }
 
-fn folded(c: char) -> impl Iterator<Item = char> {
+pub(crate) fn folded(c: char) -> impl Iterator<Item = char> {
     c.to_lowercase()
         .map(|c| match c {
             'à'..='å' | 'ā' | 'ă' | 'ą' => 'a',

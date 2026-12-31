@@ -1,8 +1,19 @@
 use super::super::scene::Scene;
 use super::super::tags::tests::{flac, mp3, paper, photo};
+use super::super::index::{OWN, Tells, Walk};
+use super::super::keeper::{self, HOUR, MONTH, State};
+use super::super::list::{self, lines};
+use super::super::news;
 use super::*;
+use crate::{dirs, os};
 use std::cell::Cell;
 use std::fs;
+use std::path::Path;
+use std::time::Instant;
+
+fn keep(base: &Path, walk: &Walk, changed: bool, stop: &dyn Fn() -> bool) -> std::io::Result<bool> {
+    keeper::keep(base, walk, &mut Own, changed, stop)
+}
 
 /// Do what the thread that reads them does.
 pub fn follow(s: &Scene) -> bool {
@@ -25,10 +36,10 @@ fn kept(s: &Scene) -> Vec<String> {
 
 /// As if the last look at every file was long ago.
 fn later(s: &Scene, by: u64) {
-    let mut state = State::read(&s.base);
+    let mut state = State::read(&s.base, LIST);
     state.checked = state.checked.saturating_sub(by);
     state.places.iter_mut().for_each(|p| p.0 = p.0.saturating_sub(by));
-    state.write(&s.base).unwrap();
+    state.write(&s.base, LIST).unwrap();
 }
 
 #[test]
@@ -146,9 +157,9 @@ fn measure() {
     }
     let walk = Walk::new(roots());
     for (what, by) in [("first", 0), ("nothing new", 0), ("every file again", HOUR + 1)] {
-        let mut state = State::read(&base);
+        let mut state = State::read(&base, LIST);
         state.checked = state.checked.saturating_sub(by);
-        state.write(&base).unwrap();
+        state.write(&base, LIST).unwrap();
         let (t, cpu) = (Instant::now(), sys::thread_time());
         let new = keep(&base, &walk, true, &|| false).unwrap();
         let size = |p| fs::metadata(p).map_or(0, |m| m.len()) >> 10;

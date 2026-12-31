@@ -5,7 +5,7 @@ use super::before;
 use crate::item::{MODES, Mode};
 use crate::rivals;
 use crate::update::Package;
-use engine::dirs;
+use engine::{dirs, folders};
 use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::sync::OnceLock;
@@ -369,21 +369,12 @@ pub fn setup() -> Option<PathBuf> {
     Some(p.program)
 }
 
-/// What `remove` leaves: history, what was learned, caches, and the settings
+/// What `remove` leaves: history, what was learned, models, and the settings
 /// with their extensions. Those go to the trash, as someone may have written them.
 /// In a folder of the user's own they stay.
 pub fn erase() {
-    let ours = |p: &Path| p.file_name().is_some_and(|n| n == "zeph");
-    for d in [dirs::state(), dirs::cache()].into_iter().filter(|d| ours(d)) {
-        if let Err(e) = std::fs::remove_dir_all(&d) {
-            eprintln!("zeph: could not remove {}: {e}", d.display());
-        }
-    }
-    let kept = engine::settings::usual();
-    if ours(&kept) && kept.is_dir() {
-        if let Err(e) = engine::files::trash(&kept.to_string_lossy()) {
-            eprintln!("zeph: could not move {} to the trash: {e}", kept.display());
-        }
+    if let Err(e) = folders::erase() {
+        eprintln!("zeph: could not remove everything: {e}");
     }
 }
 
@@ -404,7 +395,7 @@ pub fn remove() -> bool {
         }
         rivals::undo();
         let _ = std::fs::remove_file(&p.login);
-        println!("Removed the package. Your clipboard history and what it learned are still in {}", dirs::short(&dirs::state().to_string_lossy()));
+        println!("Removed the package. Your clipboard history and what it learned are still in {}", dirs::short(&dirs::chosen().to_string_lossy()));
         return true;
     }
     rivals::undo();
@@ -416,7 +407,7 @@ pub fn remove() -> bool {
             Err(e) => eprintln!("zeph: could not remove {}: {e}", f.display()),
         }
     }
-    println!("Your clipboard history and what it learned are still in {}", dirs::short(&dirs::state().to_string_lossy()));
+    println!("Your clipboard history and what it learned are still in {}", dirs::short(&dirs::chosen().to_string_lossy()));
     true
 }
 

@@ -1,6 +1,7 @@
 //! Files and folders: recent ones, search and walking through them.
 
 pub mod acts;
+mod eyes;
 pub mod filters;
 pub mod help;
 mod index;
@@ -11,6 +12,7 @@ mod search;
 mod state;
 pub use state::State;
 
+use crate::control::{ControlApp, Group};
 use crate::help::Page;
 use crate::help::demo::Scene;
 use crate::item::{About, Mode};
@@ -43,6 +45,8 @@ const PREFS: &[Pref] = prefs! {
     "files.refresh" "Look for new files" "So that they are found at once, also while Zeph is closed. Never on battery then, and only when nothing else needs the computer" Choice(&["Every 10 minutes", "Every hour", "Every day", "Only while in use"]), "Every 10 minutes";
     "files.details" "Search details" "Who made it, its title, when a photo was taken and with what: read from music, pictures, videos and documents beforehand, and kept on this computer" Switch, "yes";
     "files.inside" "Search inside files" "After names, look for the words in texts and documents. Files are read only while you search, and nothing is sent anywhere" Choice(&["Everywhere", "Only in Files", "Never"]), "Everywhere";
+    "files.pictures" "Search text in pictures" "Also in films and in scanned documents. A model reads them once, beforehand: slowly, never on battery, and only when nothing else needs the computer. Nothing is sent anywhere" Switch, "no";
+    "files.models" "Models that read pictures" "Those that are used, of the ones that were downloaded" Text("quick"), "quick";
     "files.home" "In every search" "Files among the results of the first page" Switch, "yes";
 };
 
@@ -81,6 +85,9 @@ impl Tool for Files {
         if files::leave_out(&prefs::list(&a.world.set, "files.skip")) && a.world.opened > 0 {
             a.index();
         }
+        if eyes::follow(&a.world.set) && a.world.opened > 0 {
+            a.follow(refresh::every(a));
+        }
         // Words that were taken out of documents are of no use then.
         if prefs::get(&a.world.set, "files.inside") == "Never" {
             files::forget();
@@ -105,6 +112,10 @@ impl Tool for Files {
 
     fn tabs_by_name(&self) -> bool {
         true
+    }
+
+    fn settings(&self, s: &ControlApp) -> Vec<Group> {
+        s.readers()
     }
 
     fn shown(&self, a: &mut App) {

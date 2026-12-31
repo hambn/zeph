@@ -9,7 +9,7 @@ use std::path::{Path, PathBuf};
 const MB: u64 = 1 << 20;
 
 /// The names of every file, in all lists together.
-const LISTS: u64 = 22 * MB;
+const LISTS: u64 = 21 * MB;
 /// Of these, the user's own.
 const OWN: u64 = 12 * MB;
 /// Each list of a Linux inside Windows.
@@ -18,8 +18,10 @@ const GUEST: u64 = 2 * MB;
 const LEAST: u64 = MB;
 /// What files say about themselves.
 const DETAILS: u64 = 5 * MB;
+/// The text in pictures.
+const SEEN: u64 = 5 * MB;
 /// Words taken out of documents.
-pub const TEXTS: u64 = 8 * MB;
+pub const TEXTS: u64 = 6 * MB;
 /// Everything that was copied, and one picture of it.
 pub const CLIPS: u64 = 12 * MB;
 pub const CLIP: usize = 11 << 20;
@@ -38,8 +40,9 @@ pub fn list(base: &Path, name: &str) -> u64 {
     match name {
         "own" => OWN,
         "details" => DETAILS,
+        "seen" => SEEN,
         "rest" => {
-            let others = files(base).into_iter().filter(|(p, _)| p.extension().is_some_and(|e| e == "list") && !["rest", "details"].iter().any(|n| p.file_stem().is_some_and(|s| s == *n)));
+            let others = files(base).into_iter().filter(|(p, _)| p.extension().is_some_and(|e| e == "list") && !["rest", "details", "seen"].iter().any(|n| p.file_stem().is_some_and(|s| s == *n)));
             LISTS.saturating_sub(others.map(|f| f.1).sum()).max(LEAST)
         }
         _ => GUEST,
@@ -80,7 +83,7 @@ mod tests {
         // just fetched. No system has all of the rest.
         let (news, program) = (3 * MB, 11 * MB);
         let windows = if cfg!(windows) { ICONS + LOOKS } else { 0 };
-        assert!(2 * LISTS + DETAILS + news + TEXTS + CLIPS + PICTURES + WORDS + windows + program <= 101 * MB);
+        assert!(2 * LISTS + DETAILS + SEEN + news + TEXTS + CLIPS + PICTURES + WORDS + windows + program <= 101 * MB);
     }
 
     #[test]

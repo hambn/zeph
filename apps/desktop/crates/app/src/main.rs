@@ -9,6 +9,7 @@ mod help;
 mod item;
 mod launcher;
 mod load;
+mod models;
 mod paper;
 mod prefs;
 mod rivals;
@@ -29,7 +30,7 @@ mod here;
 fn main() {
     sys::guard::begin();
     // Before anything is read.
-    let _ = engine::settings::KEYS.set(engine::settings::Keys { list: prefs::is_list, ours: prefs::is_ours });
+    let _ = engine::settings::KEYS.set(engine::settings::Keys { list: prefs::is_list, ours: prefs::is_ours, says: prefs::says });
     let args: Vec<String> = std::env::args().skip(1).collect();
     if args.first().is_some_and(|a| a == "render") {
         return paper::main(&args[1..]);

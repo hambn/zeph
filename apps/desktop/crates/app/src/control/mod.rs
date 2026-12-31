@@ -8,6 +8,7 @@ mod change;
 mod find;
 mod jobs;
 mod keys;
+mod models;
 mod motion;
 mod mouse;
 mod nav;
@@ -38,9 +39,10 @@ use crate::ui::skin::{self, Skin};
 use crate::ui::spring::Spring;
 use crate::work::{Wake, Work};
 use engine::net::releases::Release;
-use engine::{clips, dirs, usage};
+use engine::{clips, dirs, folders, usage};
 use engine::extend::{self, Extension};
 use engine::library::{self, Kept};
+use engine::models::{Change, Model};
 use engine::settings::Settings;
 use host::{Button as Mouse, Clip, Cursor, Event, Mods};
 use host::system::Figures;
@@ -114,6 +116,12 @@ pub struct ControlApp {
     /// What was published, and what is new where the source came from.
     pub news: News<Release>,
     pub built: News<Commits>,
+    /// The models that read pictures, and whether each is here; the ones to
+    /// begin with, and what is newer.
+    pub models: Vec<(Model, bool)>,
+    pub best: Vec<String>,
+    pub fresh: News<Vec<Change>>,
+    getting: Option<models::Getting>,
     pub watch: Watch,
     /// The other launchers that run, and what they take.
     others: Vec<(String, Figures)>,
@@ -168,8 +176,6 @@ pub struct ControlApp {
 }
 
 pub const FIND: &str = "find";
-/// The field with the folder of the settings.
-pub const PLACE: &str = "place";
 /// How many lines of a menu show at once.
 pub const MENU_ROWS: usize = 12;
 /// The size of what is typed.
@@ -229,6 +235,10 @@ impl ControlApp {
             facts: Facts::default(),
             news: News::Unasked,
             built: News::Unasked,
+            models: Vec::new(),
+            best: Vec::new(),
+            fresh: News::Unasked,
+            getting: None,
             watch: Watch::default(),
             others: Vec::new(),
             looked: None,
@@ -324,7 +334,12 @@ impl ControlApp {
     }
 
     fn check_facts(&mut self) {
+        self.look_at_models();
         let copies = clips::Clips::load().list.len();
+        let cache = weigh(&dirs::cache());
+        // One kind of model may be in a folder of its own.
+        let (models, ocr) = (folders::now(folders::MODELS), folders::now(folders::OCR));
+        let apart = if ocr.starts_with(&models) { 0 } else { weigh(&ocr) };
         self.facts = Facts {
             installed: setup::installed(),
             package: setup::package(),
@@ -332,9 +347,10 @@ impl ControlApp {
             login: setup::at_login(),
             stay: self.set.get("launcher.stay") != Some("no"),
             memory: watch::memory(),
-            cache: weigh(&dirs::cache()),
+            cache,
             program: std::fs::metadata(setup::installer()).map_or(0, |m| m.len()),
-            kept: weigh(&dirs::state()) + weigh(&engine::settings::folder()),
+            kept: weigh(&dirs::state()).saturating_sub(cache) + weigh(&engine::settings::folder()),
+            models: weigh(&models) + apart,
             copies,
             habits: !usage::Usage::load().is_empty(),
             source: std::fs::read_to_string(engine::settings::source()).ok().map(|p| PathBuf::from(p.trim())).filter(|p| p.join("Cargo.toml").is_file()),

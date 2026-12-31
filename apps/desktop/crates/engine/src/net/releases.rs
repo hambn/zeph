@@ -1,6 +1,6 @@
 //! The versions of Zeph that were published, and fetching one of them.
 
-use super::{answer, curl, fetch};
+use super::{answer, curl, fetch, patient};
 use crate::json::Json;
 use crate::{dirs, sha256};
 use std::path::PathBuf;
@@ -91,10 +91,7 @@ impl Release {
         if std::fs::read(&file).is_ok_and(|d| sha256::hex(&d) == self.digest) {
             return Ok(file);
         }
-        let mut c = curl(&self.url);
-        // As long as it takes, while something comes.
-        c.args(["--max-time", "1800", "--connect-timeout", "12", "--speed-limit", "1000", "--speed-time", "30"]);
-        let data = answer(c, &self.url, MOST)?;
+        let data = answer(patient(curl(&self.url)), &self.url, MOST)?;
         if sha256::hex(&data) != self.digest {
             return Err("What came is not what was published, so it was thrown away".into());
         }

@@ -16,7 +16,7 @@ use paint::Picture;
 use paint::canvas::{Rect, rect};
 use show::{Shot, Show};
 pub use input::TRACK;
-pub use leaves::first;
+pub use leaves::{bytes, first};
 pub use show::{About, News};
 use std::rc::Rc;
 use std::time::Duration;

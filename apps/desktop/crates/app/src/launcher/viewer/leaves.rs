@@ -16,7 +16,7 @@ const WHOLE: u64 = 64 << 20;
 const PREVIEW: Duration = Duration::from_secs(4);
 
 /// What is in memory stays as it is, also if the file is written anew.
-fn bytes(path: &str) -> Option<Map> {
+pub fn bytes(path: &str) -> Option<Map> {
     let m = std::fs::metadata(path).ok().filter(|m| m.is_file() && m.len() > 0)?;
     if m.len() > WHOLE { Map::file(Path::new(path)).ok() } else { std::fs::read(path).ok().map(Map::of) }
 }

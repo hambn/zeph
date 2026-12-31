@@ -1,5 +1,6 @@
 //! Keeping the list of all files fresh.
 
+use super::eyes;
 use crate::item::Mode;
 use crate::launcher::App;
 use crate::load;
@@ -25,7 +26,7 @@ impl App {
     fn lists(&mut self, job: impl FnOnce(&dyn Fn()) -> bool + Send + 'static) {
         let (tx, wake) = self.kit.work.sender();
         let held = self.kit.work.hold();
-        let _ = std::thread::Builder::new().name("index".into()).stack_size(1 << 20).spawn(move || {
+        let _ = std::thread::Builder::new().name("index".into()).stack_size(sys::guard::STACK).spawn(move || {
             sys::lower_priority();
             let send = |d: fn(&mut App)| {
                 let _ = tx.send(Box::new(d) as Done);
@@ -44,7 +45,11 @@ impl App {
             if read {
                 tell();
             }
-            if new || read {
+            let seen = eyes::read(new);
+            if seen {
+                tell();
+            }
+            if new || read || seen {
                 send(|a| a.gives_back = true);
             }
         });

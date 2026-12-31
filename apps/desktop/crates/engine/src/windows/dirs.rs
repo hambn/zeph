@@ -25,7 +25,7 @@ pub fn home() -> PathBuf {
     HOME.get_or_init(|| std::env::home_dir().map_or("C:/".into(), |h| text(&h).into())).clone()
 }
 
-/// The folder with everything we keep.
+/// The folder of the program, or with everything of one that is carried around.
 pub fn own() -> PathBuf {
     static OWN: OnceLock<PathBuf> = OnceLock::new();
     OWN.get_or_init(|| match std::env::var("ZEPH_HOME") {
@@ -43,30 +43,21 @@ fn carried() -> Option<PathBuf> {
     Some(PathBuf::from(text(&me)).with_file_name("zeph-data"))
 }
 
-/// Our own state: usage, clipboard, colours.
-pub fn state() -> PathBuf {
-    made(own().join("State"))
+/// Where our state and what can be made again were in versions up to 0.7.8.
+pub fn before() -> [PathBuf; 2] {
+    [own().join("State"), own().join("Cache")]
 }
 
-pub fn cache() -> PathBuf {
-    made(own().join("Cache"))
-}
-
-/// Where the settings are: at the same place as on other systems, so that one
-/// folder of them does for all.
+/// The folder with everything we keep: at the same place as on other systems,
+/// so that one folder does for all.
 pub fn chosen() -> PathBuf {
     let set = std::env::var("ZEPH_HOME").is_ok_and(|h| !h.is_empty());
     if set || carried().is_some_and(|d| d.is_dir()) { own() } else { home().join(".config/zeph") }
 }
 
-/// Where they were in versions up to 0.7.8.
+/// Where the settings were in versions up to 0.7.8.
 pub fn chosen_before() -> PathBuf {
     own()
-}
-
-fn made(p: PathBuf) -> PathBuf {
-    let _ = private(&p);
-    p
 }
 
 /// Make a folder. What is in the user's own ones only they can look into.

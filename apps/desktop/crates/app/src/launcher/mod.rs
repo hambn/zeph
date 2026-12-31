@@ -54,6 +54,7 @@ pub struct App {
     pub tools: tools::State,
     pub extensions: extensions::State,
     pub auto: Auto,
+    pub models: crate::models::Auto,
     /// Something large is done, so that memory can be given back.
     pub gives_back: bool,
 
@@ -129,6 +130,7 @@ impl App {
             tools: tools::State::load(),
             extensions: extensions::State::default(),
             auto: Auto::default(),
+            models: Default::default(),
             gives_back: false,
             mode: Mode::Home,
             field: Field::default(),

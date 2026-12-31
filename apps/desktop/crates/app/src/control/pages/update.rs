@@ -4,7 +4,7 @@ use crate::control::{Commits, ControlApp, News};
 use crate::control::parts::{Below, Control, Do, Group, Nav, Row};
 use crate::here::GOES_ON;
 use crate::item::Icon;
-use crate::prefs;
+use crate::{models, prefs};
 use crate::ui::glyphs::Glyph;
 use crate::update::{self, Package};
 use engine::{dirs, files};
@@ -60,6 +60,18 @@ impl ControlApp {
             rows.push(auto);
         }
         let mut v = vec![Group { title: String::new(), rows }];
+        if self.has_models() {
+            let mut rows = vec![self.progress().unwrap_or_else(|| state(&self.fresh, "Asks GitHub, where Zeph is published, whether there are better ones than those you use", "The models you use are the best there are", Do::CheckModels, |v| ControlApp::changes(v)))];
+            if matches!(self.fresh, News::Done) && self.getting.is_none() {
+                rows[0].note = "The new ones are in place".into();
+            }
+            if let Some(p) = prefs::pref(models::AUTO) {
+                let mut r = self.row_of(p);
+                r.icon = Some(Icon::Line(Glyph::Restart, Color(0xc8f0f2f6)));
+                rows.push(r);
+            }
+            v.push(Group { title: "Models that read pictures".into(), rows });
+        }
         if let Some(src) = &self.facts.source {
             let news = state(&self.built, "Asks the place the source came from, with git", "There is nothing newer", Do::CheckSource, |Commits(said, n)| {
                 Row::line(Glyph::Download, if *n == 1 { "One change is waiting".into() } else { format!("{n} changes are waiting") }, "Builds the new version and puts it in place of this one").button("Build", Do::Build).below(Below::Lines(said.clone()))

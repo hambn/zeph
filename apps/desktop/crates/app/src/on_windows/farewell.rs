@@ -54,7 +54,7 @@ unsafe extern "system" {
 }
 
 const QUESTION: &str = "Remove Zeph?";
-const ABOUT: &str = "Your settings and extensions go to the Recycle Bin. The program, your clipboard history and everything else it keeps are deleted.";
+const ABOUT: &str = "Your settings and extensions go to the Recycle Bin. The program, your clipboard history, the models it fetched and everything else it keeps are deleted.";
 const YES: usize = 6;
 const NO: i32 = 7;
 const CLOSE: usize = 8;
@@ -71,7 +71,7 @@ pub fn uninstall() -> Option<String> {
     door::end_all();
     setup::take_away();
     setup::erase();
-    [setup::home_of_program(), dirs::own()].into_iter().find(|p| p.exists()).map(|p| sys::windows::backslashes(&dirs::text(&p)))
+    [setup::home_of_program(), dirs::chosen()].into_iter().find(|p| p.exists()).map(|p| sys::windows::backslashes(&dirs::text(&p)))
 }
 
 /// Ask first. Without a yes, nothing changes.

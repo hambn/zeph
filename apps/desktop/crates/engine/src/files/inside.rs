@@ -4,12 +4,12 @@
 //! files are, and work all the time. The files are read when somebody searches,
 //! those first that are most likely meant, and it ends when enough was found.
 
-use super::details::Searching;
+use super::keeper::Searching;
 use super::find::{Ask, Open, Want, open};
 use super::index::{FILLED, OWN, REST, Tells};
 use super::list::{Line, Part, Sort as PartSort, Told, lines, parts};
 use super::text::{self, MOST, Sort};
-use super::{Item, helping, within};
+use super::{Item, helping, seen, within};
 use crate::{dirs, os, search};
 use std::collections::{HashMap, HashSet};
 use std::path::Path;
@@ -139,16 +139,17 @@ impl Phrase {
 /// So much space may be between two words, as lines begin far to the right.
 const WIDE: usize = 60;
 
-struct Words {
+pub struct Words {
     all: Phrase,
     /// It was put in quotes: only the whole counts, best with the quotes.
     exact: Option<Phrase>,
 }
 
 impl Words {
-    fn new(text: &str) -> Option<Words> {
+    pub fn new(text: &str) -> Option<Words> {
         let (inner, exact) = search::quoted(text);
-        let n = search::words(inner).map(|w| w.chars().count()).sum::<usize>();
+        // Two of the signs that Chinese has are mostly a word.
+        let n = search::words(inner).flat_map(str::chars).map(|c| if ('\u{2e80}'..'\u{ff00}').contains(&c) { 2 } else { 1 }).sum::<usize>();
         // Two signs say as much as three letters.
         if n < if inner.contains(|c: char| c.is_ascii_punctuation()) { 2 } else { 3 } {
             return None;
@@ -158,7 +159,7 @@ impl Words {
 
     /// Where they are best, and how good that is: 3 for just what was typed, 2
     /// for a whole line with all of them, 1 for anywhere.
-    fn find(&self, text: &[u8]) -> Option<(f32, usize)> {
+    pub fn find(&self, text: &[u8]) -> Option<(f32, usize)> {
         let longest = &self.all.words[self.all.longest];
         let first = longest.places(text).next()?;
         if let Some(at) = self.exact.as_ref().and_then(|e| e.find(text)) {
@@ -197,7 +198,7 @@ impl Words {
 }
 
 /// How good a file is that has the words anywhere.
-const LOOSE: f32 = 1.0;
+pub const LOOSE: f32 = 1.0;
 
 /// The line that a place is in.
 fn line(text: &[u8], at: usize) -> (usize, usize) {
@@ -206,7 +207,7 @@ fn line(text: &[u8], at: usize) -> (usize, usize) {
 }
 
 /// That line as it is shown: without what is before it, and not all of a long one.
-fn shown(text: &[u8], at: usize) -> String {
+pub fn shown(text: &[u8], at: usize) -> String {
     let (mut from, to) = line(text, at);
     let inner = |i: usize| text.get(i).is_some_and(|c| c & 0xc0 == 0x80);
     let mut out = String::new();
@@ -314,7 +315,7 @@ impl<'a> Collect<'a> {
             used: a.used.iter().map(|u| (u.0.as_str(), u.1)).collect(),
             warm,
             far: os::files::roots().all.into_iter().filter(|r| r.tells == Tells::Far).map(|r| r.path).collect(),
-            ours: [dirs::state(), dirs::cache()].map(|p| dirs::text(&p)),
+            ours: [crate::folders::DATA, crate::folders::MODELS].map(|k| dirs::text(&crate::folders::now(k))),
             home: dirs::text(&dirs::home()),
             now: SystemTime::now(),
             skip: 0,
@@ -427,6 +428,8 @@ pub fn inside_in(base: &Path, a: &Ask, mut tell: impl FnMut(Vec<Hit>)) -> Vec<Hi
     let (time, bytes) = if a.brief { BRIEF } else { FULL };
     let mut run = Run { a, words, now: collect.now, begun: Instant::now(), time, bytes, read: AtomicU64::new(0), cut: AtomicBool::new(false), found: Mutex::new(Vec::new()), count: AtomicUsize::new(0) };
     let mut out = Vec::new();
+    // Pictures were read beforehand.
+    *run.found.get_mut().unwrap() = seen::look(base, a, run.now);
     // Hidden files and those of programs only when somebody looks for more.
     let turns: &[Turn] = match a.want.under {
         Some(_) => &[Turn::Own, Turn::Near],

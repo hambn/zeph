@@ -1,10 +1,11 @@
 //! What is kept on this computer.
 
-use crate::control::{ControlApp, PLACE};
+use crate::control::ControlApp;
+use crate::control::change::path_of;
 use crate::control::parts::{Control, Do, Group, Row};
 use crate::prefs;
 use crate::ui::glyphs::Glyph;
-use engine::{dirs, files, settings};
+use engine::{dirs, files, folders, settings};
 
 impl ControlApp {
     pub(in crate::control) fn data(&self) -> Vec<Group> {
@@ -22,29 +23,39 @@ impl ControlApp {
         if f.cache > 0 {
             cache = cache.button("Empty", Do::EmptyCache);
         }
-        vec![Group { title: String::new(), rows: vec![copies, habits, cache] }, Group { title: "The settings as files".into(), rows: self.files() }]
+        let mut v = vec![Group { title: String::new(), rows: vec![copies, habits, cache] }];
+        v.push(Group { title: "The settings as files".into(), rows: vec![self.files()] });
+        v.push(Group { title: "Folders".into(), rows: self.folders() });
+        v
     }
 
-    /// Where the settings are kept, and in how many files.
-    fn files(&self) -> Vec<Row> {
-        let (dir, usual) = (settings::folder(), settings::usual());
+    fn files(&self) -> Row {
         let names = match &self.set.files()[..] {
             [] => "Made as soon as you change something".to_string(),
             v => v.join(", "),
         };
-        let mut open = Row::line(Glyph::Text, "Your settings", format!("{names}. What is changed in this window is written there, and what you write there counts here")).button("Open", Do::Open(dir.to_string_lossy().into_owned()));
+        let mut open = Row::line(Glyph::Text, "Your settings", format!("{names}. What is changed in this window is written there, and every .json and .jsonc file you put there counts here")).button("Open", Do::Open(dirs::text(&settings::folder())));
         if let Some(w) = self.set.wrong() {
             open.warn = format!("There is a mistake in {w}. Until it is right nothing is changed");
         }
-        let mut place = Row::new("Folder", "Everything moves along, extensions too. A folder that has settings in it already is taken as it is", Control::Text(PLACE.into(), "~/.config/zeph"));
-        if settings::settled() {
-            place = Row::new("Folder", "The variable ZEPH_CONFIG says where it is", Control::Value(dirs::short(&dir.to_string_lossy()).into()));
-        } else if self.drafts.get(PLACE).is_some_and(|d| !d.is_empty()) {
-            place = place.button("Move there", Do::Place(false));
-        } else {
-            place = place.reset(dir != usual, Do::Place(true));
-        }
-        let rest = [settings::FILES, settings::KIND].into_iter().filter_map(prefs::pref).map(|p| self.row_of(p));
-        [open, place].into_iter().chain(rest).collect()
+        open
+    }
+
+    /// Where each of the folders is, and the way to have it elsewhere.
+    fn folders(&self) -> Vec<Row> {
+        let settings = (folders::SETTINGS, "Settings", "All your settings, to keep with your dotfiles if you like");
+        let rest = folders::ALL.iter().filter_map(|k| prefs::pref(k)).map(|p| (p.key, p.name, p.about));
+        [settings].into_iter().chain(rest).map(|(key, name, about)| {
+            let at = path_of(key);
+            if key == folders::SETTINGS && settings::settled() {
+                return Row::new(name, "The variable ZEPH_CONFIG says where it is", Control::Value(dirs::short(&dirs::text(&at))));
+            }
+            let row = Row::new(name, about, Control::Text(key.into(), "~/…"));
+            if self.drafts.contains_key(key) {
+                row.button("Move there", Do::Place(key, false))
+            } else {
+                row.small(Glyph::Folder, Do::Open(dirs::text(&at))).reset(at != folders::usual(key), Do::Place(key, true))
+            }
+        }).collect()
     }
 }

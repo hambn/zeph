@@ -45,12 +45,12 @@ impl ControlApp {
         }
         if f.installed {
             let ask = Do::Ask("Remove Zeph? Keys it took go back, and launchers it stopped may start again.".into(), "Remove", Box::new(Do::Remove));
-            let all = Do::Ask(format!("Remove Zeph and everything it kept? Clipboard history and what it learned are deleted for good. Settings and extensions go to the {}.", engine::files::BIN), "Remove everything", Box::new(Do::RemoveAll));
+            let all = Do::Ask(format!("Remove Zeph and everything it kept? Clipboard history, what it learned and the models it fetched are deleted for good. Settings and extensions go to the {}.", engine::files::BIN), "Remove everything", Box::new(Do::RemoveAll));
             v.push(Group {
                 title: "Remove".into(),
                 rows: vec![
                     Row::line(Glyph::Trash, "Remove Zeph", if f.package.is_some() { "Removes the package, for which your system asks for a password. Your settings and history stay." } else { "Takes it out of your applications and ends it. Your settings and history stay." }).button("Remove", ask).red(),
-                    Row::line(Glyph::Trash, "Remove everything", "Also settings, extensions and history, then closes this window").button("Remove all", all).red(),
+                    Row::line(Glyph::Trash, "Remove everything", "Also settings, extensions, history and models, then closes this window").button("Remove all", all).red(),
                 ],
             });
         }
