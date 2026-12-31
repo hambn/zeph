@@ -11,6 +11,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "film"
+version = "0.7.8"
+dependencies = [
+ "paint",
+ "sys",
+]
+
+[[package]]
 name = "host"
 version = "0.7.8"
 
@@ -49,6 +57,7 @@ name = "zeph"
 version = "0.7.8"
 dependencies = [
  "engine",
+ "film",
  "host",
  "pages",
  "paint",

@@ -66,6 +66,5 @@ pub fn run(line: &Line, path: &str, tell: &dyn Fn(News)) -> bool {
     if done.is_none() && opened {
         tell(News::Cannot);
     }
-    sys::trim_memory();
     opened || line.lock().over
 }

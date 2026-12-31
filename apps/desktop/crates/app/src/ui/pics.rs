@@ -204,6 +204,13 @@ fn load(path: &str, w: usize, h: usize) -> Option<Picture> {
     if kind == "application/pdf" && ready.is_none() && let Some(p) = viewer::first(path, w, h) {
         return Some(p);
     }
+    if kind.starts_with("video/") && ready.is_none() {
+        let p = guarded(|| film::poster(path, w, h)).flatten();
+        sys::trim_memory();
+        if p.is_some() {
+            return p;
+        }
+    }
     let p = ready.or_else(|| own.then(|| path.into())).and_then(read).or_else(|| read(files::thumbnail(path, w.max(h) as u32)?))?;
     Some(if p.w <= w && p.h <= h { p } else { p.fitted(w, h, false) })
 }

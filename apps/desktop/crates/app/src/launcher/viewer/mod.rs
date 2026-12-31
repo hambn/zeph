@@ -435,7 +435,11 @@ impl Viewer {
                     self.at = at;
                 }
             }
-            News::Ended => self.playing = false,
+            News::Ended => {
+                self.playing = false;
+                // The last picture begins a little before the end.
+                self.at = self.about.as_ref().map_or(self.at, |a| a.length);
+            }
             News::Cannot => (self.cannot, self.playing) = (true, false),
         }
     }

@@ -13,6 +13,7 @@ host = { path = "crates/host" }
 paint = { path = "crates/paint" }
 engine = { path = "crates/engine" }
 pages = { path = "crates/pages" }
+film = { path = "crates/film" }
 platform = { path = "crates/platform" }
 
 [profile.release]

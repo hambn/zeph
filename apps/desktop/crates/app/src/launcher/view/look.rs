@@ -148,8 +148,11 @@ fn controls(a: &mut App, c: &mut Canvas, v: &Viewer, r: Rect) {
         _ => String::new(),
     };
     let wide = a.kit.line(c, at, y, room, &name(a, v), 13.0, Weight::Bold, TEXT);
-    if !note.is_empty() && room - wide > 60.0 {
-        a.kit.line(c, at + wide + 10.0, y + 0.5, room - wide - 10.0, &note, 11.5, Weight::Regular, FAINT);
+    let rest = room - wide - 10.0;
+    // Half a size says nothing.
+    let least = if note.ends_with('.') { 50.0 } else { a.kit.fonts.width(&note, 11.5, Weight::Regular) };
+    if !note.is_empty() && rest >= least {
+        a.kit.line(c, at + wide + 10.0, y + 0.5, rest, &note, 11.5, Weight::Regular, FAINT);
     }
 }
 

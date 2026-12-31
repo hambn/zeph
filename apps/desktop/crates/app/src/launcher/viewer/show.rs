@@ -11,6 +11,7 @@ use paint::{Ask, Picture, Shrink};
 use std::fs::File;
 use std::io::{self, Read, Seek, SeekFrom};
 use std::path::PathBuf;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU32, Ordering::Relaxed};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard};
 use std::time::{Duration, Instant};
@@ -112,6 +113,8 @@ impl Show {
             if guard::guarded(|| run(&l, &path, kind, &tell)).is_none() {
                 tell(News::Cannot);
             }
+            // All it had open is closed by now.
+            sys::trim_memory();
         });
         let _ = std::thread::Builder::new().name("show".into()).stack_size(if kind == Kind::Pages { guard::STACK } else { 1 << 20 }).spawn(job);
         Show { line, id }
@@ -188,7 +191,7 @@ fn run(line: &Line, path: &str, kind: Kind, tell: &dyn Fn(News)) {
         if leaves::run(line, path, tell) {
             return;
         }
-    } else if let Some(mut f) = film(path) {
+    } else if let Some(mut f) = film(path, kind) {
         tell(News::About(About { size: Some(f.size()), pages: 1, film: true, length: f.length() }));
         return play(line, &mut *f, tell);
     }
@@ -218,8 +221,9 @@ fn run(line: &Line, path: &str, kind: Kind, tell: &dyn Fn(News)) {
 trait Film {
     fn size(&self) -> (f32, f32);
     fn length(&self) -> f64;
-    /// Go on by one picture, and say how long that is to be seen.
-    fn step(&mut self) -> Option<Duration>;
+    /// Go on by one picture, and say how long that is to be seen. When it is
+    /// late, some may be left out.
+    fn step(&mut self, late: bool) -> Option<Duration>;
     /// The one it is at.
     fn picture(&self, s: &Shot) -> Picture;
     /// When that is, in seconds.
@@ -229,12 +233,15 @@ trait Film {
     fn loops(&self) -> bool;
 }
 
-fn film(path: &str) -> Option<Box<dyn Film>> {
+fn film(path: &str, kind: Kind) -> Option<Box<dyn Film>> {
+    if kind == Kind::Film {
+        return Some(Box::new(Reel::new(path)?));
+    }
     let m = Moving::new(File::open(path).ok()?)?;
     let mut f = Strip { m, at: 0.0, next: 0.0 };
     // Most of them have a single picture.
-    f.step()?;
-    f.step()?;
+    f.step(false)?;
+    f.step(false)?;
     f.seek(0.0);
     Some(Box::new(f))
 }
@@ -255,7 +262,7 @@ impl Film for Strip {
         0.0
     }
 
-    fn step(&mut self) -> Option<Duration> {
+    fn step(&mut self, _: bool) -> Option<Duration> {
         // Those that say nothing sensible are shown at the usual pace.
         let ms = self.m.next().map(|n| if n < 20 { 100 } else { n })? as u64;
         self.at = self.next;
@@ -285,6 +292,59 @@ impl Film for Strip {
     }
 }
 
+/// A film, without its sound.
+struct Reel {
+    m: film::Movie,
+    now: (Rc<film::Pic>, f64),
+    next: Option<(Rc<film::Pic>, f64)>,
+    lasts: f64,
+}
+
+impl Reel {
+    fn new(path: &str) -> Option<Reel> {
+        let mut m = film::Movie::open(path)?;
+        let now = m.next(false)?;
+        m.size()?;
+        Some(Reel { m, next: Some(now.clone()), now, lasts: 0.04 })
+    }
+}
+
+impl Film for Reel {
+    fn size(&self) -> (f32, f32) {
+        self.m.size().unwrap_or((1.0, 1.0))
+    }
+
+    fn length(&self) -> f64 {
+        self.m.length()
+    }
+
+    fn step(&mut self, late: bool) -> Option<Duration> {
+        self.now = self.next.take()?;
+        self.next = self.m.next(late);
+        if let Some(n) = &self.next {
+            self.lasts = (n.1 - self.now.1).clamp(0.0, 10.0);
+        }
+        Some(Duration::from_secs_f64(self.lasts))
+    }
+
+    fn picture(&self, s: &Shot) -> Picture {
+        self.m.draw(&self.now.0, &s.ask()).unwrap_or_else(|| Picture::new(1, 1))
+    }
+
+    fn at(&self) -> f64 {
+        self.now.1.max(0.0)
+    }
+
+    fn seek(&mut self, to: f64) {
+        self.m.seek(to, Duration::from_millis(300));
+        self.next = self.m.next(false);
+    }
+
+    fn loops(&self) -> bool {
+        false
+    }
+}
+
 fn play(line: &Line, f: &mut dyn Film, tell: &dyn Fn(News)) {
     let send = |p: Picture, s: Shot, at: f64| {
         let old = line.frame.lock().ok().and_then(|mut l| l.replace((p, s, at)));
@@ -293,7 +353,7 @@ fn play(line: &Line, f: &mut dyn Film, tell: &dyn Fn(News)) {
             tell(News::Frame);
         }
     };
-    let mut lasts = f.step().unwrap_or_default();
+    let mut lasts = f.step(false).unwrap_or_default();
     let mut due = Instant::now();
     let (mut shown, mut shot): (Option<Shot>, Option<Shot>) = (None, None);
     let mut ended = false;
@@ -305,6 +365,9 @@ fn play(line: &Line, f: &mut dyn Film, tell: &dyn Fn(News)) {
                     return;
                 }
                 shot = w.part.or(w.whole).or(shot);
+                if ended && w.play && w.seek.is_none() {
+                    w.seek = Some(0.0);
+                }
                 if shot.is_some() && (shot != shown || w.seek.is_some() || (w.play && !ended)) {
                     break;
                 }
@@ -320,7 +383,7 @@ fn play(line: &Line, f: &mut dyn Film, tell: &dyn Fn(News)) {
         let Some(s) = shot else { continue };
         if let Some(to) = seek {
             f.seek(to);
-            lasts = f.step().unwrap_or_default();
+            lasts = f.step(false).unwrap_or_default();
             (ended, due, shown) = (false, Instant::now(), None);
         }
         if shown != shot {
@@ -333,11 +396,11 @@ fn play(line: &Line, f: &mut dyn Film, tell: &dyn Fn(News)) {
         if due + Duration::from_millis(250) < Instant::now() {
             due = Instant::now();
         }
-        match f.step() {
+        match f.step(due < Instant::now()) {
             Some(l) => lasts = l,
             None if f.loops() => {
                 f.seek(0.0);
-                lasts = f.step().unwrap_or(Duration::from_millis(100));
+                lasts = f.step(false).unwrap_or(Duration::from_millis(100));
             }
             None => {
                 ended = true;
