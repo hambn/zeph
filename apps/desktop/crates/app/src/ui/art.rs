@@ -2,7 +2,7 @@
 //! and gives back where it ended.
 
 use crate::item::*;
-use crate::launcher::{App, Hit};
+use crate::launcher::{App, Hit, view};
 use crate::tools::{colours, emoji, maths, playing};
 use crate::ui::kit::{MUTED, TEXT};
 use crate::ui::marks;
@@ -35,6 +35,18 @@ fn framed(c: &mut Canvas, i: &paint::picture::Picture, p: Rect, y: f32) -> f32 {
     y + ih + 12.0
 }
 
+/// A file's picture, which can be looked at closely.
+fn photo(a: &mut App, c: &mut Canvas, path: &str, i: &std::rc::Rc<paint::Picture>, p: Rect, y: f32) -> f32 {
+    let (iw, ih) = (i.w as f32 / c.scale, i.h as f32 / c.scale);
+    let r = rect(p.x + (p.w - iw) / 2.0, y - 4.0, iw, ih);
+    a.pointer.hits.push((r, Hit::Photo));
+    if !a.view_beside(path, i, r) {
+        framed(c, i, p, y);
+        view::sign(a, c, path, r);
+    }
+    y + ih + 12.0
+}
+
 /// `p` is the panel.
 pub fn draw(a: &mut App, c: &mut Canvas, d: &Details, p: Rect, y: f32) -> f32 {
     let (x, w) = (p.x + 18.0, p.w - 36.0);
@@ -48,7 +60,7 @@ pub fn draw(a: &mut App, c: &mut Canvas, d: &Details, p: Rect, y: f32) -> f32 {
         Art::Photo(path) => {
             let ph = 210.0;
             match a.kit.pics.photo(&mut a.kit.work, path, (w * c.scale) as usize, (ph * c.scale) as usize) {
-                (Some(i), _) => framed(c, &i, p, y),
+                (Some(i), _) => photo(a, c, path, &i, p, y),
                 (None, true) => icon(a, c, &Icon::Theme(engine::mime::icons_of(path)), p, y),
                 (None, false) => y + ph + 12.0,
             }

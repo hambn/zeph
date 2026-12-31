@@ -131,6 +131,7 @@ impl App {
         let Some(r) = self.list.rows.get(self.list.sel).cloned() else {
             self.details = None;
             self.browser = None;
+            self.viewer = None;
             return;
         };
         tools::ALL.iter().for_each(|f| f.selected(self, &r.what));
@@ -169,6 +170,7 @@ impl App {
     pub fn describe(&mut self) {
         let row = self.list.rows.get(self.list.sel).cloned();
         self.details = row.map(|r| details::of(self, &r));
+        self.keep_viewer();
     }
 
     pub fn select(&mut self, i: usize) {

@@ -39,6 +39,12 @@ pub enum Hit {
     Plot,
     /// The day drawn on one side of the clocks.
     Ruler(usize),
+    /// A picture, to look at closely or to move about.
+    Photo,
+    /// Beside one that is looked at closely.
+    Beside,
+    /// How far a film is, by where it is clicked.
+    Track,
     /// Something in `Pointer::doings`.
     Do(usize),
 }
@@ -82,6 +88,10 @@ impl App {
             self.pointer.at = Some((x, y));
             return;
         }
+        if self.moves_viewer(x, y) {
+            self.pointer.at = Some((x, y));
+            return host.cursor(Cursor::Grab);
+        }
         let first = self.pointer.at.is_none();
         let before = self.pointer.hit();
         self.dirty |= before == Some(Hit::Plot);
@@ -115,7 +125,7 @@ impl App {
             Some(Hit::Field) => Cursor::Text,
             Some(Hit::Plot) => if self.pointer.pressed == Some(Hit::Plot) { Cursor::Grab } else { Cursor::Cross },
             _ if matches!(self.pointer.pressed, Some(Hit::Ruler(_))) => Cursor::Grab,
-            Some(Hit::Solid) | None => Cursor::Arrow,
+            Some(Hit::Solid | Hit::Beside) | None => Cursor::Arrow,
             _ => Cursor::Hand,
         });
     }
@@ -153,6 +163,8 @@ impl App {
                     self.menu_of_actions();
                     let (x, y) = self.pointer.at.unwrap_or_default();
                     self.menu.from = Rect { x, y, w: 4.0, h: 4.0 };
+                } else if h == Hit::Photo {
+                    self.menu_of_actions();
                 }
                 return;
             }
@@ -165,6 +177,9 @@ impl App {
             if picked || !self.picks.items.is_empty() {
                 return self.select(i);
             }
+        }
+        if h == Hit::Photo && self.grips_viewer(twice) {
+            return;
         }
         if self.mods.ctrl || self.mods.shift || !self.holds(&h, twice) {
             self.click(h, twice, host);
@@ -223,6 +238,9 @@ impl App {
                     act::run(self, x, host);
                 }
             }
+            Hit::Photo => self.click_viewer(twice),
+            Hit::Beside => self.back(),
+            Hit::Track => self.seek_viewer(),
             Hit::Plot | Hit::Ruler(_) => {
                 let at = self.pointer.at.unwrap_or_default();
                 self.drag(&h, at, at);

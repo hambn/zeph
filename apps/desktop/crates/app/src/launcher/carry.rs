@@ -40,6 +40,7 @@ impl App {
                 }
                 _ => Vec::new(),
             },
+            Hit::Photo => self.viewed().map(|p| Item::new(p, false)).into_iter().collect(),
             Hit::Inside(i) => match &self.browser {
                 Some(b) if b.picked.contains(i) => b.picked.iter().filter_map(|k| b.items.get(*k).cloned()).collect(),
                 Some(b) => b.items.get(*i).cloned().into_iter().collect(),
@@ -65,6 +66,9 @@ impl App {
     pub(super) fn release(&mut self, host: &mut dyn Host) {
         self.pointer.pressed = None;
         self.dirty = true;
+        if let Some(twice) = self.let_viewer_go() {
+            return self.click(Hit::Photo, twice, host);
+        }
         let Some(held) = self.pointer.held.take() else { return };
         // The list may have changed under the pointer since.
         if self.pointer.hit().as_ref() == Some(&held.hit) && paths(self.carried(&held.hit)) == held.files {

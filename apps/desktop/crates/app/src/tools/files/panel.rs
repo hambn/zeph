@@ -124,6 +124,9 @@ fn offer(a: &App, chosen: &[Item], apps: &[usize], inside: bool, d: &mut Details
     if inside && one.dir && !many {
         d.acts.insert(0, action(Glyph::Folder, "Look inside", "Enter", Act::Browse(one.path.clone())));
     }
+    if !many && !one.dir && pics::has_photo(&one.path) {
+        d.acts.push(action(Glyph::Maximize, "Look closer", "Shift+Enter", Act::Look(one.path.clone())));
+    }
     d.acts.push(action(Glyph::Folder, "Show in folder", "Ctrl+Enter", Act::Reveal(paths.clone())));
     d.acts.push(action(Glyph::Copy, label("Copy"), "Ctrl+C", Act::Copy(Clip::Files(paths.clone()))));
     d.acts.push(action(Glyph::Text, if many { "Copy paths" } else { "Copy path" }, "Ctrl+Shift+C", Act::Copy(Clip::Text(paths.iter().map(|p| dirs::native(p)).collect::<Vec<_>>().join("\n")))));

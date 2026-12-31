@@ -21,4 +21,4 @@ pub mod text;
 mod webp;
 pub use canvas::{Canvas, Color, Fill, Rect, rect};
 pub use picture::Picture;
-pub use shrink::Ask;
+pub use shrink::{Ask, Shrink};

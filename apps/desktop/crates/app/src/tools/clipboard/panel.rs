@@ -34,6 +34,7 @@ pub fn details(a: &mut App, id: u64, d: &mut Details) {
             d.art = Art::Photo(p.clone());
             copy = "Copy picture";
             d.facts.push(("Size".into(), files::size(c.size as u64)));
+            d.acts.push(action(Glyph::Maximize, "Look closer", "Shift+Enter", Act::Look(p.clone())));
             d.acts.push(action(Glyph::Open, "Open", "Ctrl+Enter", Act::Open(vec![p])));
         }
         Kind::Color => {
@@ -48,6 +49,7 @@ pub fn details(a: &mut App, id: u64, d: &mut Details) {
             copy = if v.len() > 1 { "Copy files" } else { "Copy file" };
             if v.len() == 1 && pics::has_photo(&v[0]) {
                 d.art = Art::Photo(v[0].clone());
+                d.acts.push(action(Glyph::Maximize, "Look closer", "Shift+Enter", Act::Look(v[0].clone())));
             }
             d.about = v.iter().take(4).map(|p| dirs::short(p)).collect::<Vec<_>>().join("  ");
             d.acts.push(action(Glyph::Open, "Open", "Ctrl+Enter", Act::Open(v.clone())));

@@ -1,6 +1,7 @@
 //! What a list shows, and what can be done with it.
 
 use crate::launcher::filters::Filter;
+use crate::launcher::viewer::Look;
 use crate::tools::{clipboard::acts::ClipAct, colours::acts::ColorAct, maths::acts::MathsAct, translate::acts::TranslateAct};
 use crate::ui::doc::Block;
 use crate::ui::glyphs::Glyph;
@@ -162,6 +163,9 @@ pub enum Act {
     Type(Mode, String),
     Enter(Mode),
     Browse(String),
+    /// Look at a file closely, or stop that.
+    Look(String),
+    Viewer(Look),
     Window(String, host::WindowAction),
     Confirm { ask: String, yes: &'static str, act: Box<Act> },
     Session(Session),

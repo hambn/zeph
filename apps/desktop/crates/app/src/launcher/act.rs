@@ -55,6 +55,8 @@ pub fn run(a: &mut App, act: Act, host: &mut dyn Host) {
         Act::Type(m, t) => a.show_text(m, &t),
         Act::Enter(m) => a.enter(m),
         Act::Browse(d) => a.browse(d),
+        Act::Look(p) => a.look_at(p),
+        Act::Viewer(l) => a.viewer_does(l),
         Act::Window(id, w) => windows::acts::window(a, host, id, w),
         Act::Confirm { ask, yes, act } => a.show_over(Over::Confirm { ask, yes, act: *act }),
         Act::Menu(v) => a.popup(v),

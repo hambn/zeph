@@ -31,8 +31,9 @@ impl App {
         }
         self.springs().into_iter().for_each(|s| s.step(dt, 0.25));
         self.say.take_if(|s| now.saturating_duration_since(s.1).as_secs_f32() >= SAID);
+        let looking = self.step_viewer(dt);
         let fading = self.say.is_some() && self.say_rests().is_none();
-        let moving = self.menu.grow.moving() || self.springs().iter().any(|s| s.moving());
+        let moving = looking || self.menu.grow.moving() || self.springs().iter().any(|s| s.moving());
         if !moving && !fading {
             self.last_frame = None;
         }

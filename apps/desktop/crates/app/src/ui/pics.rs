@@ -161,6 +161,15 @@ impl Pics {
         }
     }
 
+    /// The largest there is of this file, whatever it was made for.
+    pub fn best(&self, path: &str) -> Option<Rc<Picture>> {
+        let of = |(k, s): (&Key, &Slot)| match (k, s) {
+            (Key::Photo(p, ..), Slot::Ready(pic, _)) if p == path => Some(pic.clone()),
+            _ => None,
+        };
+        self.map.iter().filter_map(of).max_by_key(|p| p.w * p.h)
+    }
+
     /// A picture made elsewhere, such as a window's preview.
     pub fn keep(&mut self, name: &str, p: Picture) {
         let key = Key::Photo(name.to_string(), 0, 0);

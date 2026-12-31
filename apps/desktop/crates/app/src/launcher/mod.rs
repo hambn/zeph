@@ -19,6 +19,7 @@ mod search;
 mod shown;
 mod text;
 pub mod view;
+pub mod viewer;
 mod world;
 pub use browser::Browser;
 pub use listing::Listing;
@@ -84,6 +85,8 @@ pub struct App {
     go_in: bool,
     /// What is read in the details panel.
     pub reader: Reader,
+    /// What is looked at closely.
+    pub viewer: Option<viewer::Viewer>,
     pub menu: Menu,
     pub pointer: Pointer,
     /// The keys like Ctrl that are held.
@@ -145,6 +148,7 @@ impl App {
             browser: None,
             go_in: false,
             reader: Reader::default(),
+            viewer: None,
             menu: Menu::default(),
             pointer: Pointer::default(),
             mods: Mods::default(),

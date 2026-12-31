@@ -3,9 +3,11 @@
 mod bar;
 mod details;
 mod list;
+mod look;
 mod over;
 pub use bar::caret_at;
 pub use details::{INSIDE_COLUMNS, show_inside};
+pub use look::sign;
 pub use list::{Cell, Spot, arrange, place_selection, row, wheel};
 pub use over::over_rect;
 
@@ -33,6 +35,10 @@ pub const LIST: f32 = 396.0;
 pub const ROW: f32 = 44.0;
 const HEAD: f32 = 30.0;
 const TABS: f32 = 42.0;
+
+/// Where a file is that is looked at closely, and its controls.
+pub const ROOM: Rect = rect(SIDE + 16.0, TOP + BAR + 4.0, WIDE - 32.0, TALL - BAR - STRIP - 6.0);
+const STRIP: f32 = 48.0;
 
 pub const SURFACE: (u32, u32) = ((WIDE + SIDE * 2.0) as u32, (TOP + TALL + BELOW) as u32);
 /// The largest the glass gets.
@@ -95,10 +101,13 @@ fn all(a: &mut App, c: &mut Canvas) {
     a.pointer.hits.push((p, Hit::Solid));
 
     let body = rect(p.x, p.y + BAR, p.w, p.h - BAR);
-    if a.is_home() {
-        c.clipped(body, |c| home::draw(a, c));
+    // All of it is behind what is looked at.
+    let hidden = a.viewer.as_ref().map_or(0.0, |v| v.grow.at);
+    if hidden >= 1.0 {
+    } else if a.is_home() {
+        c.clipped(body, |c| c.faded(1.0 - hidden, |c| home::draw(a, c)));
     } else {
-        c.clipped(body, |c| {
+        c.clipped(body, |c| c.faded(1.0 - hidden, |c| {
             if !a.tabs.is_empty() {
                 tabs(a, c);
             }
@@ -113,8 +122,9 @@ fn all(a: &mut App, c: &mut Canvas) {
                 list(a, c);
                 details(a, c);
             }
-        });
+        }));
     }
+    look::draw(a, c, body);
     bar(a, c, p);
     a.skin.rim(c, p, a.kit.accent);
 

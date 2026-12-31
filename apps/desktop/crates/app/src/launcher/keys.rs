@@ -13,6 +13,9 @@ impl App {
         if !matches!(self.menu.over, Over::None) {
             return self.menu_key(key, mods, host);
         }
+        if self.looks_closely() && self.viewer_key(key, letter, mods) {
+            return;
+        }
         if self.browser.as_ref().is_some_and(|b| b.focus) && self.browser_key(key, mods, host) {
             return;
         }

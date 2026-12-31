@@ -96,6 +96,9 @@ fn show_bar(a: &mut App) {
 
 pub fn wheel(a: &mut App, dy: f32, smooth: bool) {
     let (x, y) = a.pointer.at.unwrap_or((0.0, 0.0));
+    if a.wheel_viewer((x, y), dy, smooth) {
+        return;
+    }
     if tools::ALL.iter().any(|f| f.wheel(a, (x, y), dy, smooth)) {
         return;
     }

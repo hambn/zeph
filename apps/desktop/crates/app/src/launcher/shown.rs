@@ -22,6 +22,7 @@ impl App {
         self.menu.shade = Over::None;
         self.menu.grow.jump(0.0);
         self.say = None;
+        self.viewer = None;
         self.pointer.at = None;
         self.pointer.moved = false;
         self.first = true;
@@ -41,6 +42,7 @@ impl App {
         self.field.set("");
         self.mode = Mode::Home;
         self.picks.clear();
+        self.viewer = None;
         self.pointer.let_go();
         self.rebuild(false);
         self.tools.files.clear();

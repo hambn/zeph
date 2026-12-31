@@ -540,39 +540,51 @@ impl<'a> Canvas<'a> {
 
     /// Draw a picture 1:1 in device pixels when sizes match, else resampled.
     pub fn picture(&mut self, p: &Picture, r: Rect, radius: f32) {
+        self.picture_in(p, r, r, radius);
+    }
+
+    /// Only what is within `seen`, which has the round corners.
+    pub fn picture_in(&mut self, p: &Picture, r: Rect, seen: Rect, radius: f32) {
         let s = self.scale;
         let (x, y) = ((r.x * s).round() as i32, (r.y * s).round() as i32);
         let (w, h) = ((r.w * s).round() as i32, (r.h * s).round() as i32);
         if w <= 0 || h <= 0 || p.w == 0 || p.h == 0 {
             return;
         }
-        let area = Clip { x0: x, y0: y, x1: x + w, y1: y + h };
-        let sum = |s: Sum| s.and(4).clip(&area).floats(&[radius]).and(p.w as u64).pixels(&p.px);
-        self.within(area, sum, |c| c.picture_part(p, r, radius));
+        let whole = Clip { x0: x, y0: y, x1: x + w, y1: y + h };
+        let (vx, vy) = ((seen.x * s).round() as i32, (seen.y * s).round() as i32);
+        let round = Clip { x0: vx, y0: vy, x1: vx + (seen.w * s).round() as i32, y1: vy + (seen.h * s).round() as i32 };
+        let area = Clip { x0: whole.x0.max(round.x0), y0: whole.y0.max(round.y0), x1: whole.x1.min(round.x1), y1: whole.y1.min(round.y1) };
+        if area.x0 >= area.x1 || area.y0 >= area.y1 {
+            return;
+        }
+        let rad = self.look.corner(radius, seen.w, seen.h) * s;
+        let sum = |s: Sum| s.and(4).clip(&whole).clip(&round).floats(&[radius]).and(p.w as u64).pixels(&p.px);
+        self.within(area, sum, |c| c.picture_part(p, r, round, rad));
     }
 
-    fn picture_part(&mut self, p: &Picture, r: Rect, radius: f32) {
+    fn picture_part(&mut self, p: &Picture, r: Rect, seen: Clip, rad: f32) {
         let s = self.scale;
         let (x, y) = ((r.x * s).round() as i32, (r.y * s).round() as i32);
         let (w, h) = ((r.w * s).round() as i32, (r.h * s).round() as i32);
         let same = p.w as i32 == w && p.h as i32 == h;
-        let rad = (self.look.corner(radius, r.w, r.h) * s).min(w as f32 / 2.0).min(h as f32 / 2.0);
-        let (hw, hh) = (w as f32 / 2.0, h as f32 / 2.0);
+        let (hw, hh) = ((seen.x1 - seen.x0) as f32 / 2.0, (seen.y1 - seen.y0) as f32 / 2.0);
+        let rad = rad.min(hw).min(hh);
         let (sx, sy) = (p.w as f32 / w as f32, p.h as f32 / h as f32);
-        for py in self.clip.y0.max(y)..self.clip.y1.min(y + h) {
+        for py in self.clip.y0.max(y).max(seen.y0)..self.clip.y1.min(y + h).min(seen.y1) {
             let k = self.row_opacity(py);
             if k == 0 {
                 continue;
             }
-            let near_corner = rad > 0.0 && ((py - y) as f32 <= rad || (y + h - py) as f32 <= rad + 1.0);
-            for px in self.clip.x0.max(x)..self.clip.x1.min(x + w) {
+            let near_corner = rad > 0.0 && ((py - seen.y0) as f32 <= rad || (seen.y1 - py) as f32 <= rad + 1.0);
+            for px in self.clip.x0.max(x).max(seen.x0)..self.clip.x1.min(x + w).min(seen.x1) {
                 let mut c = if same {
                     p.px[(py - y) as usize * p.w + (px - x) as usize]
                 } else {
                     p.sample(((px - x) as f32 + 0.5) * sx - 0.5, ((py - y) as f32 + 0.5) * sy - 0.5)
                 };
                 if near_corner {
-                    let (d, _, _) = round_distance(px as f32 + 0.5, py as f32 + 0.5, x as f32 + hw, y as f32 + hh, hw, hh, rad);
+                    let (d, _, _) = round_distance(px as f32 + 0.5, py as f32 + 0.5, seen.x0 as f32 + hw, seen.y0 as f32 + hh, hw, hh, rad);
                     c = scale(c, ((0.5 - d).clamp(0.0, 1.0) * 255.0) as u32);
                 }
                 if k != 255 {

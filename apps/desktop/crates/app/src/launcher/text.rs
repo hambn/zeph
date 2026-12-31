@@ -3,6 +3,7 @@
 
 use super::{App, filters};
 use super::menus::Over;
+use super::viewer::Look;
 use crate::{tools, prefs};
 use crate::item::{About, Mode, What};
 use engine::search;
@@ -13,6 +14,8 @@ impl App {
     pub(super) fn back(&mut self) {
         if !matches!(self.menu.over, Over::None) {
             self.menu.over = Over::None;
+        } else if self.looks_closely() {
+            self.viewer_does(Look::Close);
         } else if self.browser.as_ref().is_some_and(|b| b.focus) {
             if let Some(b) = &mut self.browser {
                 b.focus = false;
