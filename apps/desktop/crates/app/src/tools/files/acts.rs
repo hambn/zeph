@@ -48,6 +48,7 @@ pub fn trash(a: &mut App, v: Vec<String>) {
         None => a.tell(if v.len() > 1 { format!("Moved {} items to the {BIN}", v.len()) } else { format!("Moved to the {BIN}") }),
     }
     a.facts = None;
+    a.picks.clear();
     a.rebuild(true);
 }
 
@@ -56,12 +57,12 @@ pub fn empty_trash(a: &mut App) {
     a.tell(if can { format!("Emptying the {BIN}") } else { format!("There is no program here that empties the {BIN}") });
 }
 
-/// Show a file in the file manager with it selected.
-pub fn reveal(a: &mut App, host: &mut dyn Host, path: String) {
+/// Show files in the file manager with them selected.
+pub fn reveal(a: &mut App, host: &mut dyn Host, paths: Vec<String>) {
     let token = host.focus_token().unwrap_or_default();
-    if desk::system().reveal(std::slice::from_ref(&path), &token) {
+    if desk::system().reveal(&paths, &token) {
         a.want_hide = true;
-    } else {
-        run(a, Act::Open(vec![dirs::above(&path)]), host);
+    } else if let Some(p) = paths.first() {
+        run(a, Act::Open(vec![dirs::above(p)]), host);
     }
 }

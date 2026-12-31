@@ -4,6 +4,7 @@
 pub(crate) mod api;
 mod clipboard;
 mod desk;
+mod drag;
 pub mod door;
 mod frame;
 mod glass;
@@ -17,7 +18,7 @@ pub(crate) use windows::act_on;
 
 use api::*;
 use desk::{ask, desk, news};
-use host::{Clip, Cursor, Event, Frame, Host, Part, Place, Shape, Window, WindowAction};
+use host::{Clip, Cursor, Event, Frame, Host, Part, Place, Shape, Sticker, Window, WindowAction};
 pub(crate) use pixels::Picture;
 use pixels::Rhythm;
 use sys::windows::{Handle, wide};
@@ -200,7 +201,7 @@ impl Host for Client {
     }
 
     fn ready(&self) -> bool {
-        !self.waiting && self.handle().is_some_and(|h| unsafe { IsIconic(h) == 0 })
+        !self.waiting && !drag::aside() && self.handle().is_some_and(|h| unsafe { IsIconic(h) == 0 })
     }
 
     fn draw(&mut self, shapes: &[Shape], paint: &mut dyn FnMut(Frame) -> Vec<Part>) {
@@ -257,6 +258,10 @@ impl Host for Client {
 
     fn copy(&mut self, c: &Clip) {
         clipboard::copy(c);
+    }
+
+    fn drag(&mut self, files: &[String], picture: Sticker) -> bool {
+        self.handle().is_some_and(|h| drag::start(h, files, picture))
     }
 
     fn windows(&self) -> Vec<Window> {

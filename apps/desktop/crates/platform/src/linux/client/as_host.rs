@@ -1,7 +1,7 @@
 //! What the app asks of any system it draws on, answered here.
 
 use super::Client;
-use host::{Clip, Cursor, Event, Frame, Host, Part, Place, Shape, Window, WindowAction};
+use host::{Clip, Cursor, Event, Frame, Host, Part, Place, Shape, Sticker, Window, WindowAction};
 use std::time::{Duration, Instant};
 
 impl Host for Client {
@@ -25,7 +25,7 @@ impl Host for Client {
     }
 
     fn ready(&self) -> bool {
-        self.panel.as_ref().is_some_and(|p| p.configured && !p.waiting && p.buffer.is_some())
+        !self.drag.as_ref().is_some_and(|d| d.aside) && self.panel.as_ref().is_some_and(|p| p.configured && !p.waiting && p.buffer.is_some())
     }
 
     fn draw(&mut self, glass: &[Shape], paint: &mut dyn FnMut(Frame) -> Vec<Part>) {
@@ -44,6 +44,10 @@ impl Host for Client {
 
     fn copy(&mut self, c: &Clip) {
         self.offer_copy(c);
+    }
+
+    fn drag(&mut self, files: &[String], picture: Sticker) -> bool {
+        self.start_drag(files, picture)
     }
 
     fn windows(&self) -> Vec<Window> {

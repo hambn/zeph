@@ -1,6 +1,7 @@
 //! Pictures on screen: icons decoded as they are needed, photos and
 //! thumbnails on another thread.
 
+use crate::item::Icon;
 use crate::launcher::App;
 use crate::work::{Done, Lane, Work};
 use engine::{files, icons, mime, net};
@@ -139,6 +140,25 @@ impl Pics {
         // A slow site holds up neither the files here nor other sites.
         if far { work.apart(job) } else { work.run(Lane::Look, job) }
         (None, false)
+    }
+
+    /// Have these files' pictures in the sizes asked for right now, made from
+    /// larger ones that are here already.
+    pub fn sooner(&mut self, icons: &[Icon], sizes: [usize; 2]) {
+        for (n, i) in icons.iter().enumerate() {
+            let (Icon::File(path, _), px) = (i, sizes[n.min(1)]) else { continue };
+            let key = Key::Photo(path.clone(), px as u16, px as u16);
+            if matches!(self.map.get(&key), Some(Slot::Ready(..))) {
+                continue;
+            }
+            let large = self.map.iter().find_map(|(k, s)| match (k, s) {
+                (Key::Photo(p, ..), Slot::Ready(pic, _)) if p == path && pic.w.max(pic.h) >= px => Some(pic.clone()),
+                _ => None,
+            });
+            if let Some(p) = large {
+                self.put(key, Some(p.fitted(px, px, false)));
+            }
+        }
     }
 
     /// A picture made elsewhere, such as a window's preview.

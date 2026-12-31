@@ -36,6 +36,7 @@ impl App {
 
     pub(super) fn click_inside(&mut self, i: usize, twice: bool, host: &mut dyn Host) {
         let (ctrl, shift) = (self.mods.ctrl, self.mods.shift);
+        self.picks.clear();
         let Some(b) = &mut self.browser else { return };
         b.focus = true;
         if twice {
@@ -83,7 +84,15 @@ impl App {
     pub(super) fn focus_browser(&mut self) {
         if let Some(b) = self.browser.as_mut().filter(|b| !b.items.is_empty()) {
             b.focus = true;
+            self.picks.clear();
             self.describe();
+        }
+    }
+
+    pub(super) fn leave_browser(&mut self) {
+        if let Some(b) = &mut self.browser {
+            b.focus = false;
+            b.picked.clear();
         }
     }
 
@@ -91,7 +100,6 @@ impl App {
         let cols = view::INSIDE_COLUMNS;
         let Some(b) = &mut self.browser else { return false };
         let n = b.items.len();
-        
         let to = match key {
             Key::Left => {
                 if b.at % cols == 0 && !mods.shift {

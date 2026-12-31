@@ -61,6 +61,7 @@ impl App {
         }
         // Graphs are a side of maths.
         self.back = None;
+        self.picks.clear();
         self.mode = if mode == Mode::Graph { Mode::Maths } else { mode };
         self.came = None;
         self.tab = (mode == Mode::Graph) as usize;
@@ -88,9 +89,11 @@ impl App {
 
     /// The text or the mode changed: list again. `stay` keeps the selection.
     pub fn rebuild(&mut self, stay: bool) {
-        // On the first page the best stays selected as more comes in, until
-        // another is chosen.
-        let kept = if stay && (self.list.sel > 0 || self.mode != Mode::Home) { self.list.rows.get(self.list.sel).map(|r| r.id.clone()) } else { None };
+        // While something is looked for, the best stays selected as more
+        // comes in, until another is chosen.
+        let inside = !self.picks.items.is_empty() || self.browser.as_ref().is_some_and(|b| b.focus);
+        let best = self.mode == Mode::Home || (!self.field.text.is_empty() && !inside);
+        let kept = if stay && (self.list.sel > 0 || !best) { self.list.rows.get(self.list.sel).map(|r| r.id.clone()) } else { None };
         let text = self.field.text.trim().to_string();
         tools::ALL.iter().for_each(|f| f.typed(self, &text));
         self.tabs = rows::tabs(self);

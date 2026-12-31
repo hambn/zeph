@@ -67,6 +67,8 @@ pub enum Event {
     /// A window of our own got another size: this much shows, in logical
     /// pixels. `full` when it fills the screen or a side of it.
     Resized { w: u32, h: u32, full: bool, maximized: bool },
+    /// The files of [`Host::drag`] were dropped, `true` if something took them.
+    Dragged(bool),
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
@@ -142,6 +144,14 @@ pub struct Frame<'a> {
     pub kept: bool,
 }
 
+/// A picture that goes along with the pointer, its corner at the tip:
+/// premultiplied ARGB, as large as the frames are.
+pub struct Sticker {
+    pub w: usize,
+    pub h: usize,
+    pub px: Vec<u32>,
+}
+
 /// A part of a picture in pixels: from the left, the top, and up to the right
 /// and the bottom.
 pub type Part = [i32; 4];
@@ -174,6 +184,12 @@ pub trait Host {
     fn draw(&mut self, glass: &[Shape], paint: &mut dyn FnMut(Frame) -> Vec<Part>);
     fn cursor(&mut self, c: Cursor);
     fn copy(&mut self, c: &Clip);
+    /// Let the files go with the pointer, whose left button is down, to be
+    /// dropped in another program. The surface steps aside once the pointer
+    /// leaves it. Says whether that began; [`Event::Dragged`] is its end.
+    fn drag(&mut self, _files: &[String], _picture: Sticker) -> bool {
+        false
+    }
     fn windows(&self) -> Vec<Window>;
     fn window(&mut self, id: &str, action: WindowAction);
     /// Take the keyboard back if another window has it, though this one shows.

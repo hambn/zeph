@@ -104,6 +104,8 @@ After that, your words are looked for inside files: texts and code, PDFs, Word, 
 
 Ctrl+K, the Menu key or the right mouse button lists the actions for what is selected. → picks another app to open a file with, and Tab goes into a folder.
 
+Several files can be picked at once: click with Ctrl or Shift, or press Shift with the arrows, and Ctrl+A twice for all that were found. Then open, copy or delete them together. Dragging a file, or all that are picked, puts them into another window; Zeph steps out of the way meanwhile, and comes back if nothing takes them.
+
 Files and web results can be filtered: the button beside `?` shows how, or type `.pdf`, `> 5 MB` and the like.
 
 ## The app

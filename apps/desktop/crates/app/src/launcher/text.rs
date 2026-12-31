@@ -9,7 +9,7 @@ use engine::search;
 use filters::Filter;
 
 impl App {
-    /// One step out: a menu, then the text, then the mode, then the window.
+    /// One step out: a menu, then what was picked, then the text, then the mode, then the window.
     pub(super) fn back(&mut self) {
         if !matches!(self.menu.over, Over::None) {
             self.menu.over = Over::None;
@@ -19,6 +19,8 @@ impl App {
                 b.picked.clear();
             }
             self.describe();
+        } else if !self.picks.items.is_empty() {
+            self.unpick();
         } else if !self.field.text.is_empty() {
             self.field.set("");
             self.changed();
@@ -73,6 +75,8 @@ impl App {
 
     pub fn changed(&mut self) {
         tools::ALL.iter().for_each(|f| f.changed(self));
+        // Nothing is to be done with files that are no longer seen.
+        self.picks.clear();
         self.take_filters();
         // One character opens these directly.
         if self.mode == Mode::Home {

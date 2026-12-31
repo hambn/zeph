@@ -51,7 +51,7 @@ pub fn details(a: &mut App, id: u64, d: &mut Details) {
             }
             d.about = v.iter().take(4).map(|p| dirs::short(p)).collect::<Vec<_>>().join("  ");
             d.acts.push(action(Glyph::Open, "Open", "Ctrl+Enter", Act::Open(v.clone())));
-            d.acts.push(action(Glyph::Folder, "Show in folder", "", Act::Reveal(v[0].clone())));
+            d.acts.push(action(Glyph::Folder, "Show in folder", "", Act::Reveal(v.clone())));
         }
     }
     d.facts.push(("Copied".into(), time::ago(c.time, &a.world.zone)));

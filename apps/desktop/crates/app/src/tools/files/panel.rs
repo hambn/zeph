@@ -31,7 +31,6 @@ pub fn details(a: &mut App, i: &Item, r: &Row, d: &mut Details) {
         }
         _ => vec![i.clone()],
     };
-    let paths: Vec<String> = chosen.iter().map(|c| c.path.clone()).collect();
     let apps = openers(a, &chosen);
     if !inside {
         a.openers = apps.iter().copied().take(5).collect();
@@ -73,11 +72,45 @@ pub fn details(a: &mut App, i: &Item, r: &Row, d: &mut Details) {
     } else if !i.dir {
         d.about = i.place();
     }
+    offer(a, &chosen, &apps, inside, d);
+    if a.world.usage.last(&r.id) > 0 {
+        d.acts.push(action(Glyph::Close, "Forget how often it is used", "", Act::Forget(r.id.clone())));
+    }
+}
+
+/// What was picked in the list.
+pub fn many(a: &mut App) -> Details {
+    let items = a.picks.items.clone();
+    a.openers.clear();
+    a.opener = None;
+    let folders = items.iter().filter(|i| i.dir).count();
+    let mut d = Details { art: Art::Stack(a.picks.icons()), title: format!("{} items", items.len()), about: String::new(), facts: Vec::new(), tags: Vec::new(), acts: Vec::new() };
+    if let [one] = &items[..] {
+        (d.title, d.about) = (one.name.clone(), one.place());
+    } else {
+        let mut names = items.iter().take(3).map(|i| i.name.clone()).collect::<Vec<_>>().join(", ");
+        if items.len() > 3 {
+            names += &format!(" and {} more", items.len() - 3);
+        }
+        d.about = names;
+        if folders > 0 && folders < items.len() {
+            d.facts = vec![("Files".into(), (items.len() - folders).to_string()), ("Folders".into(), folders.to_string())];
+        }
+    }
+    let apps = openers(a, &items);
+    offer(a, &items, &apps, false, &mut d);
+    d
+}
+
+/// What can be done with one of them, or with several at once. `inside` is
+/// for those of the folder shown beside the list.
+fn offer(a: &App, chosen: &[Item], apps: &[usize], inside: bool, d: &mut Details) {
     if chosen.is_empty() {
         return;
     }
     let many = chosen.len() > 1;
     let one = &chosen[0];
+    let paths: Vec<String> = chosen.iter().map(|c| c.path.clone()).collect();
     let label = |n: &str| if many { format!("{n} {} items", chosen.len()) } else { n.to_string() };
     let first = a.opener.and_then(|o| a.openers.get(o)).copied();
     match first.or(apps.first().copied()) {
@@ -91,14 +124,14 @@ pub fn details(a: &mut App, i: &Item, r: &Row, d: &mut Details) {
     if inside && one.dir && !many {
         d.acts.insert(0, action(Glyph::Folder, "Look inside", "Enter", Act::Browse(one.path.clone())));
     }
-    d.acts.push(action(Glyph::Folder, "Show in folder", "Ctrl+Enter", Act::Reveal(one.path.clone())));
+    d.acts.push(action(Glyph::Folder, "Show in folder", "Ctrl+Enter", Act::Reveal(paths.clone())));
     d.acts.push(action(Glyph::Copy, label("Copy"), "Ctrl+C", Act::Copy(Clip::Files(paths.clone()))));
     d.acts.push(action(Glyph::Text, if many { "Copy paths" } else { "Copy path" }, "Ctrl+Shift+C", Act::Copy(Clip::Text(paths.iter().map(|p| dirs::native(p)).collect::<Vec<_>>().join("\n")))));
     if !many {
         let dir = if one.dir { one.path.clone() } else { dirs::above(&one.path) };
         d.acts.push(action(Glyph::Terminal, "Open terminal here", "", Act::Terminal(dir)));
     }
-    if i.dir && !many && a.tools.files.places.iter().any(|p| p.icon == "user-trash" && p.path == one.path) {
+    if one.dir && !many && a.tools.files.places.iter().any(|p| p.icon == "user-trash" && p.path == one.path) {
         d.acts.push(action(Glyph::Trash, format!("Empty the {BIN}"), "", Act::Confirm { ask: format!("Delete everything in the {BIN} for good?"), yes: "Empty it", act: Box::new(Act::EmptyTrash) }));
         return;
     }
@@ -109,8 +142,5 @@ pub fn details(a: &mut App, i: &Item, r: &Row, d: &mut Details) {
         let mut x = action(Glyph::Open, format!("Open with {}", a.world.apps[*p].name), "", Act::OpenWith(*p, paths.clone()));
         x.icon = Some(Icon::Theme(vec![a.world.apps[*p].icon.clone()]));
         d.acts.push(x);
-    }
-    if a.world.usage.last(&r.id) > 0 {
-        d.acts.push(action(Glyph::Close, "Forget how often it is used", "", Act::Forget(r.id.clone())));
     }
 }

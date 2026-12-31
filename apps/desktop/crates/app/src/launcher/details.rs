@@ -8,6 +8,9 @@ use crate::ui::glyphs::Glyph;
 use std::rc::Rc;
 
 pub fn of(a: &mut App, r: &Row) -> Details {
+    if a.about_picks() {
+        return files::panel::many(a);
+    }
     let mut d = about(a, r);
     if matches!(r.what, What::App(_) | What::Panel(_) | What::File(_)) {
         let name = home::name(r);

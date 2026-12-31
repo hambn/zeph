@@ -7,9 +7,9 @@ use std::os::fd::{AsRawFd, OwnedFd};
 use std::sync::Arc;
 
 impl Client {
-    /// Whether something copied here can still be asked for.
+    /// Whether something copied or dragged from here can still be asked for.
     pub fn holds_copy(&self) -> bool {
-        !self.sources.is_empty()
+        !self.sources.is_empty() || self.drag.is_some()
     }
 
     /// Hand out a copy until something else is copied.
@@ -54,6 +54,7 @@ impl Client {
             5 if !control => self.selection(a.u()),
             // The one for what is only marked, which nobody asked to copy.
             3 if control => self.drop_offer(a.u()),
+            1 | 2 if !control => self.dragged_over(op, &mut a),
             _ => {}
         }
     }
@@ -114,19 +115,7 @@ impl Client {
             0 => {
                 let mime = a.s();
                 let (Some(fd), Some(c)) = (self.w.fds.pop_front(), self.sources.get(&id).cloned()) else { return };
-                let _ = std::thread::Builder::new().stack_size(128 * 1024).spawn(move || {
-                    use std::io::Write;
-                    let mut f = std::fs::File::from(fd);
-                    let _ = match &*c {
-                        Clip::Text(t) => f.write_all(t.as_bytes()),
-                        Clip::Image(d, _) => f.write_all(d),
-                        Clip::Files(v) if mime == "text/uri-list" => f.write_all(v.iter().map(|p| format!("file://{}\r\n", encode_url(p))).collect::<String>().as_bytes()),
-                        Clip::Files(v) if mime == "x-special/gnome-copied-files" => {
-                            f.write_all(format!("copy\n{}", v.iter().map(|p| format!("file://{}", encode_url(p))).collect::<Vec<_>>().join("\n")).as_bytes())
-                        }
-                        Clip::Files(v) => f.write_all(v.join("\n").as_bytes()),
-                    };
-                });
+                give(c, mime, fd);
             }
             1 => {
                 self.sources.remove(&id);
@@ -135,6 +124,23 @@ impl Client {
             _ => {}
         }
     }
+}
+
+/// Write it where it was asked for, however long the other side takes.
+pub(super) fn give(c: Arc<Clip>, mime: String, fd: OwnedFd) {
+    let _ = std::thread::Builder::new().stack_size(128 * 1024).spawn(move || {
+        use std::io::Write;
+        let mut f = std::fs::File::from(fd);
+        let _ = match &*c {
+            Clip::Text(t) => f.write_all(t.as_bytes()),
+            Clip::Image(d, _) => f.write_all(d),
+            Clip::Files(v) if mime == "text/uri-list" => f.write_all(v.iter().map(|p| format!("file://{}\r\n", encode_url(p))).collect::<String>().as_bytes()),
+            Clip::Files(v) if mime == "x-special/gnome-copied-files" => {
+                f.write_all(format!("copy\n{}", v.iter().map(|p| format!("file://{}", encode_url(p))).collect::<Vec<_>>().join("\n")).as_bytes())
+            }
+            Clip::Files(v) => f.write_all(v.join("\n").as_bytes()),
+        };
+    });
 }
 
 /// What marks a copy as made by this very process.

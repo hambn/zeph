@@ -4,7 +4,7 @@
 use crate::desk;
 use crate::item::Mode;
 use crate::launcher::{App, view};
-use host::{Clip, Cursor, Event, Frame, Host, Key, Mods, Part, Place, Shape, Window, WindowAction};
+use host::{Clip, Cursor, Event, Frame, Host, Key, Mods, Part, Place, Shape, Sticker, Window, WindowAction};
 use paint::picture::Picture;
 use std::time::{Duration, Instant};
 
@@ -21,11 +21,14 @@ pub struct Paper {
     /// How many frames were not right.
     wrong: usize,
     pub copied: Option<Clip>,
+    /// What goes along with the pointer, and where that is.
+    sticker: Option<Sticker>,
+    at: (f32, f32),
 }
 
 impl Paper {
     fn new(scale: f32, check: bool) -> Paper {
-        Paper { px: Vec::new(), kept: false, w: 0, scale, glass: Vec::new(), check: check.then(Vec::new), wrong: 0, copied: None }
+        Paper { px: Vec::new(), kept: false, w: 0, scale, glass: Vec::new(), check: check.then(Vec::new), wrong: 0, copied: None, sticker: None, at: (0.0, 0.0) }
     }
 
     /// Paint all of it on something else, which has to give the same.
@@ -86,6 +89,12 @@ impl Host for Paper {
         self.copied = Some(c.clone());
     }
 
+    fn drag(&mut self, files: &[String], picture: Sticker) -> bool {
+        println!("drags {files:?}");
+        self.sticker = Some(picture);
+        true
+    }
+
     fn windows(&self) -> Vec<Window> {
         let w = |id: &str, title: &str, app: &str, active| Window { id: id.into(), title: title.into(), app: app.into(), active, ..Window::default() };
         vec![w("1", "Downloads — Dolphin", "org.kde.dolphin", true), w("2", "Rust documentation — Mozilla Firefox", "firefox", false), w("3", "~ : zsh — Konsole", "org.kde.konsole", false)]
@@ -109,8 +118,16 @@ fn keys(s: &str) -> Vec<Event> {
         let (x, y): (f32, f32) = (x.parse().unwrap_or(0.0), y.parse().unwrap_or(0.0));
         return vec![Event::Move(x - 1.0, y), Event::Move(x, y)];
     }
-    if s == "click" {
-        return vec![Event::Press(host::Button::Left), Event::Release(host::Button::Left)];
+    let (down, up) = (Event::Press(host::Button::Left), Event::Release(host::Button::Left));
+    match s {
+        "down" => return vec![down],
+        "up" => return vec![up],
+        "drop" => return vec![Event::Dragged(true)],
+        _ => {}
+    }
+    if let Some(with) = s.strip_suffix("click").filter(|w| w.is_empty() || w.ends_with('+')) {
+        let held = Mods { ctrl: with.contains("Ctrl"), shift: with.contains("Shift"), ..Mods::default() };
+        return vec![Event::Mods(held), down, up, Event::Mods(Mods::default())];
     }
     if s == "rclick" {
         return vec![Event::Press(host::Button::Right), Event::Release(host::Button::Right)];
@@ -147,7 +164,8 @@ fn keys(s: &str) -> Vec<Event> {
         "F10" => Key::F(10),
         l => Key::Char(l.chars().next().unwrap_or(' ').to_ascii_lowercase()),
     };
-    vec![press(k, last.chars().next().unwrap_or(' ').to_ascii_lowercase(), m)]
+    // Let go again, as hands do.
+    vec![press(k, last.chars().next().unwrap_or(' ').to_ascii_lowercase(), m), Event::Mods(Mods::default())]
 }
 
 /// `render OUT.png [--scale N] [--back PICTURE] KEYS… [now]`, or with `--time`, how
@@ -204,6 +222,9 @@ pub fn main(args: &[String]) {
             continue;
         }
         for e in keys(k) {
+            if let Event::Move(x, y) = e {
+                h.at = (x, y);
+            }
             let t = Instant::now();
             a.handle(e, &mut h);
             let handled = ms(t);
@@ -343,6 +364,14 @@ fn compose(p: &Paper, w: usize, h: usize, back: Option<&str>) -> Picture {
         }
         for (o, s) in c.px.iter_mut().zip(&p.px) {
             *o = paint::canvas::over(*o, *s);
+        }
+        if let Some(s) = &p.sticker {
+            let (x, y) = ((p.at.0 * p.scale) as usize, (p.at.1 * p.scale) as usize);
+            for (row, line) in s.px.chunks(s.w).enumerate().take(h.saturating_sub(y)) {
+                for (o, s) in c.px[(y + row) * w..][..w].iter_mut().skip(x).zip(line) {
+                    *o = paint::canvas::over(*o, *s);
+                }
+            }
         }
     }
     out

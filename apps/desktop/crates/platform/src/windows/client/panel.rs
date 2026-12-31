@@ -3,7 +3,7 @@
 
 use super::api::*;
 use super::desk::{self, Face, GLASS_CLASS, PANEL_CLASS, desk};
-use super::glass;
+use super::{drag, glass};
 use host::{Event, Part, Place, Shape};
 use std::cell::Cell;
 use std::ptr::{null, null_mut};
@@ -60,6 +60,27 @@ pub fn close() {
     unsafe {
         ShowWindow(f.glass, 0);
         DestroyWindow(f.h);
+    }
+}
+
+/// Out of sight, but still there.
+pub fn vanish(h: Handle) {
+    let glass = desk().face.as_ref().map_or(0, |f| f.glass);
+    unsafe {
+        GLAZED.set(ShowWindow(glass, 0) != 0);
+        ShowWindow(h, 0);
+    }
+}
+
+pub fn back(h: Handle) {
+    OPENED.set(Some(Instant::now()));
+    let glass = desk().face.as_ref().map_or(0, |f| f.glass);
+    unsafe {
+        if GLAZED.get() {
+            ShowWindow(glass, 8);
+        }
+        ShowWindow(h, 5);
+        to_front(h);
     }
 }
 
@@ -128,6 +149,8 @@ thread_local! {
     /// How often to ask still.
     static TRIES: Cell<u32> = const { Cell::new(0) };
     static OPENED: Cell<Option<Instant>> = const { Cell::new(None) };
+    /// Whether there was glass as it was hidden.
+    static GLAZED: Cell<bool> = const { Cell::new(false) };
 }
 
 /// Take the keyboard, and don't give up at once: Windows may say no for a
@@ -169,6 +192,18 @@ fn take(h: Handle, as_other: bool) -> bool {
     }
 }
 
+/// Whether a place in the window, in its pixels, is on the glass.
+fn on_glass(x: f32, y: f32) -> bool {
+    desk().face.as_ref().is_some_and(|f| f.shapes.iter().any(|s| (s.x..s.x + s.w).contains(&(x / f.scale)) && (s.y..s.y + s.h).contains(&(y / f.scale))))
+}
+
+pub fn under_pointer() -> bool {
+    let mut p = Point::default();
+    unsafe { GetCursorPos(&mut p) };
+    let Some(at) = desk().face.as_ref().map(|f| f.at) else { return false };
+    on_glass((p.x - at.0) as f32, (p.y - at.1) as f32)
+}
+
 /// What only the panel does with a message.
 pub fn message(h: Handle, what: u32, w: usize, l: isize) -> Option<isize> {
     match what {
@@ -181,11 +216,17 @@ pub fn message(h: Handle, what: u32, w: usize, l: isize) -> Option<isize> {
             }
             Some(0)
         }
+        drag::BEGIN => {
+            drag::begin(h);
+            Some(0)
+        }
+        0x0113 if w == drag::LOOK => {
+            drag::look(h);
+            Some(0)
+        }
         // A click on its shadow is one beside it.
         0x0201 | 0x0204 | 0x0207 => {
-            let at = ((l & 0xffff) as i16 as f32, (l >> 16) as i16 as f32);
-            let beside = desk().face.as_ref().is_some_and(|f| !f.shapes.iter().any(|s| (s.x..s.x + s.w).contains(&(at.0 / f.scale)) && (s.y..s.y + s.h).contains(&(at.1 / f.scale))));
-            beside.then(|| {
+            (!on_glass((l & 0xffff) as i16 as f32, (l >> 16) as i16 as f32)).then(|| {
                 desk::tell(Event::Dismissed);
                 0
             })

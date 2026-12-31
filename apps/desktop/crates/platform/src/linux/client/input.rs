@@ -128,6 +128,9 @@ impl Client {
                 self.serial = a.u();
                 a.u();
                 let (b, down) = (a.u(), a.u() == 1);
+                if down {
+                    self.press_serial = self.serial;
+                }
                 if self.over != ours {
                     if down {
                         self.out.push(Event::Dismissed);

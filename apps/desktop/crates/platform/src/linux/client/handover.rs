@@ -15,7 +15,7 @@ impl Client {
     /// to go on with it. Without them this one can't go on either.
     pub fn leave(&mut self) -> Option<String> {
         // The next program asks for its own; what these still say is not heard.
-        for (id, op) in [(self.cursor_device, 0), (self.pointer, 1), (self.keyboard, 0), (self.device, 1), (self.plain_device, 2)] {
+        for (id, op) in [(self.cursor_device, 0), (self.pointer, 1), (self.keyboard, 0), (self.device, 1), (self.plain_device, 2), (self.dragger, 2)] {
             self.destroy(id, op);
         }
         let op = if self.device == 0 { 2 } else { 1 };

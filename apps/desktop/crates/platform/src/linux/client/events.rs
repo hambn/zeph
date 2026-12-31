@@ -31,7 +31,10 @@ impl Client {
             "wp_cursor_shape_manager_v1" => self.g.cursors = self.bind(name, iface, 1, Is::Dead),
             "zwp_keyboard_shortcuts_inhibit_manager_v1" => self.g.inhibit = self.bind(name, iface, 1, Is::Dead),
             "xdg_activation_v1" => self.g.activation = self.bind(name, iface, 1, Is::Dead),
-            "wl_data_device_manager" => self.g.data_manager = self.bind(name, iface, v.min(3), Is::Dead),
+            "wl_data_device_manager" => {
+                self.g.data_manager = self.bind(name, iface, v.min(3), Is::Dead);
+                self.g.data_manager_version = v;
+            }
             "ext_data_control_manager_v1" => {
                 self.g.data_control = self.bind(name, iface, 1, Is::Dead);
                 self.g.data_control_ext = true;
@@ -158,6 +161,8 @@ impl Client {
                 }
             }
             Is::Source => self.source_event(id, op, a),
+            Is::Dragger => self.dragger_event(op, a),
+            Is::DragSource => self.drag_event(id, op, a),
             Is::Token => {
                 self.token = Some(a.s());
                 self.synced = true;

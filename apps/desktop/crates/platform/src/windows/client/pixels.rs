@@ -38,6 +38,12 @@ impl Picture {
     pub fn pixels(&mut self) -> &mut [u32] {
         unsafe { std::slice::from_raw_parts_mut(self.px, self.size.0 as usize * self.size.1 as usize) }
     }
+
+    /// Only the picture itself, for someone else to delete.
+    pub fn leave(mut self) -> Handle {
+        unsafe { SelectObject(self.dc, self.before) };
+        std::mem::take(&mut self.bitmap)
+    }
 }
 
 impl Drop for Picture {

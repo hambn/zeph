@@ -54,10 +54,21 @@ pub struct Pointer {
     pub doings: Vec<Act>,
     /// What is held down on.
     pub pressed: Option<Hit>,
+    /// Held down on files, which may be dragged away.
+    pub held: Option<super::carry::Held>,
+    /// They are on their way to another program.
+    pub dragging: bool,
     last_click: Option<(Instant, Hit)>,
 }
 
 impl Pointer {
+    /// Whatever was held no longer is.
+    pub fn let_go(&mut self) {
+        self.held = None;
+        self.dragging = false;
+        self.pressed = None;
+    }
+
     /// What it is on.
     pub fn hit(&self) -> Option<Hit> {
         let (x, y) = self.at?;
@@ -66,8 +77,11 @@ impl Pointer {
 }
 
 impl App {
-
     pub(super) fn moved(&mut self, x: f32, y: f32, host: &mut dyn Host) {
+        if self.carries(x, y, host) {
+            self.pointer.at = Some((x, y));
+            return;
+        }
         let first = self.pointer.at.is_none();
         let before = self.pointer.hit();
         self.dirty |= before == Some(Hit::Plot);
@@ -132,6 +146,9 @@ impl App {
             Button::Back | Button::Forward => return self.back(),
             Button::Right => {
                 if let Hit::Row(i) = h {
+                    if !self.is_picked(i) {
+                        self.unpick();
+                    }
                     self.select(i);
                     self.menu_of_actions();
                     let (x, y) = self.pointer.at.unwrap_or_default();
@@ -142,6 +159,19 @@ impl App {
             Button::Middle => return,
             Button::Left => self.pointer.pressed = Some(h.clone()),
         }
+        if let Hit::Row(i) = h && (self.mods.ctrl || self.mods.shift) {
+            let picked = if self.mods.shift { self.pick_to(i) } else { self.pick(i) };
+            // Nothing opens while files are being picked.
+            if picked || !self.picks.items.is_empty() {
+                return self.select(i);
+            }
+        }
+        if self.mods.ctrl || self.mods.shift || !self.holds(&h, twice) {
+            self.click(h, twice, host);
+        }
+    }
+
+    pub(super) fn click(&mut self, h: Hit, twice: bool, host: &mut dyn Host) {
         match h {
             Hit::Field => {
                 let x = self.pointer.at.map_or(0.0, |m| m.0);
@@ -156,6 +186,9 @@ impl App {
             Hit::Help => self.enter(if self.mode == Mode::Help { Mode::Home } else { Mode::Help }),
             Hit::Tools => self.show_over(Over::Tools(usize::MAX)),
             Hit::Row(i) => {
+                if !self.is_picked(i) {
+                    self.unpick();
+                }
                 self.select(i);
                 self.run(0, host);
             }

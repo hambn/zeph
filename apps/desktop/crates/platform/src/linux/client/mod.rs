@@ -3,6 +3,7 @@
 
 mod as_host;
 mod clipboard;
+mod drag;
 mod events;
 mod focus;
 mod handover;
@@ -46,6 +47,9 @@ pub enum Is {
     Device,
     Offer,
     Source,
+    /// The clipboard's device again, for dragging, where it isn't used to copy.
+    Dragger,
+    DragSource,
     Token,
     PlasmaWindows,
     PlasmaWindow,
@@ -73,6 +77,7 @@ pub struct Globals {
     pub inhibit: u32,
     pub data_control_ext: bool,
     pub data_manager: u32,
+    pub data_manager_version: u32,
     pub seat: u32,
 }
 
@@ -153,6 +158,8 @@ pub struct Client {
     cursor: Cursor,
     enter_serial: u32,
     pub serial: u32,
+    /// The one of the last button pressed.
+    press_serial: u32,
     map: Keymap,
     state: State,
     dead: Option<char>,
@@ -170,6 +177,10 @@ pub struct Client {
     pub windows: Windows,
     pub device: u32,
     plain_device: u32,
+    dragger: u32,
+    drag: Option<drag::Drag>,
+    /// What was offered to the dragger, to be thrown away.
+    unwanted: Vec<u32>,
     offers: HashMap<u32, Vec<String>>,
     sources: HashMap<u32, Arc<Clip>>,
     clips: (Sender<Option<Clip>>, Receiver<Option<Clip>>),
@@ -216,6 +227,7 @@ impl Client {
             cursor: Cursor::Arrow,
             enter_serial: 0,
             serial: 0,
+            press_serial: 0,
             map: Keymap::default(),
             state: State::default(),
             dead: None,
@@ -231,6 +243,9 @@ impl Client {
             windows: Windows::default(),
             device: 0,
             plain_device: 0,
+            dragger: 0,
+            drag: None,
+            unwanted: Vec::new(),
             no_pictures: false,
             no_blur: false,
             offers: HashMap::new(),

@@ -145,13 +145,18 @@ impl App {
     /// Do the selected thing's action number `i`.
     pub fn run(&mut self, i: usize, host: &mut dyn Host) {
         let Some(a) = self.details.as_ref().and_then(|d| d.acts.get(i)).cloned() else { return };
-        let row = self.list.rows.get(self.list.sel);
+        let picks = self.about_picks();
+        let row = self.list.rows.get(self.list.sel).filter(|_| !picks);
         let opens = matches!(a.act, Act::Launch(..) | Act::Open(_) | Act::OpenWith(..) | Act::Url(_) | Act::Enter(_) | Act::Browse(_) | Act::Panel(_));
         let emoji = i == 0 && matches!(row.map(|r| &r.what), Some(What::Emoji(_)));
         let inside = self.browser.as_ref().is_some_and(|b| b.focus);
         if let Some(r) = row.filter(|r| (opens || emoji) && !r.id.is_empty() && !inside) {
             // The emoji used often are listed twice, the first time with a mark.
             self.used(r.id.trim_end_matches('+').to_string());
+        }
+        if picks && opens {
+            let ids: Vec<String> = self.picks.items.iter().take(20).map(|i| format!("file:{}", i.path)).collect();
+            ids.into_iter().for_each(|i| self.used(i));
         }
         run(self, a.act, host);
     }

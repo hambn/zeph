@@ -206,7 +206,16 @@ pub(super) fn list(a: &mut App, c: &mut Canvas) {
 
 pub fn row(a: &mut App, c: &mut Canvas, i: usize, r: Rect, view: Rect) {
     let y = r.y + r.h / 2.0;
+    let picked = a.is_picked(i);
+    if picked {
+        c.fill_round(rect(r.x, r.y + 1.0, r.w, r.h - 2.0), 10.0, a.kit.accent.fade(0.30));
+    }
     a.kit.icon(c, &a.list.rows[i].icon, rect(r.x + 10.0, y - 14.0, 28.0, 28.0));
+    if picked {
+        let b = rect(r.x + 27.0, y + 2.0, 15.0, 15.0);
+        c.fill_round(b, 7.5, a.kit.accent);
+        a.kit.glyphs.center(c, Glyph::Check, b, 11.0, Color::WHITE);
+    }
     let x = r.x + 50.0;
     let mut right = r.right() - 12.0;
     a.pointer.hits.push((r.intersect(&view), Hit::Row(i)));

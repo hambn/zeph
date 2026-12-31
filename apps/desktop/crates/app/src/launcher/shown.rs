@@ -40,6 +40,8 @@ impl App {
         self.tools.files.turn.fetch_add(1, Ordering::Relaxed);
         self.field.set("");
         self.mode = Mode::Home;
+        self.picks.clear();
+        self.pointer.let_go();
         self.rebuild(false);
         self.tools.files.clear();
         self.pointer.hits = Vec::new();

@@ -151,7 +151,8 @@ pub enum Act {
     Launch(usize, Option<usize>),
     Open(Vec<String>),
     OpenWith(usize, Vec<String>),
-    Reveal(String),
+    /// Show them where they are, in the file manager.
+    Reveal(Vec<String>),
     Terminal(String),
     Url(String),
     Copy(host::Clip),
@@ -227,6 +228,8 @@ pub fn action(glyph: Glyph, name: impl Into<String>, key: &'static str, act: Act
 #[derive(Clone, Debug)]
 pub enum Art {
     Icon(Icon),
+    /// Several things, the first in front.
+    Stack(Vec<Icon>),
     /// A picture file, shown as large as fits.
     Photo(String),
     /// A window's picture, by its id, and what to show until it comes.

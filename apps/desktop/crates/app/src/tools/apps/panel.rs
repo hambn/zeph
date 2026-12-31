@@ -23,7 +23,7 @@ pub fn details(a: &App, i: usize, r: &Row, d: &mut Details) {
     d.acts.push(action(Glyph::Copy, "Copy its command", "", Act::Copy(Clip::Text(p.exec.clone()))));
     // Applications of the Windows store have no file to show.
     if !p.file.as_os_str().is_empty() {
-        d.acts.push(action(Glyph::Folder, if cfg!(windows) { "Show its program" } else { "Show its desktop file" }, "", Act::Reveal(p.file.to_string_lossy().into_owned())));
+        d.acts.push(action(Glyph::Folder, if cfg!(windows) { "Show its program" } else { "Show its desktop file" }, "", Act::Reveal(vec![p.file.to_string_lossy().into_owned()])));
     }
     if used > 0 {
         d.acts.push(action(Glyph::Close, "Forget how often it is used", "", Act::Forget(r.id.clone())));

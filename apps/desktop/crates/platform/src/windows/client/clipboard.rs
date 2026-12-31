@@ -18,15 +18,15 @@ unsafe extern "system" {
     fn GetClipboardData(format: u32) -> Handle;
     fn SetClipboardData(format: u32, data: Handle) -> Handle;
     fn IsClipboardFormatAvailable(format: u32) -> i32;
-    fn RegisterClipboardFormatW(name: *const u16) -> u32;
+    pub(super) fn RegisterClipboardFormatW(name: *const u16) -> u32;
 }
 
 #[link(name = "kernel32", kind = "raw-dylib")]
 unsafe extern "system" {
     fn GlobalAlloc(flags: u32, len: usize) -> Handle;
-    fn GlobalLock(h: Handle) -> *mut c_void;
-    fn GlobalUnlock(h: Handle) -> i32;
-    fn GlobalSize(h: Handle) -> usize;
+    pub(super) fn GlobalLock(h: Handle) -> *mut c_void;
+    pub(super) fn GlobalUnlock(h: Handle) -> i32;
+    pub(super) fn GlobalSize(h: Handle) -> usize;
 }
 
 #[link(name = "shell32", kind = "raw-dylib")]

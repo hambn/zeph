@@ -25,8 +25,11 @@ impl App {
             }
             match letter {
                 'k' => return self.menu_of_actions(),
+                // Once more, or without a text, it is the files that are meant.
+                'a' if self.field.selected() == self.field.text && self.pick_all() => return self.field.from = self.field.at,
                 'a' => return self.field.select_all(),
-                'c' if !self.field.selected().is_empty() => return host.copy(&Clip::Text(self.field.selected().to_string())),
+                ' ' if self.pick(self.list.sel) => return,
+                'c' if self.picks.items.is_empty() && !self.field.selected().is_empty() => return host.copy(&Clip::Text(self.field.selected().to_string())),
                 'x' if !self.field.selected().is_empty() => {
                     host.copy(&Clip::Text(self.field.selected().to_string()));
                     self.field.insert("");
@@ -47,6 +50,7 @@ impl App {
         if mods.alt
             && let Some(d) = letter.to_digit(10).filter(|d| *d > 0) {
                 if (d as usize) <= self.list.rows.len() {
+                    self.unpick();
                     self.select(d as usize - 1);
                     self.run(0, host);
                 }
@@ -76,6 +80,7 @@ impl App {
             }
             Key::Backspace if self.field.text.is_empty() && self.mode != Mode::Home => self.leave(),
             Key::Tab => self.tab_key(mods.shift),
+            Key::Up | Key::Down if mods.shift && self.pick_along(key == Key::Down) => {}
             Key::Up if n > 0 => match self.beside(self.list.sel, 0, -1) {
                 Some(i) => self.select(i),
                 None if !grid => self.select(n - 1),
@@ -123,7 +128,7 @@ impl App {
     }
 
     /// The nearest row in one direction, by where they are.
-    fn beside(&self, from: usize, dx: i32, dy: i32) -> Option<usize> {
+    pub(super) fn beside(&self, from: usize, dx: i32, dy: i32) -> Option<usize> {
         let at = self.list.spots.get(from)?.r;
         let (cx, cy) = at.center();
         let gap = |a0: f32, a1: f32, b0: f32, b1: f32| (b0 - a1).max(a0 - b1).max(0.0);

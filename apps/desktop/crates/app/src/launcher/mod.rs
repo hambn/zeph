@@ -2,6 +2,7 @@
 
 pub mod act;
 mod browser;
+mod carry;
 pub mod details;
 pub mod filters;
 pub mod hero;
@@ -11,6 +12,7 @@ mod listing;
 mod menus;
 mod motion;
 mod mouse;
+mod picks;
 pub mod resume;
 pub mod rows;
 mod search;
@@ -22,6 +24,7 @@ pub use browser::Browser;
 pub use listing::Listing;
 pub use menus::{Menu, Over};
 pub use mouse::{Hit, Pointer};
+pub use picks::Picks;
 pub use world::World;
 
 use crate::desk;
@@ -67,6 +70,7 @@ pub struct App {
 
     // ---- what is shown ----
     pub list: Listing,
+    pub picks: Picks,
     /// The wide card above the list, if there is one.
     pub hero: Option<Hero>,
     pub details: Option<Details>,
@@ -131,6 +135,7 @@ impl App {
             came: None,
             literal: String::new(),
             list: Listing::default(),
+            picks: Picks::default(),
             hero: None,
             details: None,
             facts: None,
@@ -242,13 +247,13 @@ impl App {
                 self.back = None;
                 self.press(b, host);
             }
-            Event::Release(Button::Left) => {
-                self.pointer.pressed = None;
-                self.dirty = true;
-            }
+            Event::Release(Button::Left) => self.release(host),
             Event::Release(_) => {}
             Event::Scroll { dy, smooth, .. } => view::wheel(self, dy, smooth),
+            // Files that are dragged somewhere else take the keyboard along.
+            Event::Dismissed if self.pointer.dragging => {}
             Event::Dismissed => self.put_aside(),
+            Event::Dragged(arrived) => self.dragged(arrived),
             // The launcher keeps its size.
             Event::Ready | Event::Frame | Event::Resized { .. } => {}
             Event::Copied(c) => {

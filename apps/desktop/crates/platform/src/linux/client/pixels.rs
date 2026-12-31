@@ -58,15 +58,21 @@ impl Client {
         let Some(p) = &mut self.panel else { return };
         let (w, h) = ((p.size.0 as f32 * p.scale).round() as usize, (p.size.1 as f32 * p.scale).round() as usize);
         (p.pixels, p.waiting, p.fresh) = ((w, h), false, true);
+        let b = self.shared(w, h);
+        if let Some(p) = &mut self.panel {
+            p.buffer = b;
+        }
+    }
+
+    /// Pixels that the desktop can read too.
+    pub(super) fn shared(&mut self, w: usize, h: usize) -> Option<Buffer> {
         let len = w * h * 4;
-        let Ok(fd) = sys::shared_memory(len) else { return };
-        let Ok(map) = Map::fd(fd.as_raw_fd(), len, true) else { return };
+        let fd = sys::shared_memory(len).ok()?;
+        let map = Map::fd(fd.as_raw_fd(), len, true).ok()?;
         let (shm, pool, id) = (self.g.shm, self.new(Is::Dead), self.new(Is::Dead));
         self.w.req(shm, 0).u(pool).fd(fd).i(len as i32);
         self.w.req(pool, 0).u(id).i(0).i(w as i32).i(h as i32).i(w as i32 * 4).u(0);
         self.destroy(pool, 1);
-        if let Some(p) = &mut self.panel {
-            p.buffer = Some(Buffer { id, map, painted: false });
-        }
+        Some(Buffer { id, map, painted: false })
     }
 }

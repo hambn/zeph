@@ -40,6 +40,10 @@ pub fn draw(a: &mut App, c: &mut Canvas, d: &Details, p: Rect, y: f32) -> f32 {
     let (x, w) = (p.x + 18.0, p.w - 36.0);
     match &d.art {
         Art::Icon(i) => icon(a, c, i, p, y),
+        Art::Stack(i) => {
+            a.kit.fan(c, i, rect(p.x + (p.w - 76.0) / 2.0, y, 76.0, 76.0));
+            y + 90.0
+        }
         Art::Doc(_) => y,
         Art::Photo(path) => {
             let ph = 210.0;

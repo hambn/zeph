@@ -227,7 +227,7 @@ impl Client {
     }
 
     /// Regions are whole rectangles, so a rounded one is a stack of rows.
-    fn region(&mut self, glass: &[Shape], shrink: f32, shift: (f32, f32)) -> u32 {
+    pub(super) fn region(&mut self, glass: &[Shape], shrink: f32, shift: (f32, f32)) -> u32 {
         let id = self.new(Is::Dead);
         let c = self.g.compositor;
         self.w.req(c, 1).u(id);

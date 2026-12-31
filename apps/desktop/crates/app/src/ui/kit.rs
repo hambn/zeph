@@ -59,6 +59,9 @@ pub fn paint<A>(a: &mut A, kit: fn(&mut A) -> &mut Kit, f: Frame, draw: fn(&mut 
     parts.iter().map(|p| [p.x0, p.y0, p.x1, p.y1]).collect()
 }
 
+/// How large those at the back of a [`Kit::fan`] are.
+pub const BEHIND: f32 = 0.76;
+
 impl Kit {
     /// The accent stays plain until a skin is worn.
     pub fn new(fonts: Fonts, work: Work) -> Kit {
@@ -95,6 +98,19 @@ impl Kit {
                 c.fill_round(r, r.w * 0.26, *k);
                 c.stroke_round(r, r.w * 0.26, 1.0, Color(0x40ffffff));
             }
+        }
+    }
+
+    /// Up to three of them as one: the first in front, the others beside it.
+    pub fn fan(&mut self, c: &mut Canvas, icons: &[Icon], r: Rect) {
+        let s = r.w * BEHIND;
+        for (k, side) in [(2, 0.6), (1, -0.6)] {
+            if let Some(i) = icons.get(k) {
+                c.faded(0.5, |c| self.icon(c, i, rect(r.x + (r.w - s) / 2.0 + side * r.w, r.y + (r.h - s) / 2.0, s, s)));
+            }
+        }
+        if let Some(i) = icons.first() {
+            self.icon(c, i, r);
         }
     }
 
