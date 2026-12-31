@@ -128,11 +128,17 @@ static GENERAL: &[Pref] = prefs! {
 
     "update.channel" "Versions" "Nightly ones come much more often, with the newest changes. They are less tested and can have bugs" Choice(&["Stable", "Nightly"]), "Stable";
 
+    "models.ocr" "OCR" "Enable optical character recognition across Files, Clipboard and the OCR tool" Switch, "yes";
+    "browse.source" "Source" "Which model registry to browse and search" Choice(&["All", "PaddleOCR", "Community", "ModelScope"]), "All";
+
     "update.models" "Update them by themselves" "Asks once a day, and has better models in place of those you use" Switch, "no";
 
+    "memory.idle" "Idle memory limit" "Hard RAM cap while Zeph is closed. Drops caches, stops background workers and caps the process via cgroup" Choice(&["8 MB", "10 MB", "16 MB", "32 MB", "Unlimited"]), "10 MB";
+    "memory.active" "Active memory limit" "RAM cap while the launcher is open. Unlimited lets large previews and OCR run freely" Choice(&["Unlimited", "32 MB", "64 MB", "128 MB", "256 MB", "512 MB"]), "Unlimited";
+
     "folders.data" "What Zeph keeps" "Your history, what it learned and its lists for searching" Text("~/.config/zeph/data"), "";
-    "folders.models" "Models" "What was downloaded to read pictures, with a folder for each kind" Text("~/.config/zeph/models"), "";
-    "folders.ocr" "Models that read pictures" "Those of the kind that finds text in pictures" Text("~/.config/zeph/models/ocr"), "";
+    "folders.models" "Models" "Downloaded local machine learning models, with a folder for each kind" Text("~/.config/zeph/models"), "";
+    "folders.ocr" "OCR models" "Downloaded models that read text from pictures, videos and documents" Text("~/.config/zeph/models/ocr"), "";
     "folders.extensions" "Extensions" "Those you made or added" Text("~/.config/zeph/extensions"), "";
 };
 
@@ -149,7 +155,7 @@ pub fn pref(key: &str) -> Option<&'static Pref> {
 pub fn is_list(key: &str) -> bool {
     match pref(key).map(|p| p.kind) {
         Some(Kind::Many(_)) => true,
-        Some(Kind::Text(_)) => key.ends_with(".words") || matches!(key, "home.first" | "home.never" | "files.skip" | "files.models"),
+        Some(Kind::Text(_)) => key.ends_with(".words") || matches!(key, "home.first" | "home.never" | "files.skip" | "files.models" | "ocr.models" | "clipboard.models"),
         _ => false,
     }
 }
@@ -247,6 +253,16 @@ pub fn choices(p: &Pref) -> Vec<String> {
     }
 }
 
+/// Parse a memory limit setting like `"10 MB"` into bytes, or `None` for `"Unlimited"`.
+pub fn memory_bytes(s: &Settings, key: &str) -> Option<u64> {
+    let val = get(s, key).trim();
+    if val.eq_ignore_ascii_case("unlimited") || val.is_empty() {
+        return None;
+    }
+    let mb: u64 = val.split_whitespace().next()?.parse().ok()?;
+    (mb > 0).then_some(mb * 1024 * 1024)
+}
+
 /// The parts of a list, without those that say nothing.
 pub fn list<'a>(s: &'a Settings, key: &str) -> Vec<&'a str> {
     get(s, key).split(',').map(str::trim).filter(|w| !w.is_empty()).collect()
@@ -259,7 +275,10 @@ pub fn off(s: &Settings, key: &str, name: &str) -> bool {
 
 /// The tools that are turned on, in the order of the menu.
 pub fn modes(s: &Settings) -> Vec<&'static About> {
-    let there = |m: &About| m.mode != Mode::System || desk::system().has_panels();
+    let there = |m: &About| {
+        (m.mode != Mode::System || desk::system().has_panels())
+            && (m.mode != Mode::Ocr || on(s, crate::models::OCR_ENABLED))
+    };
     MODES.iter().filter(|m| on(s, &switch(m)) && there(m)).collect()
 }
 
@@ -287,8 +306,8 @@ pub fn accent(name: &str) -> Option<Color> {
 
 /// The pages, in their order.
 pub fn pages() -> Vec<Page> {
-    // The models are chosen in a list of their own.
-    let of = |start: &str| all().filter(|p| p.key.starts_with(start) && p.key != crate::models::CHOSEN).collect::<Vec<_>>();
+    // The models are chosen in a list of their own on each tool's page.
+    let of = |start: &str| all().filter(|p| p.key.starts_with(start) && !matches!(p.key, crate::models::CHOSEN | crate::models::OCR_MODELS | crate::models::CLIPBOARD_MODELS)).collect::<Vec<_>>();
     let mut v = vec![
         Page { name: "First page", glyph: Glyph::Search, color: Color::rgb(0x9aa4b2), about: "What Zeph shows before you type", mode: None, prefs: of("home.") },
         Page { name: "Style and colours", glyph: Glyph::Palette, color: Color::rgb(0xff6bd6), about: "What the window is made of, and its colours", mode: None, prefs: of("look.") },
@@ -305,11 +324,13 @@ mod tests {
     #[test]
     fn every_setting_has_a_page() {
         let shown: usize = pages().iter().map(|p| p.prefs.len()).sum();
-        // What is about updates has its rows there, the folders are with the
-        // data, and the models are a list.
-        assert_eq!(shown + 3 + engine::folders::ALL.len(), all().count());
+        // What is about updates has its rows there, memory limits are on
+        // Resources, model switches/browse controls are on Models/Browse, the
+        // folders are with the data, and per-tool model lists are shown as
+        // dedicated model groups.
+        assert_eq!(shown + 9 + engine::folders::ALL.len(), all().count());
         assert!(engine::folders::ALL.iter().all(|k| pref(k).is_some()));
-        assert!([crate::update::CHANNEL, crate::models::AUTO, crate::models::CHOSEN, crate::models::ON].iter().all(|k| pref(k).is_some()));
+        assert!([crate::update::CHANNEL, crate::models::AUTO, crate::models::OCR_ENABLED, "browse.source", crate::models::CHOSEN, crate::models::OCR_MODELS, crate::models::CLIPBOARD_MODELS, crate::models::ON, "memory.idle", "memory.active"].iter().all(|k| pref(k).is_some()));
         for p in all() {
             if let Choice(c) = p.kind {
                 assert!(c.contains(&p.normal), "{}", p.key);

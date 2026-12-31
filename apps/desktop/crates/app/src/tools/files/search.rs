@@ -59,9 +59,10 @@ impl App {
             self.tools.files.clear();
             return;
         }
-        // What came while the launcher is open. Searches again only when
-        // something did.
-        if files::due() {
+        // Build or catch up the index on demand when files are actually searched.
+        if files::stale() {
+            self.index();
+        } else if files::due() {
             self.follow(refresh::every(self));
         }
         let turn = self.tools.files.turn.clone();
@@ -107,7 +108,7 @@ impl App {
             _ => true,
         };
         // Text in pictures was read before, so finding it is no work.
-        let on = inside || prefs::on(&self.world.set, ON);
+        let on = inside || (crate::models::ocr_enabled(&self.world.set) && prefs::on(&self.world.set, ON));
         // On the first page only when that found little, as somebody who
         // starts a program is not after files.
         let little = || self.list.rows.len() < FEW + self.tools.files.inside.len() && self.extension(&self.field.text).is_none() && !q.starts_with('$') && walked(&q).is_none();

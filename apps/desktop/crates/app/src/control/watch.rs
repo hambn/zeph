@@ -20,6 +20,7 @@ pub struct Sample {
     slots: Vec<Slot>,
     pub letters: u64,
     pub pictures: u64,
+    pub models: u64,
     pub all: host::system::Figures,
     /// This window's own.
     pub here: host::system::Figures,
@@ -40,6 +41,7 @@ impl Sample {
                 }
                 "letters" => s.letters = n(1),
                 "pictures" => s.pictures = n(1),
+                "models" => s.models = n(1),
                 _ => {}
             }
         }
@@ -110,6 +112,7 @@ fn sample() -> Sample {
         slots: vec![Slot::default(); SLOTS],
         letters: 1_900_000,
         pictures: 3_400_000,
+        models: 0,
         all: host::system::Figures { memory: 21_400_000, cpu: 3.42, threads: 3, age: 7_420.0 },
         here: host::system::Figures { memory: 24_800_000, cpu: 0.61, threads: 2, age: 31.0 },
     };
@@ -127,8 +130,8 @@ mod tests {
     use super::*;
     #[test]
     fn a_report_is_read_back() {
-        let s = Sample::read("pid\t42\nslot\t1\t2500000\t3\t900\nletters\t7\npictures\t8\n").unwrap();
-        assert_eq!((s.pid, s.letters, s.pictures), (42, 7, 8));
+        let s = Sample::read("pid\t42\nslot\t1\t2500000\t3\t900\nletters\t7\npictures\t8\nmodels\t1234\n").unwrap();
+        assert_eq!((s.pid, s.letters, s.pictures, s.models), (42, 7, 8, 1234));
         assert_eq!(s.of(Mode::Apps), Slot { seconds: 2.5, opened: 3, bytes: 900 });
         assert!(Sample::read("nothing").is_none());
     }

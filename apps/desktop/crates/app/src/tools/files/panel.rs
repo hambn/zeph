@@ -1,4 +1,5 @@
 use crate::item::{Act, Art, Details, Icon, Row, action};
+use crate::tools::ocr::acts::OcrAct;
 use crate::launcher::App;
 use crate::launcher::filters::Filter;
 use crate::ui::glyphs::Glyph;
@@ -127,6 +128,9 @@ fn offer(a: &App, chosen: &[Item], apps: &[usize], inside: bool, d: &mut Details
     if !many && !one.dir && pics::has_photo(&one.path) {
         d.acts.push(action(Glyph::Maximize, "Look closer", "Shift+Enter", Act::Look(one.path.clone())));
     }
+    if !many && !one.dir && crate::models::ocr_enabled(&a.world.set) && is_ocr_candidate(&one.path) {
+        d.acts.push(action(Glyph::Scan, "Read text (OCR)", "", Act::Ocr(OcrAct::File(one.path.clone()))));
+    }
     d.acts.push(action(Glyph::Folder, "Show in folder", "Ctrl+Enter", Act::Reveal(paths.clone())));
     d.acts.push(action(Glyph::Copy, label("Copy"), "Ctrl+C", Act::Copy(Clip::Files(paths.clone()))));
     d.acts.push(action(Glyph::Text, if many { "Copy paths" } else { "Copy path" }, "Ctrl+Shift+C", Act::Copy(Clip::Text(paths.iter().map(|p| dirs::native(p)).collect::<Vec<_>>().join("\n")))));
@@ -146,4 +150,15 @@ fn offer(a: &App, chosen: &[Item], apps: &[usize], inside: bool, d: &mut Details
         x.icon = Some(Icon::Theme(vec![a.world.apps[*p].icon.clone()]));
         d.acts.push(x);
     }
+}
+
+fn is_ocr_candidate(path: &str) -> bool {
+    let ext = path.rsplit('.').next().unwrap_or("").to_ascii_lowercase();
+    matches!(
+        ext.as_str(),
+        "png" | "jpg" | "jpeg" | "jpe" | "jfif" | "webp" | "gif" | "bmp"
+            | "pdf"
+            | "mp4" | "m4v" | "mov" | "mkv"
+            | "docx" | "docm" | "pptx" | "pptm" | "ppsx" | "xlsx" | "xlsm" | "odt" | "odp" | "ods" | "epub"
+    )
 }

@@ -45,3 +45,12 @@ impl App {
         self.tools.system.processes_at = None;
     }
 }
+
+impl State {
+    pub fn clear(&mut self) {
+        self.panels = Vec::new();
+        self.panels_stamp = None;
+        self.processes = Vec::new();
+        self.processes_at = None;
+    }
+}

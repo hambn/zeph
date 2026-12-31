@@ -1,12 +1,12 @@
 //! A network that is ready to run: its steps in order, those that belong
 //! together made one, and their weights laid out for the processor.
 
-use crate::every::{One, Two, each, softmax};
-use crate::file::{self, Step};
-use crate::mat::Packed;
-use crate::ops::{Conv, Grow, Way, product, times};
-use crate::shape;
-use crate::table::{Data, Table};
+use super::every::{One, Two, each, softmax};
+use super::file::{self, Step};
+use super::mat::Packed;
+use super::ops::{Conv, Grow, Way, product, times};
+use super::shape;
+use super::table::{Data, Table};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -272,7 +272,7 @@ impl Net {
         let mut all: HashMap<String, std::time::Duration> = HashMap::new();
         self.run_with(x, &mut Spare::default(), &mut |op, t| {
             let s = match op {
-                Op::Conv(c) => format!("Conv {:?} by {:?} {}", c.way.size, c.way.step, if matches!(c.by, crate::ops::Filter::All(_)) { "all" } else { "alone" }),
+                Op::Conv(c) => format!("Conv {:?} by {:?} {}", c.way.size, c.way.step, if matches!(c.by, super::ops::Filter::All(_)) { "all" } else { "alone" }),
                 Op::One(o) => format!("{o:?}"),
                 Op::Two(o) => format!("{o:?}"),
                 o => format!("{o:?}").chars().take_while(|c| c.is_alphabetic()).collect(),

@@ -1,11 +1,13 @@
 use super::acts::ClipAct;
 use crate::item::{Act, Art, Details, Mode, action};
 use crate::launcher::App;
+use crate::tools::ocr::acts::OcrAct;
 use crate::ui::glyphs::Glyph;
 use crate::ui::pics;
 use engine::{dirs, files, time};
 use engine::clips::Kind;
 use engine::colors::Shade;
+use host::Clip;
 
 /// Something copied before.
 pub fn details(a: &mut App, id: u64, d: &mut Details) {
@@ -34,6 +36,14 @@ pub fn details(a: &mut App, id: u64, d: &mut Details) {
             d.art = Art::Photo(p.clone());
             copy = "Copy picture";
             d.facts.push(("Size".into(), files::size(c.size as u64)));
+            if !c.ocr.is_empty() {
+                let snippet: String = c.ocr.replace('\n', " ").chars().take(120).collect();
+                d.facts.push(("Text (OCR)".into(), snippet));
+                d.acts.push(action(Glyph::Text, "Copy text (OCR)", "", Act::Copy(Clip::Text(c.ocr.clone()))));
+            }
+            if crate::models::ocr_enabled(&a.world.set) {
+                d.acts.push(action(Glyph::Scan, "Open in OCR", "", Act::Ocr(OcrAct::File(p.clone()))));
+            }
             d.acts.push(action(Glyph::Maximize, "Look closer", "Shift+Enter", Act::Look(p.clone())));
             d.acts.push(action(Glyph::Open, "Open", "Ctrl+Enter", Act::Open(vec![p])));
         }
@@ -52,6 +62,16 @@ pub fn details(a: &mut App, id: u64, d: &mut Details) {
                 d.acts.push(action(Glyph::Maximize, "Look closer", "Shift+Enter", Act::Look(v[0].clone())));
             }
             d.about = v.iter().take(4).map(|p| dirs::short(p)).collect::<Vec<_>>().join("  ");
+            if !c.ocr.is_empty() {
+                let snippet: String = c.ocr.replace('\n', " ").chars().take(120).collect();
+                d.facts.push(("Text (OCR)".into(), snippet));
+                d.acts.push(action(Glyph::Text, "Copy text (OCR)", "", Act::Copy(Clip::Text(c.ocr.clone()))));
+            }
+            if crate::models::ocr_enabled(&a.world.set)
+                && let Some(first) = v.first()
+            {
+                d.acts.push(action(Glyph::Scan, "Open in OCR", "", Act::Ocr(OcrAct::File(first.clone()))));
+            }
             d.acts.push(action(Glyph::Open, "Open", "Ctrl+Enter", Act::Open(v.clone())));
             d.acts.push(action(Glyph::Folder, "Show in folder", "", Act::Reveal(v.clone())));
         }

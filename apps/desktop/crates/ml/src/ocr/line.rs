@@ -41,6 +41,31 @@ impl Line {
 }
 
 impl Gray {
+    /// Convert premultiplied ARGB pixels to grayscale, compositing transparency
+    /// on white for dark strokes or black for bright strokes.
+    pub fn from_argb(w: usize, h: usize, px: &[u32]) -> Gray {
+        let light = |c: u32| ((c >> 16 & 255) * 77 + (c >> 8 & 255) * 150 + (c & 255) * 29) >> 8;
+        let clear = px.iter().any(|c| c >> 24 < 255);
+        let (all, bright) = if clear { px.iter().fold((0u64, 0u64), |s, c| (s.0 + u64::from(c >> 24), s.1 + u64::from(light(*c)))) } else { (0, 0) };
+        let ground = if clear && bright * 3 > all * 2 { 0 } else { 255 };
+        let out = px.iter().map(|c| (light(*c) + (255 - (c >> 24)) * ground / 255).min(255) as u8).collect();
+        Gray { w, h, px: out }
+    }
+
+    /// Extract a clamped rectangular sub-image.
+    pub fn crop(&self, x: usize, y: usize, w: usize, h: usize) -> Gray {
+        let x0 = x.min(self.w);
+        let y0 = y.min(self.h);
+        let x1 = x.saturating_add(w).min(self.w);
+        let y1 = y.saturating_add(h).min(self.h);
+        let (cw, ch) = (x1.saturating_sub(x0), y1.saturating_sub(y0));
+        let mut px = Vec::with_capacity(cw * ch);
+        for row in y0..y1 {
+            px.extend_from_slice(&self.px[row * self.w + x0..row * self.w + x1]);
+        }
+        Gray { w: cw, h: ch, px }
+    }
+
     /// The line, straight and `HIGH` high.
     pub fn cut(&self, l: &Line, width: usize) -> Gray {
         let mut out = Gray { w: width, h: HIGH, px: vec![0; HIGH * width] };

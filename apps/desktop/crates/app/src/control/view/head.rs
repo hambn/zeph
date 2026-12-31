@@ -23,6 +23,7 @@ pub(super) fn head(a: &mut ControlApp, c: &mut Canvas) {
     let about = a.about_of(a.at);
     let key = match a.at {
         Nav::Prefs(i) => a.pages[i].mode.and_then(|m| m.about()).map(prefs::switch),
+        Nav::Models => Some(crate::models::OCR_ENABLED.into()),
         _ => None,
     };
     let y = top + 44.0;
@@ -37,7 +38,12 @@ pub(super) fn head(a: &mut ControlApp, c: &mut Canvas) {
     // As far as what stands at the right of it.
     let taken = if a.tool().is_some() { 266.0 } else if key.is_some() { 60.0 } else { 0.0 };
     let room = (right - taken - x - 56.0).min(if a.tool().is_some() { 300.0 } else { 460.0 });
-    a.kit.line(c, x + 44.0, y + 12.0, room, if on { about } else { "Turned off: not listed, not loaded, and it costs nothing" }, 13.0, Weight::Regular, MUTED);
+    let off_note = if a.at == Nav::Models {
+        "Turned off: OCR is disabled everywhere (Files, Clipboard and the OCR tool)"
+    } else {
+        "Turned off: not listed, not loaded, and it costs nothing"
+    };
+    a.kit.line(c, x + 44.0, y + 12.0, room, if on { about } else { off_note }, 13.0, Weight::Regular, MUTED);
     if let Some(k) = key {
         switch(a, c, right - 42.0 - 36.0, y, on, Hit::Switch(k), panel);
     }

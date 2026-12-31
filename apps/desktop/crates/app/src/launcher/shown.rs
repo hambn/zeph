@@ -1,10 +1,10 @@
 //! What is done as the launcher comes up, and after it has gone.
 
-use super::{App, Over};
+use super::{App, Listing, Over};
 use super::view::Cell;
 use crate::{tools, load};
 use crate::item::{Icon, Mode};
-use host::Host;
+use host::{Clip, Host};
 use std::sync::atomic::Ordering;
 
 impl App {
@@ -36,29 +36,50 @@ impl App {
         tools::ALL.iter().for_each(|f| f.shown(self));
     }
 
-    /// Free what is quick to make again.
+    /// Free everything quick to remake so an idle daemon stays minimal in RAM.
     pub fn close(&mut self) {
         self.tools.files.turn.fetch_add(1, Ordering::Relaxed);
+        // Stop any background indexing/OCR workers that should not run while closed.
+        let idle_capped = crate::prefs::memory_bytes(&self.world.set, "memory.idle").is_some();
+        let bg_ocr = crate::prefs::get(&self.world.set, "files.ocr_when") == "Always in background";
+        let only_in_use = crate::prefs::get(&self.world.set, "files.refresh") == "Only while in use";
+        if only_in_use || !bg_ocr || idle_capped {
+            crate::run::worker::stop_index();
+        }
+        crate::run::worker::stop_ocr();
+
         self.field.set("");
         self.mode = Mode::Home;
         self.picks.clear();
         self.viewer = None;
         self.pointer.let_go();
-        self.rebuild(false);
+        self.list = Listing::default();
+        self.hero = None;
+        self.details = None;
+        self.tabs = Vec::new();
+        self.openers = Vec::new();
         self.tools.files.clear();
         self.pointer.hits = Vec::new();
+        self.pointer.doings = Vec::new();
         self.browser = None;
         self.facts = None;
         self.reader.forget();
         self.back = None;
+        // Drop large raw clipboard images from RAM once saved in Clipboard history.
+        if self.world.has(Mode::Clipboard) && matches!(self.world.clip, Some(Clip::Image(..))) {
+            self.world.clip = None;
+        }
         // What a tool is to carry on with stays.
         let left = self.left.as_ref().and_then(|l| l.mode);
         tools::ALL.iter().filter(|f| Some(f.about().mode) != left).for_each(|f| f.forget(self));
         self.extensions.listed = None;
+        self.world.unload_apps();
         self.kit.pics.trim(0);
         self.kit.fonts.release();
         self.kit.painted.forget();
-        self.warm();
+        self.kit.work.retire();
+        crate::models::hub().clear();
+        sys::trim_memory();
     }
 
     /// Have the first frame's pictures at hand before they are needed.

@@ -82,6 +82,9 @@ pub fn all(s: &Settings) -> String {
             o.line(&k, &["Whether there is this tool at all"], yes(prefs::on(s, &k)));
         }
         page.prefs.iter().for_each(|p| o.pref(s, p));
+        if let Some(p) = prefs::pref(&format!("{name}.models")) {
+            o.pref(s, p);
+        }
     }
     o.group("keys", "Keys that work anywhere, such as \"Meta+Space\", \"Ctrl+Alt+F\" or \"F9\"");
     for k in wanted::all().filter(|k| k.starts_with(wanted::KEYS)) {
@@ -109,6 +112,12 @@ pub fn all(s: &Settings) -> String {
     o.line(update::AUTO, &["Whether newer versions are put in place by themselves"], yes(update::on(s)));
     let general = |start: &str| prefs::all().filter(move |p| p.key.starts_with(start)).collect::<Vec<_>>();
     general("update.").iter().for_each(|p| o.pref(s, p));
+    o.group("models", "Local machine learning models");
+    general("models.").iter().for_each(|p| o.pref(s, p));
+    o.group("browse", "Model browser preferences");
+    general("browse.").iter().for_each(|p| o.pref(s, p));
+    o.group("memory", "Memory limits while closed and while open");
+    general("memory.").iter().for_each(|p| o.pref(s, p));
     o.group("folders", "Where the folders of Zeph are. A change counts from the next start of the launcher");
     general("folders.").iter().for_each(|p| o.pref(s, p));
     let found = extend::all().0;

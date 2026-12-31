@@ -93,9 +93,14 @@ impl Tool for Playing {
     }
 
     fn shown(&self, a: &mut App) {
-        if a.world.has(Mode::Playing) {
+        let home_card = crate::prefs::on(&a.world.set, "home.ideas") && !crate::prefs::off(&a.world.set, "home.from", "What is playing");
+        if a.world.has(Mode::Playing) && (a.mode == Mode::Playing || home_card) {
             a.ask_players();
         }
+    }
+
+    fn forget(&self, a: &mut App) {
+        a.tools.playing.list = Vec::new();
     }
 
     fn beat(&self) -> Option<u32> {

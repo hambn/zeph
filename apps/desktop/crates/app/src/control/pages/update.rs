@@ -70,7 +70,7 @@ impl ControlApp {
                 r.icon = Some(Icon::Line(Glyph::Restart, Color(0xc8f0f2f6)));
                 rows.push(r);
             }
-            v.push(Group { title: "Models that read pictures".into(), rows });
+            v.push(Group { title: "OCR models".into(), rows });
         }
         if let Some(src) = &self.facts.source {
             let news = state(&self.built, "Asks the place the source came from, with git", "There is nothing newer", Do::CheckSource, |Commits(said, n)| {

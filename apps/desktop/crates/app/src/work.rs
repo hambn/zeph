@@ -101,4 +101,10 @@ impl Work {
     pub fn finished(&self) -> Vec<Done> {
         self.done.1.try_iter().collect()
     }
+
+    /// Drop idle lane senders so background worker threads exit and free their
+    /// stacks/arenas while the launcher is closed. Lanes respawn on demand.
+    pub fn retire(&mut self) {
+        self.lanes = [const { None }; 4];
+    }
 }

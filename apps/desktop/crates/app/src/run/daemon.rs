@@ -2,11 +2,13 @@
 //! itself when it is told to.
 
 use super::{fail, fonts};
+use crate::desk;
 use crate::here::{self, Client};
 use crate::here::door::{self, Door};
 use crate::item::{Mode, named};
 use crate::launcher::{App, view};
 use crate::load::{self, Meter};
+use crate::prefs;
 use engine::folders;
 use engine::settings::Settings;
 use host::{Event, Frame, Host, Shape};
@@ -15,8 +17,8 @@ use std::time::{Duration, Instant};
 
 /// How long a launcher that is not to stay goes on after it is closed.
 const LINGER: Duration = Duration::from_secs(2);
-/// How long after it is closed its memory is given back.
-const SETTLES: Duration = Duration::from_secs(10);
+/// How long after it is closed before idle cgroup memory limits lock in.
+const SETTLES: Duration = Duration::from_secs(1);
 
 struct Launcher {
     // First, so that they are the first to go: who waits for the end of this
@@ -46,8 +48,13 @@ pub fn run(first: Option<&str>) {
     let fonts = fonts();
     let waker = host.waker();
     let mut app = App::new(fonts, Arc::new(move || waker.wake()));
-    app.warm();
+    app.world.unload_apps();
+    app.kit.fonts.release();
+    app.kit.work.retire();
     sys::trim_memory();
+    if first.is_none() {
+        desk::system().limit_memory(prefs::memory_bytes(&app.world.set, "memory.idle"));
+    }
 
     let mut l = Launcher { door, figures, host, app, size: 1.0, times: Times { on: std::env::var_os("ZEPH_TIMES").is_some(), asked: None, painted: None, last: None } };
     let mut commands: Vec<(String, String)> = first.map(|c| (c.to_string(), door::token())).into_iter().collect();
@@ -72,10 +79,18 @@ pub fn run(first: Option<&str>) {
         if std::mem::take(&mut l.app.gives_back) && !l.host.visible() {
             trim = trim.or(Some(Instant::now()));
         }
-        // Not at once: whoever opens it again soon would wait for it all.
+        // Once settled after closing, finish retiring threads/models, trim
+        // heap pages, and enforce the hard idle cgroup memory limit.
         if trim.is_some_and(|t| t <= Instant::now()) {
             trim = None;
-            sys::trim_memory();
+            if !l.host.visible() {
+                l.app.kit.work.retire();
+                crate::models::hub().clear();
+                sys::trim_memory();
+                desk::system().limit_memory(prefs::memory_bytes(&l.app.world.set, "memory.idle"));
+            } else {
+                sys::trim_memory();
+            }
         }
         if l.host.visible() && l.app.dirty && l.host.ready() {
             l.draw();
@@ -132,7 +147,11 @@ impl Launcher {
         match verb {
             "hide" if self.host.visible() => self.app.put_aside(),
             "hide" => {}
-            "reload" => self.app.reload(),
+            "reload" => {
+                self.app.reload();
+                let key = if self.host.visible() { "memory.active" } else { "memory.idle" };
+                desk::system().limit_memory(prefs::memory_bytes(&self.app.world.set, key));
+            }
             "keys" => here::hold_keys(&self.door),
             "forget" => self.app.forget(mode),
             // One that nobody can type into is not what they want to be rid of.
@@ -160,6 +179,9 @@ impl Launcher {
     fn show(&mut self, mode: Mode, token: &str) {
         let (host, app) = (&mut self.host, &mut self.app);
         app.freshen();
+        // Lift the idle cgroup memory cap before allocating the Wayland surface
+        // and UI caches so opening the launcher is never constrained by idle limits.
+        desk::system().limit_memory(prefs::memory_bytes(&app.world.set, "memory.active"));
         app.set_blurs(host.blurs());
         self.size = app.skin.size;
         host.no_blur = !app.skin.blur;

@@ -1,8 +1,8 @@
 //! The steps with weights: filters over pictures and products of tables.
 
-use crate::mat::{Packed, alone, mul};
-use crate::net::Spare;
-use crate::table::Table;
+use super::mat::{Packed, alone, mul};
+use super::net::Spare;
+use super::table::Table;
 
 /// Where a filter goes: its size, how far it moves each time, and how far it
 /// begins before the picture.

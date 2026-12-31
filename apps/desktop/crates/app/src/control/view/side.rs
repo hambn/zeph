@@ -18,8 +18,13 @@ pub fn nav_face(a: &ControlApp, n: Nav) -> (&'static str, Glyph, Color, bool) {
     match n {
         Nav::Prefs(i) => {
             let p = &a.pages[i];
-            (p.name, p.glyph, p.color, p.mode.and_then(|m| m.about()).is_none_or(|m| a.on(&prefs::switch(m))))
+            let enabled = p.mode.and_then(|m| m.about()).is_none_or(|m| {
+                a.on(&prefs::switch(m)) && (m.mode != crate::item::Mode::Ocr || a.on(crate::models::OCR_ENABLED))
+            });
+            (p.name, p.glyph, p.color, enabled)
         }
+        Nav::Models => ("OCR", Glyph::Scan, Color::rgb(0x34d399), a.on(crate::models::OCR_ENABLED)),
+        Nav::Browse => ("Browse", Glyph::Globe, Color::rgb(0x5aa9ff), true),
         Nav::Extensions => ("Extensions", Glyph::Puzzle, Color::rgb(0x4cc38a), true),
         Nav::Setup => ("Zeph", Glyph::Gear, quiet, true),
         Nav::Shortcuts => ("Shortcuts", Glyph::Keyboard, Color::rgb(0x8ab4ff), true),

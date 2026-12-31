@@ -1,7 +1,7 @@
 //! How bright the screens are, and what is on them.
 
 use crate::windows::client::{Picture, api::*};
-use host::system::Outcome;
+use host::system::{Capture, Outcome};
 use std::ptr::{null, null_mut};
 use sys::windows::{Handle, Owned, wide};
 
@@ -16,6 +16,12 @@ unsafe extern "system" {
     fn EnumDisplayMonitors(dc: Handle, clip: *const Rect, f: unsafe extern "system" fn(Handle, Handle, *const Rect, isize) -> i32, l: isize) -> i32;
     fn PrintWindow(h: Handle, dc: Handle, how: u32) -> i32;
     fn GetWindowRect(h: Handle, r: *mut Rect) -> i32;
+    fn GetSystemMetrics(index: i32) -> i32;
+}
+
+#[link(name = "gdi32", kind = "raw-dylib")]
+unsafe extern "system" {
+    fn BitBlt(dst: Handle, x: i32, y: i32, w: i32, h: i32, src: Handle, sx: i32, sy: i32, rop: u32) -> i32;
 }
 
 #[link(name = "dxva2", kind = "raw-dylib")]
@@ -113,4 +119,41 @@ pub fn preview(window: &str) -> Option<(usize, usize, Vec<u32>)> {
     let px: Vec<u32> = p.pixels().chunks(row).skip(top).take(h).flat_map(|r| r[left..left + w].iter().map(|c| c | 0xff00_0000)).collect();
     // Some draw in ways that leave nothing here.
     px.iter().any(|c| c & 0xff_ffff != 0).then_some((w, h, px))
+}
+
+/// Capture the full virtual screen as ARGB pixels.
+pub fn capture_screen() -> Outcome<Option<Capture>> {
+    const SM_XVIRTUALSCREEN: i32 = 76;
+    const SM_YVIRTUALSCREEN: i32 = 77;
+    const SM_CXVIRTUALSCREEN: i32 = 78;
+    const SM_CYVIRTUALSCREEN: i32 = 79;
+    const SRCCOPY: u32 = 0x00CC_0020;
+    let (x, y, w, h) = unsafe {
+        (
+            GetSystemMetrics(SM_XVIRTUALSCREEN),
+            GetSystemMetrics(SM_YVIRTUALSCREEN),
+            GetSystemMetrics(SM_CXVIRTUALSCREEN),
+            GetSystemMetrics(SM_CYVIRTUALSCREEN),
+        )
+    };
+    if w <= 0 || h <= 0 {
+        return Err("no screen found".into());
+    }
+    let Some(mut p) = Picture::new((w, h)) else {
+        return Err("could not allocate capture buffer".into());
+    };
+    let screen_dc = unsafe { GetDC(0) };
+    if screen_dc == 0 {
+        return Err("could not read the screen".into());
+    }
+    let ok = unsafe { BitBlt(p.dc, 0, 0, w, h, screen_dc, x, y, SRCCOPY) } != 0;
+    unsafe {
+        ReleaseDC(0, screen_dc);
+        GdiFlush();
+    }
+    if !ok {
+        return Err("screen capture failed".into());
+    }
+    let px: Vec<u32> = p.pixels().iter().map(|c| c | 0xff00_0000).collect();
+    Ok(Some(Capture::Pixels(w as usize, h as usize, px)))
 }

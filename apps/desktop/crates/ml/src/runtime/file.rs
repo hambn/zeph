@@ -1,7 +1,7 @@
 //! Reading a network from its file. ONNX files are in the format of protocol
 //! buffers: fields with a number, one after the other, in any order.
 
-use crate::table::Table;
+use super::table::Table;
 
 /// A field: a number, or bytes, which may be fields again.
 enum Field<'a> {

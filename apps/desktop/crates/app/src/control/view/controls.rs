@@ -84,7 +84,7 @@ pub(super) fn button_width(a: &mut ControlApp, b: &Button) -> f32 {
 pub(super) fn segments(a: &mut ControlApp, p: &prefs::Pref) -> Option<Vec<f32>> {
     let Kind::Choice(all) = p.kind else { return None };
     let v: Vec<f32> = all.iter().map(|t| a.kit.fonts.width(t, 13.0, Weight::Medium) + 24.0).collect();
-    (all.len() <= 4 && v.iter().sum::<f32>() < 330.0).then_some(v)
+    (all.len() <= 4 && v.iter().sum::<f32>() < 390.0).then_some(v)
 }
 
 pub(super) fn button(a: &mut ControlApp, c: &mut Canvas, r: Rect, b: &Button, view: Rect) {

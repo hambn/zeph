@@ -15,8 +15,24 @@ pub use unix::*;
 #[cfg(windows)]
 pub use windows::shared::*;
 
+use std::path::PathBuf;
 use std::process::{Child, Command, Stdio};
 use std::sync::Mutex;
+
+/// Isolation policy applied inside short-lived worker processes (OCR, indexing,
+/// media decoding) so untrusted inputs cannot escape their allowed paths,
+/// touch the network, or exhaust memory.
+#[derive(Clone, Debug, Default)]
+pub struct Sandbox {
+    /// Paths the worker may read (files or directory trees).
+    pub read_only: Vec<PathBuf>,
+    /// Paths the worker may read and write (directory trees or files).
+    pub read_write: Vec<PathBuf>,
+    /// Hard virtual address-space cap in bytes (`0` = no limit).
+    pub max_memory_bytes: u64,
+    /// Whether TCP network connections are permitted.
+    pub allow_network: bool,
+}
 
 /// Run a program to its end, with nothing to read and nothing shown. Whether it went well.
 pub fn quietly(cmd: &mut Command) -> bool {

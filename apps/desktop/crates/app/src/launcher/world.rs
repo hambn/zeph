@@ -61,9 +61,17 @@ impl World {
 
     /// Read the apps again if some came or went.
     pub fn look_at_apps(&mut self) {
-        if apps::stamp() != self.apps_stamp {
+        if self.apps.is_empty() || apps::stamp() != self.apps_stamp {
             self.read_apps();
         }
+    }
+
+    /// Drop cached application entries while the launcher is closed to keep
+    /// idle memory under the cap; reloaded on the next open.
+    pub fn unload_apps(&mut self) {
+        self.apps = Vec::new();
+        self.names = Vec::new();
+        self.apps_stamp = None;
     }
 
     pub fn read_settings(&mut self) {

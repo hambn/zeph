@@ -4,7 +4,8 @@ use super::power::LOGIN;
 use super::said;
 use crate::linux::bus::{Bus, V, options, s};
 use crate::linux::desktops;
-use host::system::Outcome;
+use host::system::{Capture, Outcome};
+use std::process::{Command, Stdio};
 
 /// Every screen that can, to this many hundredths.
 pub fn brightness(percent: u32) -> Outcome<()> {
@@ -41,4 +42,93 @@ pub fn pick_color() -> Outcome<Option<u32>> {
             return Ok(if ok { m.body.get(1).and_then(|r| r.get("color")).and_then(rgb) } else { None });
         }
     }
+}
+
+/// Capture the current screen as PNG bytes.
+pub fn capture_screen() -> Outcome<Option<Capture>> {
+    // 1. Wayland wlroots (Hyprland, Sway, niri): grim outputs PNG directly to stdout.
+    if let Ok(out) = Command::new("grim").args(["-t", "png", "-"]).stdin(Stdio::null()).stderr(Stdio::null()).output()
+        && out.status.success()
+        && !out.stdout.is_empty()
+    {
+        return Ok(Some(Capture::Encoded(out.stdout)));
+    }
+
+    let tmp = std::env::temp_dir().join(format!("zeph-capture-{}.png", std::process::id()));
+    let tmp_str = tmp.to_string_lossy().into_owned();
+    let read_tmp = || -> Option<Vec<u8>> {
+        let data = std::fs::read(&tmp).ok().filter(|b| !b.is_empty());
+        let _ = std::fs::remove_file(&tmp);
+        data
+    };
+
+    // 2. KDE Plasma Spectacle (background, no notification, fullscreen).
+    if Command::new("spectacle").args(["-b", "-n", "-f", "-o", &tmp_str]).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success()) {
+        if let Some(b) = read_tmp() {
+            return Ok(Some(Capture::Encoded(b)));
+        }
+    }
+
+    // 3. XDG Desktop Portal Screenshot (works on Plasma, GNOME and others).
+    if let Ok(res) = portal_screenshot() {
+        return Ok(res.map(Capture::Encoded));
+    }
+
+    // 4. Fallback CLI tools for GNOME / X11.
+    for (bin, args) in [("gnome-screenshot", &["-f", tmp_str.as_str()][..]), ("scrot", &[tmp_str.as_str()][..])] {
+        if Command::new(bin).args(args).stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status().is_ok_and(|s| s.success()) {
+            if let Some(b) = read_tmp() {
+                return Ok(Some(Capture::Encoded(b)));
+            }
+        }
+    }
+
+    let _ = std::fs::remove_file(&tmp);
+    Err("could not capture the screen (no portal, grim, spectacle, or screenshot tool responded)".into())
+}
+
+fn portal_screenshot() -> Outcome<Option<Vec<u8>>> {
+    let mut b = Bus::session().map_err(said)?;
+    b.listen("type='signal',interface='org.freedesktop.portal.Request',member='Response'").map_err(said)?;
+    const PORTAL: &str = "org.freedesktop.portal.Desktop";
+    let opts = options(vec![("interactive", V::Bool(false)), ("modal", V::Bool(false))]);
+    let r = b.call(PORTAL, "/org/freedesktop/portal/desktop", "org.freedesktop.portal.Screenshot", "Screenshot", &[s(""), opts]);
+    let request = r.map_err(|_| "this desktop offers no screenshot portal".to_string())?.first().map(|v| v.str().to_string()).unwrap_or_default();
+    loop {
+        let m = b.signal(30_000).map_err(said)?;
+        if m.member == "Response" && m.path == request {
+            let ok = m.body.first().and_then(|v| v.num()) == Some(0.0);
+            if !ok {
+                return Ok(None);
+            }
+            let Some(uri) = m.body.get(1).and_then(|r| r.get("uri")).map(|v| v.str().to_string()) else {
+                return Err("the screenshot portal returned no image".into());
+            };
+            let path = decode_file_uri(&uri);
+            let bytes = std::fs::read(&path).map_err(|e| e.to_string())?;
+            if path.starts_with("/tmp/") {
+                let _ = std::fs::remove_file(&path);
+            }
+            return Ok(Some(bytes));
+        }
+    }
+}
+
+fn decode_file_uri(uri: &str) -> String {
+    let raw = uri.strip_prefix("file://").unwrap_or(uri);
+    let mut out = Vec::with_capacity(raw.len());
+    let b = raw.as_bytes();
+    let mut i = 0;
+    while i < b.len() {
+        if b[i] == b'%' && i + 2 < b.len() {
+            if let Some(hex) = std::str::from_utf8(&b[i + 1..i + 3]).ok().and_then(|s| u8::from_str_radix(s, 16).ok()) {
+                out.push(hex);
+                i += 3;
+                continue;
+            }
+        }
+        out.push(b[i]);
+        i += 1;
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }

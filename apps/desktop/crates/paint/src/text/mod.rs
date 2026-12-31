@@ -101,6 +101,8 @@ impl Fonts {
 
     /// Free what can be made again.
     pub fn release(&mut self) {
+        self.cache = HashMap::new();
+        self.pixels = Vec::new();
         self.pictures = HashMap::new();
         self.picture_bytes = 0;
         for f in &self.faces {

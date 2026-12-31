@@ -174,3 +174,113 @@ fn words_of_another_version_do_no_harm() {
     }
     assert!(a.at == at && a.scroll.at == 0.0 && a.floating.0 > 0);
 }
+
+#[test]
+fn models_page_orders_downloaded_recommended_and_separate_browse_page() {
+    let Some(mut a) = app() else { return };
+    a.go(Nav::Models);
+    let groups = a.groups();
+    let titles: Vec<&str> = groups.iter().map(|g| g.title.as_str()).collect();
+    assert_eq!(titles[0], "Downloaded");
+    assert!(titles.contains(&"Recommended"));
+    assert!(!titles.contains(&"Browse"), "Browse should live on its own Models → Browse page");
+    let rec_i = titles.iter().position(|t| *t == "Recommended").unwrap();
+    for r in &groups[rec_i].rows {
+        assert_eq!(r.tag, "", "recommended list should not repeat the Recommended pill tag");
+    }
+
+    // Dedicated Models → Browse page uses segmented Source picker and verified compatible models.
+    a.go(Nav::Browse);
+    let bgroups = a.groups();
+    assert_eq!(bgroups[0].title, "Find models");
+    assert!(bgroups[0].rows.iter().any(|r| r.title == "Source" && matches!(r.control, Control::Pick(_))));
+    assert!(bgroups[1].title.starts_with("Popular compatible models"));
+    assert!(bgroups[1].rows.iter().any(|r| r.tag == "Verified"));
+
+    // Global OCR master switch disables OCR everywhere.
+    a.set = Settings::read("models.ocr = no\nfiles.pictures = yes\nclipboard.ocr = yes\n");
+    a.at = Nav::Models;
+    assert!(a.sleeping(), "Models → OCR should sleep when globally disabled");
+    assert!(!prefs::modes(&a.set).iter().any(|m| m.mode == Mode::Ocr), "OCR tool hidden when OCR disabled");
+    let files_i = a.pages.iter().position(|p| p.mode == Some(Mode::Files)).unwrap();
+    a.at = Nav::Prefs(files_i);
+    let fgroups = a.groups();
+    assert_eq!(fgroups[2].title, "OCR");
+    assert_eq!(fgroups[2].rows[0].title, "OCR is disabled");
+}
+
+#[test]
+fn tool_pages_have_controls_section_and_clean_ocr_sections() {
+    let Some(mut a) = app() else { return };
+    for (i, page) in a.pages.iter().enumerate() {
+        if page.mode.is_none() {
+            continue;
+        }
+        a.at = Nav::Prefs(i);
+        let groups = a.groups();
+        assert_eq!(groups[0].title, "Controls", "{} should begin with Controls", page.name);
+        let control_titles: Vec<&str> = groups[0].rows.iter().map(|r| r.title.as_str()).collect();
+        assert!(control_titles.contains(&"Shortcut"), "{} missing Shortcut in Controls", page.name);
+        assert!(control_titles.contains(&"Keywords"), "{} missing Keywords in Controls", page.name);
+        assert!(control_titles.len() <= 3, "{} leaked non-control rows into Controls: {:?}", page.name, control_titles);
+    }
+
+    // Files: Controls, Search and indexing, and unified OCR section.
+    let files_i = a.pages.iter().position(|p| p.mode == Some(Mode::Files)).unwrap();
+    a.at = Nav::Prefs(files_i);
+    a.set = Settings::read("files.pictures = no\n");
+    let groups = a.groups();
+    let titles: Vec<&str> = groups.iter().map(|g| g.title.as_str()).collect();
+    assert_eq!(titles, ["Controls", "Search and indexing", "OCR"]);
+    assert!(groups[1].rows.iter().all(|r| !r.title.contains("OCR")));
+    assert_eq!(groups[2].rows.len(), 1);
+    assert_eq!(groups[2].rows[0].title, "Search text with OCR");
+
+    // When OCR is enabled on Files, all OCR options + models live inside the same OCR section.
+    a.set = Settings::read("files.pictures = yes\n");
+    let groups = a.groups();
+    let titles: Vec<&str> = groups.iter().map(|g| g.title.as_str()).collect();
+    assert_eq!(titles[..3], ["Controls", "Search and indexing", "OCR"]);
+    let ocr_titles: Vec<&str> = groups[2].rows.iter().map(|r| r.title.as_str()).collect();
+    assert!(ocr_titles.contains(&"Search text with OCR"));
+    assert!(ocr_titles.contains(&"When to run OCR"));
+    assert!(ocr_titles.contains(&"File types for OCR"));
+    assert!(ocr_titles.contains(&"Video frame sampling"));
+    assert!(ocr_titles.len() >= 5, "models or manage row should live in the same OCR section: {:?}", ocr_titles);
+
+    // Resources page exposes Idle (10 MB default) and Active (Unlimited default) memory limits.
+    a.at = Nav::Load;
+    let load_groups = a.groups();
+    let limits = load_groups.iter().find(|g| g.title == "Memory limits").expect("Memory limits section");
+    let lim_titles: Vec<&str> = limits.rows.iter().map(|r| r.title.as_str()).collect();
+    assert_eq!(lim_titles, ["Idle memory limit", "Active memory limit"]);
+    assert_eq!(prefs::memory_bytes(&Settings::default(), "memory.idle"), Some(10 * 1024 * 1024));
+    assert_eq!(prefs::memory_bytes(&Settings::default(), "memory.active"), None);
+    assert_eq!(prefs::get(&Settings::default(), "files.ocr_when"), "Only in Files");
+
+    // Clipboard: Controls, History, and unified OCR section.
+    let clip_i = a.pages.iter().position(|p| p.mode == Some(Mode::Clipboard)).unwrap();
+    a.at = Nav::Prefs(clip_i);
+    a.set = Settings::read("clipboard.ocr = yes\n");
+    let groups = a.groups();
+    let titles: Vec<&str> = groups.iter().map(|g| g.title.as_str()).collect();
+    assert_eq!(titles, ["Controls", "History", "OCR"]);
+    let clip_ocr: Vec<&str> = groups[2].rows.iter().map(|r| r.title.as_str()).collect();
+    assert!(clip_ocr.contains(&"Search text with OCR"));
+    assert!(clip_ocr.len() >= 2);
+}
+
+#[test]
+fn general_pages_render_every_pref_in_named_sections() {
+    let Some(mut a) = app() else { return };
+    for (i, page) in a.pages.iter().enumerate() {
+        if page.mode.is_some() {
+            continue;
+        }
+        a.at = Nav::Prefs(i);
+        let groups = a.groups();
+        assert!(groups.iter().all(|g| !g.title.is_empty()), "{} should have named sections", page.name);
+        let rendered: usize = groups.iter().map(|g| g.rows.len()).sum();
+        assert_eq!(rendered, page.prefs.len(), "{} lost or duplicated prefs", page.name);
+    }
+}

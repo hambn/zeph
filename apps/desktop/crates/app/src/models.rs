@@ -8,17 +8,57 @@ use engine::settings::Settings;
 use engine::{dirs, time};
 use std::path::PathBuf;
 
-/// Whether pictures are read.
+/// Global master switch for OCR across Files, Clipboard, and the OCR tool.
+pub const OCR_ENABLED: &str = "models.ocr";
+/// Whether OCR indexing in Files is enabled.
 pub const ON: &str = "files.pictures";
-/// The models that do it, of those that are here.
+/// The OCR models used by Files, of those that are downloaded.
 pub const CHOSEN: &str = "files.models";
+/// The OCR models used by the standalone OCR tool.
+pub const OCR_MODELS: &str = "ocr.models";
+/// The OCR models used by Clipboard.
+pub const CLIPBOARD_MODELS: &str = "clipboard.models";
 /// Whether better ones are fetched without being asked for.
 pub const AUTO: &str = "update.models";
 
 const DAY: u64 = 86400;
 
 pub fn chosen(s: &Settings) -> Vec<String> {
-    prefs::list(s, CHOSEN).into_iter().map(String::from).collect()
+    chosen_for(s, CHOSEN)
+}
+
+pub fn chosen_for(s: &Settings, key: &str) -> Vec<String> {
+    prefs::list(s, key).into_iter().map(String::from).collect()
+}
+
+/// Whether OCR is globally enabled in `Models → OCR`.
+pub fn ocr_enabled(s: &Settings) -> bool {
+    prefs::on(s, OCR_ENABLED)
+}
+
+/// Resolve downloaded OCR model folders for a specific tool setting key,
+/// falling back to `files.models` and then any downloaded OCR model if empty.
+pub fn folders_for(s: &Settings, key: &str) -> Vec<PathBuf> {
+    if !ocr_enabled(s) {
+        return Vec::new();
+    }
+    let ids = chosen_for(s, key);
+    let mut folders = models::chosen(OCR, &ids.iter().map(String::as_str).collect::<Vec<_>>());
+    if folders.is_empty() && key != CHOSEN {
+        let fallback = chosen(s);
+        folders = models::chosen(OCR, &fallback.iter().map(String::as_str).collect::<Vec<_>>());
+    }
+    if folders.is_empty() {
+        let ready: Vec<String> = models::downloaded(OCR).into_iter().map(|m| m.id).collect();
+        folders = models::chosen(OCR, &ready.iter().map(String::as_str).collect::<Vec<_>>());
+    }
+    folders
+}
+
+/// Shared process-wide ML hub so Files, OCR tool, and Clipboard reuse loaded models.
+pub fn hub() -> &'static ml::Hub {
+    static HUB: ml::Hub = ml::Hub::new();
+    &HUB
 }
 
 /// Use a model or not. One that does all by itself takes the place of another

@@ -56,6 +56,7 @@ impl Default for Listing {
 
 impl App {
     pub fn enter(&mut self, mode: Mode) {
+        let prev = self.mode;
         if mode != Mode::Home {
             load::opened(mode);
         }
@@ -63,6 +64,9 @@ impl App {
         self.back = None;
         self.picks.clear();
         self.mode = if mode == Mode::Graph { Mode::Maths } else { mode };
+        if prev == Mode::Files && self.mode != Mode::Files && crate::prefs::get(&self.world.set, "files.ocr_when") == "Only in Files" {
+            crate::run::worker::stop_index();
+        }
         self.came = None;
         self.tab = (mode == Mode::Graph) as usize;
         self.field.set("");

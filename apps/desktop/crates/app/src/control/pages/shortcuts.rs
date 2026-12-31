@@ -94,6 +94,17 @@ impl ControlApp {
                 v.push(Group { title: page.name.into(), rows });
             }
         }
+        if !self.on(crate::models::OCR_ENABLED) {
+            if let Some(p) = prefs::pref(crate::models::OCR_ENABLED) {
+                n += 1;
+                v.push(Group { title: "Models".into(), rows: vec![self.row_of(p)] });
+            }
+        }
+        let rows: Vec<Row> = self.memory_limits().rows.into_iter().filter(|r| r.reset.is_some()).collect();
+        n += rows.len();
+        if !rows.is_empty() {
+            v.push(Group { title: "Resources".into(), rows });
+        }
         let rows: Vec<Row> = self.update().into_iter().flat_map(|g| g.rows).filter(|r| r.reset.is_some()).collect();
         n += rows.len();
         if !rows.is_empty() {

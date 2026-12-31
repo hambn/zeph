@@ -1,7 +1,7 @@
 //! From how likely each point of a picture is in the middle of a line to where
 //! the lines are.
 
-use crate::line::Line;
+use super::line::Line;
 
 /// A point is in a line from here on, and a line is one from there on.
 const POINT: u8 = 51;

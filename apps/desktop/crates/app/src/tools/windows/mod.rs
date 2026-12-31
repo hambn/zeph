@@ -94,4 +94,9 @@ impl Tool for Windows {
     fn empty(&self, _: &App, typed: bool) -> Option<&'static str> {
         (!typed).then_some("No open windows")
     }
+
+    fn forget(&self, a: &mut App) {
+        a.tools.windows.open = Vec::new();
+        a.tools.windows.taken.clear();
+    }
 }

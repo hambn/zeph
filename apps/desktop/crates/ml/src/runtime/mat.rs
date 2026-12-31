@@ -24,7 +24,7 @@ macro_rules! wide {
                 fn eight($($a: $t),*) {
                     run::<true>($($a),*)
                 }
-                if $crate::mat::fast() {
+                if $crate::runtime::mat::fast() {
                     // Safe: the processor was just asked.
                     return unsafe { eight($($a),*) };
                 }

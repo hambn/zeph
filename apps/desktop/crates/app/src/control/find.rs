@@ -42,6 +42,8 @@ fn page_words(n: Nav, name: &str) -> &'static str {
     match n {
         Nav::Setup => "install setup repair uninstall remove launcher background autostart",
         Nav::Shortcuts => "hotkeys keybindings keyboard",
+        Nav::Models => "models ml ai machine learning ocr enable disable downloaded recommended neural network",
+        Nav::Browse => "browse models huggingface hugging face modelscope paddleocr search download compatible onnx",
         Nav::Extensions => "plugins addons add-ons scripts",
         Nav::Load => "memory ram processor cpu disk usage performance speed",
         Nav::Data => "privacy history clipboard cache forget clear delete backup settings file json jsonc config dotfiles folders models path location move",
@@ -64,8 +66,13 @@ fn setting_words(key: &str) -> &'static str {
         "home.layout" => "left right side column panel move position place order swap actions",
         "home.resume" => "resume continue remember last state reopen restore session",
         "home.suggest" => "actions",
-        "files.pictures" => "ocr text recognition images photos screenshots videos films scans scanned pdf read recognize",
-        "update.models" => "ocr automatic",
+        "files.pictures" => "ocr text recognition images photos screenshots videos films frames fps sampling adaptive scans scanned pdf word office epub types read recognize",
+        "files.ocr_when" => "ocr background indexing active open idle files only when",
+        "files.ocr_kinds" => "ocr pictures videos pdf documents word powerpoint excel epub",
+        "files.video_ocr" => "ocr video film frames fps sampling adaptive",
+        "memory.idle" => "ram memory limit hard cap closed idle background 10mb cgroup",
+        "memory.active" => "ram memory limit hard cap open active unlimited",
+        "update.models" => "ocr models automatic",
         "update.channel" => "channel beta stable nightly early preview",
         "home.power" | "home.buttons" => "actions power session",
         _ => "",
@@ -237,13 +244,24 @@ impl ControlApp {
                 if let Some(m) = page.mode.and_then(|m| m.about()) {
                     v.push((m.words.to_string(), self.tool_row(m)));
                 }
-                v.extend(page.prefs.iter().map(|p| {
-                    let more = match p.kind {
-                        Kind::Choice(c) => c.join(" "),
-                        _ => String::new(),
-                    };
-                    (format!("{more} {}", setting_words(p.key)), self.row_of(p))
-                }));
+                let files_ocr = self.on(crate::models::ON);
+                v.extend(
+                    page.prefs
+                        .iter()
+                        .filter(|p| files_ocr || !matches!(p.key, "files.ocr_when" | "files.ocr_kinds" | "files.video_ocr"))
+                        .map(|p| {
+                            let more = match p.kind {
+                                Kind::Choice(c) => c.join(" "),
+                                _ => String::new(),
+                            };
+                            (format!("{more} {}", setting_words(p.key)), self.row_of(p))
+                        }),
+                );
+                if page.mode == Some(Mode::Files) && files_ocr {
+                    v.extend(self.tool_model_rows(crate::models::CHOSEN).into_iter().map(|r| ("OCR".into(), r)));
+                } else if page.mode == Some(Mode::Clipboard) && self.on("clipboard.ocr") {
+                    v.extend(self.tool_model_rows(crate::models::CLIPBOARD_MODELS).into_iter().map(|r| ("OCR".into(), r)));
+                }
                 if let Some(f) = page.mode.and_then(tools::of) {
                     v.extend(all(f.settings(self)));
                 }
@@ -261,12 +279,15 @@ impl ControlApp {
                 v.extend(help::KEYS.iter().chain(help::FIRST).map(|&(name, keys, what)| ("In the launcher".into(), Row::new(name, what, Control::None).below(Below::Grid(vec![(name, keys)])))));
                 v
             }
+            Nav::Models => all(self.models_page()).collect(),
+            Nav::Browse => all(self.browse_page()).collect(),
             Nav::Extensions => all(self.extensions()).collect(),
             Nav::Data => all(self.data()).collect(),
             Nav::Update => all(self.update()).collect(),
             Nav::About => all(self.about()).collect(),
-            // Figures that move, and settings that are found already.
-            Nav::Load | Nav::Changed => Vec::new(),
+            Nav::Load => all(vec![self.memory_limits()]).collect(),
+            // Settings that are found already.
+            Nav::Changed => Vec::new(),
         }
     }
 

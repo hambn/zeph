@@ -1,9 +1,9 @@
 //! The steps that only move numbers, or take the middle or most of some.
 
-use crate::every::{Two, both, into};
-use crate::net::Spare;
-use crate::ops::{Way, picture};
-use crate::table::{Data, Table, every};
+use super::every::{Two, both, into};
+use super::net::Spare;
+use super::ops::{Way, picture};
+use super::table::{Data, Table, every};
 use std::sync::Arc;
 
 /// Which one a negative number means, counted from the end.

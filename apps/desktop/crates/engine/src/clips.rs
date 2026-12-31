@@ -21,6 +21,8 @@ pub struct Clip {
     pub kind: Kind,
     /// The text, or as much of it as is needed to find it by. For a picture, its mark.
     pub text: String,
+    /// Recognized OCR text for copied pictures or files (kept in `<id>.ocr`).
+    pub ocr: String,
     /// Bytes in all, when there is more in a file.
     pub size: usize,
 }
@@ -92,7 +94,12 @@ impl Clips {
             };
             if let (Ok(id), Ok(time), Ok(size)) = (id.parse(), time.parse(), size.parse()) {
                 c.next = c.next.max(id + 1);
-                c.list.push(Clip { id, time, pinned: pin == "1", kind, text: unescape(text), size });
+                let ocr = if matches!(kind, Kind::Image | Kind::Files) {
+                    std::fs::read_to_string(dir().join(format!("{id}.ocr"))).unwrap_or_default()
+                } else {
+                    String::new()
+                };
+                c.list.push(Clip { id, time, pinned: pin == "1", kind, text: unescape(text), ocr, size });
             }
         }
         c
@@ -127,7 +134,7 @@ impl Clips {
             self.list.insert(0, c);
             return id;
         }
-        let c = Clip { id: self.next, time: time::now(), pinned: false, kind, text, size };
+        let c = Clip { id: self.next, time: time::now(), pinned: false, kind, text, ocr: String::new(), size };
         self.next += 1;
         if let Some(b) = body {
             make_dir();
@@ -189,6 +196,21 @@ impl Clips {
         dir().join(format!("{}.{}", c.id, if c.kind == Kind::Image { "png" } else { "txt" }))
     }
 
+    /// Store recognized OCR text for a picture or file clip.
+    pub fn set_ocr(&mut self, id: u64, text: String) {
+        let trimmed: String = text.trim().chars().take(32_000).collect();
+        if let Some(c) = self.list.iter_mut().find(|c| c.id == id) {
+            c.ocr = trimmed.clone();
+            let path = dir().join(format!("{id}.ocr"));
+            if trimmed.is_empty() {
+                let _ = std::fs::remove_file(path);
+            } else {
+                make_dir();
+                let _ = dirs::write(&path, trimmed.as_bytes());
+            }
+        }
+    }
+
     /// All of a clip's text.
     pub fn full(&self, c: &Clip) -> String {
         if c.kind != Kind::Image && c.size > c.text.len() { std::fs::read_to_string(self.path(c)).unwrap_or_else(|_| c.text.clone()) } else { c.text.clone() }
@@ -208,6 +230,7 @@ impl Clips {
             if c.kind == Kind::Image || c.size > c.text.len() {
                 let _ = std::fs::remove_file(self.path(&c));
             }
+            let _ = std::fs::remove_file(dir().join(format!("{id}.ocr")));
             self.dirty = true;
         }
     }

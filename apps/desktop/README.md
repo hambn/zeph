@@ -81,6 +81,7 @@ Type to search apps, then places, then everything else. `?` in an empty field, o
 | Apps | Ctrl+P | |
 | Files | Ctrl+F | |
 | Clipboard | Ctrl+B | `;` |
+| OCR | Ctrl+R | |
 | Windows | Ctrl+W | `>` |
 | Emoji | Ctrl+E | `:` |
 | Translate | Ctrl+T | |
@@ -251,8 +252,7 @@ Clipboard history and what it learns about your use stay in `~/.config/zeph/data
 | `paint` | Shapes, glass, fonts, text, SVG, PNG, JPEG, WebP and GIF |
 | `pages` | Drawing the pages of PDFs: their fonts, colours and pictures, within limits of time and memory |
 | `film` | Playing H.264 videos from MP4 and Matroska files, without sound |
-| `nets` | Running neural networks from ONNX files, on the processor |
-| `ocr` | Finding and reading the text in a picture with them |
+| `ml` | Unified local machine learning runtime (ONNX on CPU), model hub, and OCR pipeline |
 | `engine` | Search, files, maths, conversion, colours, emoji, clipboard history: everything that needs no window |
 | `host` | What the app asks of a desktop (windows, input) and of a system (players, sound, power, keys) |
 | `platform` | Those answers, a folder for each system. `linux/` is Wayland and D-Bus: `client/` is the window and its input, `bus/` is D-Bus, `services/` is what Linux desktops share, `desktops/` what KDE, GNOME or Hyprland does its own way. `windows/` has `client/` and `services/` too |

@@ -97,6 +97,12 @@ impl System for Pretend {
         real().own_scope(pid, name);
     }
 
+    fn limit_memory(&self, bytes: Option<u64>) {
+        if !pretending() {
+            real().limit_memory(bytes);
+        }
+    }
+
     fn reveal(&self, _: &[String], _: &str) -> bool {
         true
     }

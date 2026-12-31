@@ -1,6 +1,6 @@
 //! Everything the launcher knows, with no idea of how it is shown.
 
-mod alike;
+pub mod alike;
 pub mod apps;
 pub mod clips;
 pub mod colors;

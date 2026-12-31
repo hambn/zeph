@@ -1,8 +1,4 @@
 [package]
-name = "ocr"
+name = "ml"
 version.workspace = true
 edition.workspace = true
-
-[dependencies]
-nets = { workspace = true }
-

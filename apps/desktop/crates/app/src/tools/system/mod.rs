@@ -66,17 +66,28 @@ impl Tool for System {
         a.tools.system.panels.heap() * 2
     }
 
+    fn enter(&self, a: &mut App) {
+        a.load_panels();
+    }
+
     fn typed(&self, a: &mut App, text: &str) {
-        if a.mode == Mode::Home && list::ENDS.iter().any(|p| text.to_lowercase().starts_with(p)) {
-            a.read_processes();
+        if a.mode == Mode::Home {
+            if !text.is_empty() && crate::prefs::on(&a.world.set, "system.home") {
+                a.load_panels();
+            }
+            if list::ENDS.iter().any(|p| text.to_lowercase().starts_with(p)) {
+                a.read_processes();
+            }
         }
     }
 
     fn forget(&self, a: &mut App) {
-        a.tools.system.processes = Vec::new();
+        a.tools.system.clear();
     }
 
     fn shown(&self, a: &mut App) {
-        a.load_panels();
+        if a.mode == Mode::System || a.world.usage.keys("panel:").next().is_some() {
+            a.load_panels();
+        }
     }
 }

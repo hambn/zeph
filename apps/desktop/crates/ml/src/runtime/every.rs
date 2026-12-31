@@ -1,6 +1,6 @@
 //! What is done to each number by itself.
 
-use crate::mat::wide;
+use super::mat::wide;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum One {

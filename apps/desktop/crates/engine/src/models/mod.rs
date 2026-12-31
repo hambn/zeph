@@ -4,17 +4,21 @@
 //! Which there are is in `models.json`. It is built in, and a newer one may be
 //! fetched from where Zeph is published, so that better models can be had
 //! without a new version. A model counts only as it was tried: by its digests.
-//! Folders that somebody made by hand, with the same files in them, count too.
+//! Folders that somebody made by hand, or downloaded from Browse sources,
+//! count too.
+
+pub mod browse;
+pub use browse::{Remote, SOURCES};
 
 use crate::json::Json;
 use crate::{dirs, folders, net, os, sha256};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-/// Those that find text in pictures.
+/// Those that find text in pictures, videos and documents.
 pub const OCR: &str = "ocr";
 
-const BUILT_IN: &str = include_str!("models.json");
+pub(crate) const BUILT_IN: &str = include_str!("../models.json");
 /// Another place can be named while building, to try this without publishing.
 const PLACE: &str = match option_env!("ZEPH_MODELS") {
     Some(place) => place,
@@ -23,16 +27,16 @@ const PLACE: &str = match option_env!("ZEPH_MODELS") {
 /// What this version can run. A model that needs more is not offered.
 const ABLE: f64 = 1.0;
 /// More than any model should ever be.
-const MOST: u64 = 512 << 20;
+pub(crate) const MOST: u64 = 512 << 20;
 /// In the folder of each that was fetched: what it was then.
-const MADE: &str = "made";
+pub(crate) const MADE: &str = "made";
 
 #[derive(Clone, Debug, PartialEq)]
-struct Part {
-    name: String,
-    url: String,
-    size: u64,
-    digest: String,
+pub(crate) struct Part {
+    pub(crate) name: String,
+    pub(crate) url: String,
+    pub(crate) size: u64,
+    pub(crate) digest: String,
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -42,12 +46,14 @@ pub struct Model {
     pub id: String,
     pub name: String,
     pub about: String,
+    /// Where it came from ("Recommended", "Hugging Face · PaddleOCR", "Local", …).
+    pub source: String,
     /// Whether it does well alone. The others add to one of these.
     pub base: bool,
     recommended: bool,
     languages: Vec<String>,
-    /// None for one that somebody put there by hand.
-    parts: Vec<Part>,
+    /// Empty for one downloaded from Browse or placed there by hand.
+    pub(crate) parts: Vec<Part>,
 }
 
 /// One that should be fetched, and which one it takes the place of.
@@ -57,9 +63,15 @@ pub struct Change {
     pub from: Option<String>,
 }
 
-/// Every model that there is of a kind, the best to begin with first.
+/// Every model that there is of a kind: recommended ones plus downloaded/local ones.
 pub fn all(kind: &str) -> Vec<Model> {
     Shelf::new(kind).all()
+}
+
+/// Only the models of `kind` that are downloaded and ready on disk.
+pub fn downloaded(kind: &str) -> Vec<Model> {
+    let s = Shelf::new(kind);
+    s.all().into_iter().filter(|m| s.has(&m.id)).collect()
 }
 
 /// Those to begin with: the best one for all, and those for other letters that
@@ -102,18 +114,39 @@ impl Model {
         self.languages.iter().any(|l| mine.contains(l))
     }
 
-    /// How much is fetched for it.
+    /// How much is fetched for it, or its actual size on disk if installed from Browse/local.
     pub fn size(&self) -> u64 {
-        self.parts.iter().map(|p| p.size).sum()
+        if !self.parts.is_empty() {
+            self.parts.iter().map(|p| p.size).sum()
+        } else {
+            self.disk_size()
+        }
+    }
+
+    /// Total bytes on disk in this model's folder.
+    pub fn disk_size(&self) -> u64 {
+        fs::read_dir(self.folder())
+            .into_iter()
+            .flatten()
+            .flatten()
+            .filter_map(|e| e.metadata().ok())
+            .filter(|m| m.is_file())
+            .map(|m| m.len())
+            .sum()
     }
 
     pub fn folder(&self) -> PathBuf {
         Shelf::new(&self.kind).dir.join(&self.id)
     }
 
-    /// Whether it can be fetched again.
+    /// Whether it is part of the built-in/curated Recommended catalog.
     pub fn is_known(&self) -> bool {
         !self.parts.is_empty()
+    }
+
+    /// Whether it was downloaded from an online Browse registry (has `meta.json`).
+    pub fn is_browsed(&self) -> bool {
+        !self.is_known() && !self.source.is_empty() && self.source != "Local"
     }
 
     /// Fetch it, and say how much came by now. Ends when that says no. It is
@@ -126,8 +159,12 @@ impl Model {
     }
 
     pub fn remove(&self) -> std::io::Result<()> {
-        // Somebody's own can not be fetched again.
-        if self.is_known() { fs::remove_dir_all(self.folder()) } else { crate::files::trash(&dirs::text(&self.folder())) }
+        // Known or browsed models can be fetched again; manually placed ones go to trash.
+        if self.is_known() || self.is_browsed() {
+            fs::remove_dir_all(self.folder())
+        } else {
+            crate::files::trash(&dirs::text(&self.folder()))
+        }
     }
 }
 
@@ -155,7 +192,7 @@ fn version(text: &str) -> f64 {
     Json::read(text).and_then(|j| j.get("version").num()).unwrap_or(0.0)
 }
 
-fn read(text: &str, kind: &str) -> Vec<Model> {
+pub(crate) fn read(text: &str, kind: &str) -> Vec<Model> {
     let Some(j) = Json::read(text) else { return Vec::new() };
     let mut v: Vec<Model> = j.get(kind).list().iter().filter_map(|m| model(m, kind)).collect();
     v.sort_by_key(|m| (!m.base, !m.recommended));
@@ -171,32 +208,42 @@ fn model(j: &Json, kind: &str) -> Option<Model> {
         let p = Part { name: f.get("name").str().into(), url: f.get("url").str().into(), size: f.get("size").num()? as u64, digest: f.get("sha256").str().to_lowercase() };
         (plain(&p.name) && p.name != MADE && p.url.starts_with("https://") && p.digest.len() == 64).then_some(p)
     }).collect();
-    let m = Model { kind: kind.into(), id: j.get("id").str().into(), name: j.get("name").str().into(), about: j.get("about").str().into(), base: yes("base"), recommended: yes("recommended"), languages: words("languages"), parts: parts? };
+    let m = Model {
+        kind: kind.into(),
+        id: j.get("id").str().into(),
+        name: j.get("name").str().into(),
+        about: j.get("about").str().into(),
+        source: "Recommended".into(),
+        base: yes("base"),
+        recommended: yes("recommended"),
+        languages: words("languages"),
+        parts: parts?,
+    };
     let good = plain(&m.id) && !m.name.is_empty() && !m.parts.is_empty() && m.size() <= MOST && j.get("needs").num().unwrap_or(1.0) <= ABLE;
     good.then_some(m)
 }
 
 /// The models of one kind that are known and that are here.
-struct Shelf {
+pub(crate) struct Shelf {
     kind: String,
-    dir: PathBuf,
+    pub(crate) dir: PathBuf,
     list: Vec<Model>,
     mine: Vec<String>,
 }
 
 impl Shelf {
-    fn new(kind: &str) -> Shelf {
+    pub(crate) fn new(kind: &str) -> Shelf {
         let kept = fs::read_to_string(folders::now(folders::MODELS).join("models.json")).unwrap_or_default();
         let text = if version(&kept) > version(BUILT_IN) { &kept } else { BUILT_IN };
         let dir = if kind == OCR { folders::now(folders::OCR) } else { folders::now(folders::MODELS).join(kind) };
         Shelf { kind: kind.into(), dir, list: read(text, kind), mine: os::languages::mine() }
     }
 
-    fn has(&self, id: &str) -> bool {
+    pub(crate) fn has(&self, id: &str) -> bool {
         is_model(&self.dir.join(id))
     }
 
-    /// Those of the list, and those that somebody put there.
+    /// Those of the list, and those that were downloaded from Browse or put there by hand.
     fn all(&self) -> Vec<Model> {
         let mut v = self.list.clone();
         // What fits the languages here comes before the others of its sort.
@@ -205,8 +252,10 @@ impl Shelf {
         own.retain(|n| !n.starts_with('.') && !n.contains(',') && !v.iter().any(|m| m.id == *n));
         own.sort();
         v.extend(own.into_iter().map(|id| {
-            let base = self.dir.join(&id).join("find.onnx").is_file();
-            Model { kind: self.kind.clone(), name: id.clone(), id, about: "One that you put there".into(), base, recommended: false, languages: Vec::new(), parts: Vec::new() }
+            let folder = self.dir.join(&id);
+            let base = folder.join("find.onnx").is_file();
+            let (name, about, source) = browse::read_meta(&folder).unwrap_or_else(|| (id.clone(), "One that you put there".into(), "Local".into()));
+            Model { kind: self.kind.clone(), name, id, about, source, base, recommended: false, languages: Vec::new(), parts: Vec::new() }
         }));
         v
     }
@@ -282,7 +331,7 @@ impl Shelf {
     }
 
     /// Take a part from another model that has the same one.
-    fn alike(&self, p: &Part, to: &Path) -> bool {
+    pub(crate) fn alike(&self, p: &Part, to: &Path) -> bool {
         let others = fs::read_dir(&self.dir).into_iter().flatten().flatten().filter(|e| self.made(&e.file_name().to_string_lossy()).is_some_and(|m| m.lines().any(|l| l == p.digest)));
         others.map(|e| e.path().join(&p.name)).any(|f| digest(&f).is_ok_and(|d| d == p.digest) && fs::copy(&f, to).is_ok())
     }
@@ -295,7 +344,7 @@ fn is_model(dir: &Path) -> bool {
     ["read.onnx", "signs.yml"].iter().all(|f| dir.join(f).is_file())
 }
 
-fn digest(p: &Path) -> std::io::Result<String> {
+pub(crate) fn digest(p: &Path) -> std::io::Result<String> {
     Ok(sha256::hex(&sys::Map::file(p)?))
 }
 

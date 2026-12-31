@@ -17,6 +17,10 @@ use std::rc::Rc;
 pub enum Nav {
     /// One of `pages`.
     Prefs(usize),
+    /// Machine learning models: OCR (and future STT/TTS).
+    Models,
+    /// Dedicated multi-source browser for Zeph-compatible models.
+    Browse,
     Extensions,
     /// Where it lives, its keys and the other launchers.
     Setup,
@@ -86,9 +90,15 @@ pub enum Do {
     /// Fetch the recommended models, or this one, and use them.
     GetBest,
     GetModel(String),
+    /// Download a verified Zeph-compatible model discovered via Browse.
+    GetRemote(String),
+    /// Run a live online search in Browse, or reset back to curated models.
+    BrowseSearch,
+    BrowseClear,
     /// End that.
     Halt,
-    UseModel(String, bool),
+    /// Toggle a downloaded model for a specific tool's setting key.
+    UseToolModel(&'static str, String, bool),
     DropModel(String),
     /// The same as with versions, for those that are used.
     CheckModels,

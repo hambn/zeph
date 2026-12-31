@@ -24,6 +24,10 @@ unsafe extern "C" {
     fn malloc_trim(pad: usize) -> c_int;
     fn mallopt(param: c_int, value: c_int) -> c_int;
     fn setpriority(which: c_int, who: u32, prio: c_int) -> c_int;
+    fn prctl(option: c_int, arg2: u64, arg3: u64, arg4: u64, arg5: u64) -> c_int;
+    fn setrlimit(resource: c_int, rlim: *const RLimit) -> c_int;
+    fn open(path: *const c_char, flags: c_int, ...) -> c_int;
+    fn close(fd: c_int) -> c_int;
     fn syscall(num: c_long, ...) -> c_long;
     fn kill(pid: c_int, sig: c_int) -> c_int;
     fn clock_gettime(clock: c_int, out: *mut [i64; 2]) -> c_int;
@@ -89,6 +93,158 @@ pub fn tune_memory() {
 /// Give freed heap pages back to the system.
 pub fn trim_memory() {
     unsafe { malloc_trim(64 * 1024) };
+}
+
+#[repr(C)]
+struct RLimit {
+    cur: u64,
+    max: u64,
+}
+
+/// Apply OS-level resource caps, `NO_NEW_PRIVS`, and Linux Landlock filesystem
+/// + network isolation to the current worker process. Best-effort on kernels
+/// without Landlock so workers always degrade gracefully.
+pub fn sandbox_worker(policy: &crate::Sandbox) -> bool {
+    // 1. Disable core dumps and cap virtual memory when requested.
+    let zero = RLimit { cur: 0, max: 0 };
+    unsafe { setrlimit(4, &zero) }; // RLIMIT_CORE
+    if policy.max_memory_bytes > 0 {
+        let lim = RLimit { cur: policy.max_memory_bytes, max: policy.max_memory_bytes };
+        unsafe { setrlimit(9, &lim) }; // RLIMIT_AS
+    }
+
+    // 2. Prevent privilege escalation (also required before Landlock).
+    const PR_SET_NO_NEW_PRIVS: c_int = 38;
+    if unsafe { prctl(PR_SET_NO_NEW_PRIVS, 1, 0, 0, 0) } != 0 {
+        return false;
+    }
+
+    #[cfg(target_os = "linux")]
+    {
+        apply_landlock(policy)
+    }
+    #[cfg(not(target_os = "linux"))]
+    {
+        let _ = policy;
+        true
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn apply_landlock(policy: &crate::Sandbox) -> bool {
+    use std::os::unix::ffi::OsStrExt;
+
+    const SYS_LANDLOCK_CREATE_RULESET: c_long = 444;
+    const SYS_LANDLOCK_ADD_RULE: c_long = 445;
+    const SYS_LANDLOCK_RESTRICT_SELF: c_long = 446;
+    const LANDLOCK_CREATE_RULESET_VERSION: u32 = 1;
+    const LANDLOCK_RULE_PATH_BENEATH: u32 = 1;
+
+    const FS_EXECUTE: u64 = 1 << 0;
+    const FS_WRITE_FILE: u64 = 1 << 1;
+    const FS_READ_FILE: u64 = 1 << 2;
+    const FS_READ_DIR: u64 = 1 << 3;
+    const FS_REMOVE_DIR: u64 = 1 << 4;
+    const FS_REMOVE_FILE: u64 = 1 << 5;
+    const FS_MAKE_CHAR: u64 = 1 << 6;
+    const FS_MAKE_DIR: u64 = 1 << 7;
+    const FS_MAKE_REG: u64 = 1 << 8;
+    const FS_MAKE_SOCK: u64 = 1 << 9;
+    const FS_MAKE_FIFO: u64 = 1 << 10;
+    const FS_MAKE_BLOCK: u64 = 1 << 11;
+    const FS_MAKE_SYM: u64 = 1 << 12;
+    const FS_REFER: u64 = 1 << 13;
+    const FS_TRUNCATE: u64 = 1 << 14;
+
+    const NET_BIND_TCP: u64 = 1 << 0;
+    const NET_CONNECT_TCP: u64 = 1 << 1;
+
+    const O_PATH_CLOEXEC: c_int = 0x200000 | 0x80000;
+
+    #[repr(C)]
+    struct RulesetAttr {
+        handled_access_fs: u64,
+        handled_access_net: u64,
+    }
+
+    #[repr(C, packed)]
+    struct PathBeneath {
+        allowed_access: u64,
+        parent_fd: c_int,
+    }
+
+    let abi = unsafe { syscall(SYS_LANDLOCK_CREATE_RULESET, std::ptr::null::<c_void>(), 0usize, LANDLOCK_CREATE_RULESET_VERSION) };
+    if abi < 1 {
+        return false;
+    }
+
+    let mut handled_fs = FS_EXECUTE
+        | FS_WRITE_FILE
+        | FS_READ_FILE
+        | FS_READ_DIR
+        | FS_REMOVE_DIR
+        | FS_REMOVE_FILE
+        | FS_MAKE_CHAR
+        | FS_MAKE_DIR
+        | FS_MAKE_REG
+        | FS_MAKE_SOCK
+        | FS_MAKE_FIFO
+        | FS_MAKE_BLOCK
+        | FS_MAKE_SYM;
+    if abi >= 2 {
+        handled_fs |= FS_REFER;
+    }
+    if abi >= 3 {
+        handled_fs |= FS_TRUNCATE;
+    }
+    let handled_net = if abi >= 4 && !policy.allow_network { NET_BIND_TCP | NET_CONNECT_TCP } else { 0 };
+
+    let attr = RulesetAttr { handled_access_fs: handled_fs, handled_access_net: handled_net };
+    let attr_size = if abi >= 4 { size_of::<RulesetAttr>() } else { size_of::<u64>() };
+    let ruleset = unsafe { syscall(SYS_LANDLOCK_CREATE_RULESET, &attr as *const RulesetAttr, attr_size, 0u32) } as c_int;
+    if ruleset < 0 {
+        return false;
+    }
+
+    let file_ro = FS_READ_FILE;
+    let dir_ro = FS_READ_FILE | FS_READ_DIR;
+    let file_rw = (FS_READ_FILE | FS_WRITE_FILE | FS_TRUNCATE) & handled_fs;
+    let dir_rw = (FS_READ_FILE | FS_READ_DIR | FS_WRITE_FILE | FS_REMOVE_DIR | FS_REMOVE_FILE | FS_MAKE_DIR | FS_MAKE_REG | FS_MAKE_SYM | FS_REFER | FS_TRUNCATE) & handled_fs;
+
+    let add = |p: &Path, writable: bool| {
+        let Ok(cpath) = CString::new(p.as_os_str().as_bytes()) else { return };
+        let fd = unsafe { open(cpath.as_ptr(), O_PATH_CLOEXEC) };
+        if fd < 0 {
+            return;
+        }
+        let is_dir = p.is_dir();
+        let allowed = match (is_dir, writable) {
+            (true, true) => dir_rw,
+            (true, false) => dir_ro,
+            (false, true) => file_rw,
+            (false, false) => file_ro,
+        };
+        let rule = PathBeneath { allowed_access: allowed, parent_fd: fd };
+        unsafe {
+            syscall(SYS_LANDLOCK_ADD_RULE, ruleset, LANDLOCK_RULE_PATH_BENEATH, &rule as *const PathBeneath, 0u32);
+            close(fd);
+        }
+    };
+
+    // Always allow read-only access to standard runtime/system paths if present.
+    for sys_dir in ["/usr", "/lib", "/lib64", "/etc", "/proc/self", "/sys/class/power_supply", "/dev/null"] {
+        add(Path::new(sys_dir), false);
+    }
+    for p in &policy.read_only {
+        add(p, false);
+    }
+    for p in &policy.read_write {
+        add(p, true);
+    }
+
+    let ok = unsafe { syscall(SYS_LANDLOCK_RESTRICT_SELF, ruleset, 0u32) } == 0;
+    unsafe { close(ruleset) };
+    ok
 }
 
 /// Run the calling thread only when nothing else wants the processor.

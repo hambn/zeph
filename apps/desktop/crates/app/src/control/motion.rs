@@ -11,10 +11,13 @@ use std::time::Instant;
 pub const SAID: f32 = 2.6;
 
 impl ControlApp {
-    /// Whether the tool of this page is turned off.
+    /// Whether the tool or model capability of this page is turned off.
     pub fn sleeping(&self) -> bool {
         match self.at {
-            Nav::Prefs(i) => self.pages[i].mode.and_then(|m| m.about()).is_some_and(|m| !self.on(&prefs::switch(m))),
+            Nav::Prefs(i) => self.pages[i].mode.and_then(|m| m.about()).is_some_and(|m| {
+                !self.on(&prefs::switch(m)) || (m.mode == crate::item::Mode::Ocr && !self.on(crate::models::OCR_ENABLED))
+            }),
+            Nav::Models => !self.on(crate::models::OCR_ENABLED),
             _ => false,
         }
     }

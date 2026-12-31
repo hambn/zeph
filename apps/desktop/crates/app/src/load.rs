@@ -133,7 +133,7 @@ pub fn report(a: &App) -> String {
         let helped = if i == slot(Mode::Files) { engine::files::helped() } else { 0 };
         s += &format!("slot\t{i}\t{}\t{}\t{}\n", TOOK[i].load(Relaxed) + helped, OPENED[i].load(Relaxed), b[i]);
     }
-    s + &format!("letters\t{}\npictures\t{}\n", a.kit.fonts.bytes(), a.kit.pics.bytes())
+    s + &format!("letters\t{}\npictures\t{}\nmodels\t{}\n", a.kit.fonts.bytes(), a.kit.pics.bytes(), crate::models::hub().bytes())
 }
 
 #[cfg(test)]

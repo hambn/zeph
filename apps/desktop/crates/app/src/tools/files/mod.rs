@@ -1,7 +1,7 @@
 //! Files and folders: recent ones, search and walking through them.
 
 pub mod acts;
-mod eyes;
+pub mod eyes;
 pub mod filters;
 pub mod help;
 mod index;
@@ -12,7 +12,6 @@ mod search;
 mod state;
 pub use state::State;
 
-use crate::control::{ControlApp, Group};
 use crate::help::Page;
 use crate::help::demo::Scene;
 use crate::item::{About, Mode};
@@ -38,6 +37,13 @@ pub const ABOUT: About = About {
     what: "Recent files, search and folders",
 };
 
+fn ocr_kinds() -> Vec<String> {
+    ["Pictures", "Videos", "PDFs", "Documents"].map(String::from).into()
+}
+
+pub const VIDEO_OCR_MODES: &[&str] = &["Adaptive", "Thorough (1 fps)", "Balanced (every 2s)", "Fast (every 5s)", "Off"];
+pub const OCR_WHEN_MODES: &[&str] = &["Only in Files", "While Zeph is open", "Always in background"];
+
 #[rustfmt::skip]
 const PREFS: &[Pref] = prefs! {
     "files.words" "Keywords" "Typed before a space on the first page" Text("f, file, files"), "f, file, files, find";
@@ -45,8 +51,11 @@ const PREFS: &[Pref] = prefs! {
     "files.refresh" "Look for new files" "So that they are found at once, also while Zeph is closed. Never on battery then, and only when nothing else needs the computer" Choice(&["Every 10 minutes", "Every hour", "Every day", "Only while in use"]), "Every 10 minutes";
     "files.details" "Search details" "Who made it, its title, when a photo was taken and with what: read from music, pictures, videos and documents beforehand, and kept on this computer" Switch, "yes";
     "files.inside" "Search inside files" "After names, look for the words in texts and documents. Files are read only while you search, and nothing is sent anywhere" Choice(&["Everywhere", "Only in Files", "Never"]), "Everywhere";
-    "files.pictures" "Search text in pictures" "Also in films and in scanned documents. A model reads them once, beforehand: slowly, never on battery, and only when nothing else needs the computer. Nothing is sent anywhere" Switch, "no";
-    "files.models" "Models that read pictures" "Those that are used, of the ones that were downloaded" Text("quick"), "quick";
+    "files.pictures" "Search text with OCR" "Read text in pictures, videos, scanned PDFs and office documents. Never runs on battery" Switch, "no";
+    "files.ocr_when" "When to run OCR" "Only in Files stops OCR when you leave Files or close Zeph. While Zeph is open stops when closed" Choice(OCR_WHEN_MODES), "Only in Files";
+    "files.ocr_kinds" "File types for OCR" "Which kinds of files OCR reads during indexing" Many(ocr_kinds), "";
+    "files.video_ocr" "Video frame sampling" "How often video frames are read. Adaptive: 1 fps under 30 min, every 2s up to 1 hour, every 4s up to 2 hours, every 6s longer" Choice(VIDEO_OCR_MODES), "Adaptive";
+    "files.models" "OCR models for Files" "Those that are used for file indexing, of the ones that were downloaded" Text("quick"), "quick";
     "files.home" "In every search" "Files among the results of the first page" Switch, "yes";
 };
 
@@ -85,7 +94,16 @@ impl Tool for Files {
         if files::leave_out(&prefs::list(&a.world.set, "files.skip")) && a.world.opened > 0 {
             a.index();
         }
-        if eyes::follow(&a.world.set) && a.world.opened > 0 {
+        let ocr_on = crate::models::ocr_enabled(&a.world.set) && prefs::on(&a.world.set, crate::models::ON);
+        let ocr_when = prefs::get(&a.world.set, "files.ocr_when");
+        if !crate::models::ocr_enabled(&a.world.set) {
+            crate::run::worker::stop_index();
+            crate::run::worker::stop_ocr();
+            crate::models::hub().clear();
+            eyes::follow(&a.world.set);
+        } else if !ocr_on || (ocr_when == "Only in Files" && a.mode != Mode::Files) {
+            crate::run::worker::stop_index();
+        } else if eyes::follow(&a.world.set) && a.world.opened > 0 && (a.mode == Mode::Files || ocr_when == "Always in background") {
             a.follow(refresh::every(a));
         }
         // Words that were taken out of documents are of no use then.
@@ -114,11 +132,22 @@ impl Tool for Files {
         true
     }
 
-    fn settings(&self, s: &ControlApp) -> Vec<Group> {
-        s.readers()
+    fn enter(&self, a: &mut App) {
+        refresh::refresh_recent(a);
+        refresh::refresh_index(a);
     }
 
     fn shown(&self, a: &mut App) {
-        refresh::refresh(a);
+        let need_recent = a.mode == Mode::Files
+            || (a.world.has(Mode::Files)
+                && (prefs::on(&a.world.set, "home.recent") && !prefs::off(&a.world.set, "home.kinds", "Files")
+                    || prefs::on(&a.world.set, "home.ideas") && !prefs::off(&a.world.set, "home.from", "Downloads")));
+        if need_recent {
+            refresh::refresh_recent(a);
+        }
+    }
+
+    fn forget(&self, a: &mut App) {
+        a.tools.files.forget_lists();
     }
 }

@@ -40,14 +40,20 @@ impl ControlApp {
         None
     }
 
+    pub(in crate::control) fn memory_limits(&self) -> Group {
+        let rows: Vec<Row> = ["memory.idle", "memory.active"].into_iter().filter_map(prefs::pref).map(|p| self.row_of(p)).collect();
+        Group { title: "Memory limits".into(), rows }
+    }
+
     pub(in crate::control) fn load(&self) -> Vec<Group> {
+        let limits = self.memory_limits();
         let Some(s) = &self.watch.last else {
             let r = if self.looked.is_some() && !self.looking {
                 Row::line(Glyph::Bolt, "Not running", "Zeph does not wait in the background, so it takes nothing").button("Open", Do::Show)
             } else {
                 Row::line(Glyph::Clock, "Looking…", "")
             };
-            return vec![Group { title: String::new(), rows: vec![r] }];
+            return vec![Group { title: String::new(), rows: vec![r] }, limits];
         };
         let quiet = Color::rgb(0x8a94a3);
         let accent = self.kit.accent;
@@ -57,20 +63,21 @@ impl ControlApp {
 
         let now = self.watch.cpu.back().copied().unwrap_or(0.0);
         let most = self.watch.memory.iter().fold(0.0f32, |a, b| a.max(*b));
-        let memory = Row::line(Glyph::Stack, "Memory", format!("With its window while that is open. The most in the last minute was {}.", size(most as u64)))
+        let memory = Row::line(Glyph::Stack, "Memory", format!("Launcher process (PSS, including shared libraries). Peak in the last minute: {}.", size(most as u64)))
             .value(size(s.all.memory))
             .below(Below::Chart(self.watch.memory.iter().copied().collect(), 32e6, accent));
         let cpu = Row::line(Glyph::Bolt, "Processor", format!("{} of work since it started {} ago, {} of one core on average", secs(s.all.cpu as f32), span(s.all.age), part(s.all.cpu / s.all.age.max(1.0))))
             .value(part(now as f64))
             .below(Below::Chart(self.watch.cpu.iter().copied().collect(), 0.1, Color::rgb(0x34c77b)));
         let disk = Row::line(Glyph::Folder, "On the disk", format!("The program is {}. Names of files, covers and pages take {}, settings and history {}{}.", size(self.facts.program), size(self.facts.cache), size(self.facts.kept), if self.facts.models > 0 { format!(", models {}", size(self.facts.models)) } else { String::new() })).value(size(self.facts.program + self.facts.cache + self.facts.kept + self.facts.models));
-        let window = Row::line(Glyph::Gear, "This window", "Only while it is open").value(size(s.here.memory));
+        let window = Row::line(Glyph::Gear, "This window", "Only while Settings is open (System Monitor adds this to the launcher above)").value(size(s.here.memory));
 
         let on: Vec<&About> = item::MODES.iter().filter(|m| self.on(&prefs::switch(m))).collect();
         // What the memory holds: the largest by name, the rest together.
         let mut held: Vec<(String, u64, Color)> = on.iter().map(|m| (m.name.to_string(), s.of(m.mode).bytes, m.color)).collect();
         held.push(("Letters".into(), s.letters, Color::rgb(0xd5dae2)));
         held.push(("Icons and pictures".into(), s.pictures, Color::rgb(0xff7eb6)));
+        held.push(("ML models".into(), s.models, Color::rgb(0x34d399)));
         held.sort_by_key(|h| std::cmp::Reverse(h.1));
         let told: u64 = held.iter().map(|h| h.1).sum();
         let mut parts: Vec<_> = held.into_iter().filter(|h| h.1 > 0).take(5).collect();
@@ -125,6 +132,7 @@ impl ControlApp {
         }
         vec![
             Group { title: String::new(), rows: vec![memory, cpu, disk, window] },
+            limits,
             Group { title: String::new(), rows: vec![holds] },
             Group { title: "Work by tool, since it started".into(), rows },
             Group { title: "Beside the other launchers".into(), rows: others },

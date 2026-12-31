@@ -37,6 +37,8 @@ pub enum Hit {
     More,
     /// The drawing of a function, to drag about.
     Plot,
+    /// Interactive OCR image canvas (crop / drag-select text boxes).
+    OcrCanvas,
     /// The day drawn on one side of the clocks.
     Ruler(usize),
     /// A picture, to look at closely or to move about.
@@ -124,6 +126,7 @@ impl App {
         host.cursor(match h {
             Some(Hit::Field) => Cursor::Text,
             Some(Hit::Plot) => if self.pointer.pressed == Some(Hit::Plot) { Cursor::Grab } else { Cursor::Cross },
+            Some(Hit::OcrCanvas) => Cursor::Cross,
             _ if matches!(self.pointer.pressed, Some(Hit::Ruler(_))) => Cursor::Grab,
             Some(Hit::Solid | Hit::Beside) | None => Cursor::Arrow,
             _ => Cursor::Hand,
@@ -241,7 +244,7 @@ impl App {
             Hit::Photo => self.click_viewer(twice),
             Hit::Beside => self.back(),
             Hit::Track => self.seek_viewer(),
-            Hit::Plot | Hit::Ruler(_) => {
+            Hit::Plot | Hit::Ruler(_) | Hit::OcrCanvas => {
                 let at = self.pointer.at.unwrap_or_default();
                 self.drag(&h, at, at);
             }

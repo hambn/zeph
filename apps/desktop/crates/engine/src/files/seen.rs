@@ -38,7 +38,7 @@ fn is_film(end: &str) -> bool {
 
 /// Documents with pictures in them.
 fn holder(end: &str) -> bool {
-    matches!(end, "docx" | "docm" | "pptx" | "pptm" | "ppsx" | "xlsx" | "xlsm" | "odt" | "odp" | "ods")
+    matches!(end, "docx" | "docm" | "pptx" | "pptm" | "ppsx" | "xlsx" | "xlsm" | "odt" | "odp" | "ods" | "epub")
 }
 
 /// What there is to look at in a file.
@@ -66,7 +66,11 @@ impl Sight {
 pub fn pictures_in(path: &str, each: &mut dyn FnMut(Vec<u8>) -> bool) {
     let Some((mut f, m)) = text::open(path) else { return };
     let Some(mut zip) = Zip::open(&mut f, m.len()) else { return };
-    let is = |n: &str| (n.contains("/media/") || n.starts_with("Pictures/")) && [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp"].iter().any(|e| n.to_ascii_lowercase().ends_with(e));
+    let is = |n: &str| {
+        let l = n.to_ascii_lowercase();
+        let in_dir = l.contains("/media/") || l.starts_with("pictures/") || l.contains("/images/") || l.starts_with("images/") || l.contains("/image/");
+        in_dir && [".png", ".jpg", ".jpeg", ".gif", ".bmp", ".webp"].iter().any(|e| l.ends_with(e))
+    };
     let mut all: Vec<String> = zip.names().filter(|n| is(n)).map(String::from).collect();
     // The tenth comes after the ninth.
     all.sort_by_key(|n| (n.len(), n.clone()));

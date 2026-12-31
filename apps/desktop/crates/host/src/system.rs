@@ -111,6 +111,14 @@ pub struct Panel {
     pub place: (u32, String),
 }
 
+/// A captured screen image: either encoded image bytes (PNG/JPEG) or
+/// premultiplied ARGB pixels `(width, height, pixels)`.
+#[derive(Clone, Debug)]
+pub enum Capture {
+    Encoded(Vec<u8>),
+    Pixels(usize, usize, Vec<u32>),
+}
+
 /// Calls here may wait for an answer, so none belongs on the thread that draws.
 pub trait System: Sync {
     // ---- playing and sound ----
@@ -180,6 +188,8 @@ pub trait System: Sync {
 
     /// Keep a program we started apart from us, so that it does not end with us.
     fn own_scope(&self, _pid: u32, _name: &str) {}
+    /// Enforce or lift a hard OS memory limit (`None` = unlimited) on this process's own scope.
+    fn limit_memory(&self, _bytes: Option<u64>) {}
     /// A window's picture: width, height, premultiplied pixels.
     fn preview(&self, _window: &str) -> Option<(usize, usize, Vec<u32>)> {
         None
@@ -192,6 +202,11 @@ pub trait System: Sync {
 
     /// Let a colour be picked anywhere on the screen. `None` when called off.
     fn pick_color(&self) -> Outcome<Option<u32>> {
+        not_yet()
+    }
+
+    /// Capture the current screen state for cropping and OCR. `None` when cancelled.
+    fn capture_screen(&self) -> Outcome<Option<Capture>> {
         not_yet()
     }
 

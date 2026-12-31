@@ -4,7 +4,7 @@ use crate::windows::services::{files, looks, media, panels, picker, power, proce
 use crate::windows::shortcuts::Keys;
 use host::system::Panel;
 use host::keys::Shortcuts;
-use host::system::{Figures, Outcome, Player, Processes, Stream, System};
+use host::system::{Capture, Figures, Outcome, Player, Processes, Stream, System};
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -72,6 +72,10 @@ impl System for Windows {
 
     fn pick_color(&self) -> Outcome<Option<u32>> {
         picker::pick()
+    }
+
+    fn capture_screen(&self) -> Outcome<Option<Capture>> {
+        screen::capture_screen()
     }
 
     fn accent(&self) -> Option<u32> {

@@ -130,6 +130,12 @@ pub fn trim_memory() {
     }
 }
 
+/// Apply worker priority/limits on Windows.
+pub fn sandbox_worker(_policy: &crate::Sandbox) -> bool {
+    lower_priority();
+    true
+}
+
 /// Run the calling thread only when nothing else wants the processor.
 pub fn lower_priority() {
     unsafe { SetThreadPriority(GetCurrentThread(), -2) };

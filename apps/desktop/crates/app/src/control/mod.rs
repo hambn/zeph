@@ -42,7 +42,7 @@ use engine::net::releases::Release;
 use engine::{clips, dirs, folders, usage};
 use engine::extend::{self, Extension};
 use engine::library::{self, Kept};
-use engine::models::{Change, Model};
+use engine::models::{Change, Model, Remote};
 use engine::settings::Settings;
 use host::{Button as Mouse, Clip, Cursor, Event, Mods};
 use host::system::Figures;
@@ -116,12 +116,17 @@ pub struct ControlApp {
     /// What was published, and what is new where the source came from.
     pub news: News<Release>,
     pub built: News<Commits>,
-    /// The models that read pictures, and whether each is here; the ones to
+    /// The OCR models, and whether each is here; the ones to
     /// begin with, and what is newer.
     pub models: Vec<(Model, bool)>,
     pub best: Vec<String>,
     pub fresh: News<Vec<Change>>,
     getting: Option<models::Getting>,
+    /// Multi-source model browser state.
+    pub browse_results: Vec<Remote>,
+    pub browse_busy: bool,
+    pub browse_error: Option<String>,
+    pub browse_searched: bool,
     pub watch: Watch,
     /// The other launchers that run, and what they take.
     others: Vec<(String, Figures)>,
@@ -190,7 +195,9 @@ impl ControlApp {
         let tools = pages.iter().position(|p| p.mode.is_some()).unwrap_or(pages.len());
         let mut nav = vec![Nav::Setup, Nav::Prefs(0), Nav::Shortcuts];
         nav.extend((1..pages.len()).map(Nav::Prefs));
-        let parts = vec![(3, "Appearance"), (tools + 2, "Tools"), (nav.len(), "More")];
+        let models_at = nav.len();
+        nav.extend([Nav::Models, Nav::Browse]);
+        let parts = vec![(3, "Appearance"), (tools + 2, "Tools"), (models_at, "Models"), (nav.len(), "More")];
         nav.extend([Nav::Extensions, Nav::Load, Nav::Data, Nav::Update, Nav::Changed, Nav::About]);
         let _ = prefs::FAMILIES.set(fonts.families());
         let mut a = ControlApp {
@@ -239,6 +246,10 @@ impl ControlApp {
             best: Vec::new(),
             fresh: News::Unasked,
             getting: None,
+            browse_results: engine::models::browse::curated_extra(engine::models::OCR),
+            browse_busy: false,
+            browse_error: None,
+            browse_searched: false,
             watch: Watch::default(),
             others: Vec::new(),
             looked: None,

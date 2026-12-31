@@ -36,6 +36,8 @@ const PREFS: &[Pref] = prefs! {
     "clipboard.words" "Keywords" "Typed before a space on the first page" Text("b, clip, clipboard"), "b, clip, clipboard, paste";
     "clipboard.keep" "Keep" "The oldest go first; what is pinned stays" Choice(&["50", "200", "500", "1000"]), "500";
     "clipboard.images" "Pictures" "Keep copied pictures as well" Switch, "yes";
+    "clipboard.ocr" "Search text with OCR" "Read text in copied pictures and files so you can search them here" Switch, "yes";
+    "clipboard.models" "OCR models for Clipboard" "Downloaded OCR models used by Clipboard" Text(""), "";
 };
 
 pub struct Clipboard;
@@ -74,7 +76,12 @@ impl Tool for Clipboard {
 
     fn settle(&self, a: &mut App) {
         a.tools.clipboard.pictures = prefs::on(&a.world.set, "clipboard.images");
+        a.tools.clipboard.ocr = crate::models::ocr_enabled(&a.world.set) && prefs::on(&a.world.set, "clipboard.ocr");
         a.tools.clipboard.clips.keep = prefs::get(&a.world.set, "clipboard.keep").parse().unwrap_or(500);
+    }
+
+    fn enter(&self, a: &mut App) {
+        acts::backfill_ocr(a);
     }
 
     fn filtered(&self) -> bool {

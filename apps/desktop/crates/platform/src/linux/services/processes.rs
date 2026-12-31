@@ -9,7 +9,12 @@ pub fn own_scope(pid: u32, name: &str) {
     let Ok(mut b) = Bus::session() else { return };
     let name: String = name.chars().map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '_') { c } else { '_' }).collect();
     let p = |k: &str, v: V| V::Struct(vec![s(k), crate::linux::bus::var(v)]);
-    let set = vec![p("PIDs", V::Arr("u".into(), vec![V::U32(pid)])), p("Slice", s("app.slice")), p("CollectMode", s("inactive-or-failed"))];
+    let set = vec![
+        p("PIDs", V::Arr("u".into(), vec![V::U32(pid)])),
+        p("Slice", s("app.slice")),
+        p("MemoryAccounting", V::Bool(true)),
+        p("CollectMode", s("inactive-or-failed")),
+    ];
     let _ = b.call(
         "org.freedesktop.systemd1",
         "/org/freedesktop/systemd1",
@@ -19,6 +24,55 @@ pub fn own_scope(pid: u32, name: &str) {
     );
 }
 
+/// Name of our own systemd unit when it belongs exclusively to Zeph.
+fn zeph_unit() -> Option<String> {
+    let cg = std::fs::read_to_string("/proc/self/cgroup").ok()?;
+    let unit = cg.lines().next()?.rsplit('/').next()?.trim();
+    let low = unit.to_ascii_lowercase();
+    ((low.ends_with(".scope") || low.ends_with(".service")) && low.contains("zeph")).then(|| unit.to_string())
+}
+
+/// Enforce or lift a hard cgroupv2 memory ceiling (`MemoryHigh` + `MemoryMax`)
+/// on Zeph's own systemd unit. If launched outside a Zeph scope (e.g. from a
+/// terminal), creates `app-zeph-<pid>.scope` with the limit already applied so
+/// we never touch the caller's shell.
+pub fn limit_memory(bytes: Option<u64>) {
+    let lim = bytes.unwrap_or(u64::MAX);
+    let p = |k: &str, v: V| V::Struct(vec![s(k), crate::linux::bus::var(v)]);
+    let Ok(mut b) = Bus::session() else { return };
+    if let Some(unit) = zeph_unit() {
+        let props = vec![
+            p("MemoryAccounting", V::Bool(true)),
+            p("MemoryHigh", V::U64(lim)),
+            p("MemoryMax", V::U64(lim)),
+        ];
+        let _ = b.call(
+            "org.freedesktop.systemd1",
+            "/org/freedesktop/systemd1",
+            "org.freedesktop.systemd1.Manager",
+            "SetUnitProperties",
+            &[s(&unit), V::Bool(true), V::Arr("(sv)".into(), props)],
+        );
+    } else {
+        let pid = std::process::id();
+        let set = vec![
+            p("PIDs", V::Arr("u".into(), vec![V::U32(pid)])),
+            p("Slice", s("app.slice")),
+            p("MemoryAccounting", V::Bool(true)),
+            p("MemoryHigh", V::U64(lim)),
+            p("MemoryMax", V::U64(lim)),
+            p("CollectMode", s("inactive-or-failed")),
+        ];
+        let _ = b.call(
+            "org.freedesktop.systemd1",
+            "/org/freedesktop/systemd1",
+            "org.freedesktop.systemd1.Manager",
+            "StartTransientUnit",
+            &[s(&format!("app-zeph-{pid}.scope")), s("fail"), V::Arr("(sv)".into(), set), V::Arr("(sa(sv))".into(), vec![])],
+        );
+    }
+}
+
 pub fn figures(pid: i32) -> Option<Figures> {
     let read = |f: &str| std::fs::read_to_string(format!("/proc/{pid}/{f}")).ok();
     let up: f64 = std::fs::read_to_string("/proc/uptime").ok()?.split(' ').next()?.parse().ok()?;
@@ -26,9 +80,18 @@ pub fn figures(pid: i32) -> Option<Figures> {
     // The name before this can hold anything, also spaces.
     let v: Vec<&str> = stat.rsplit_once(") ")?.1.split(' ').collect();
     let n = |i: usize| v.get(i).and_then(|t| t.parse::<f64>().ok()).unwrap_or(0.0);
-    let status = read("status")?;
-    let kb = |k: &str| status.lines().find_map(|l| l.strip_prefix(k)?.split_whitespace().next()?.parse::<u64>().ok()).unwrap_or(0);
-    Some(Figures { memory: (kb("RssAnon:") + kb("RssShmem:")) * 1024, cpu: (n(11) + n(12)) / 100.0, age: up - n(19) / 100.0, threads: n(17) as u32 })
+    let kb_of = |text: &str, k: &str| text.lines().find_map(|l| l.strip_prefix(k)?.split_whitespace().next()?.parse::<u64>().ok());
+    // Proportional Set Size (Pss) matches what desktop system monitors report:
+    // private memory plus a fair share of shared libraries and mapped files.
+    let memory = read("smaps_rollup")
+        .and_then(|s| kb_of(&s, "Pss:"))
+        .or_else(|| {
+            let status = read("status")?;
+            kb_of(&status, "VmRSS:").or_else(|| Some(kb_of(&status, "RssAnon:").unwrap_or(0) + kb_of(&status, "RssShmem:").unwrap_or(0)))
+        })
+        .unwrap_or(0)
+        * 1024;
+    Some(Figures { memory, cpu: (n(11) + n(12)) / 100.0, age: up - n(19) / 100.0, threads: n(17) as u32 })
 }
 
 /// Bytes that are its own, from its `statm`.

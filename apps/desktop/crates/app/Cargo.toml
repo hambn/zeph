@@ -9,6 +9,6 @@ host.workspace = true
 paint.workspace = true
 engine.workspace = true
 film.workspace = true
-ocr.workspace = true
+ml.workspace = true
 pages.workspace = true
 platform.workspace = true

@@ -31,6 +31,13 @@ impl App {
         if !unseen || !on || !self.world.stays() || desk::pretending() {
             return None;
         }
+        // Respect the user's idle memory cap: do not spawn background workers
+        // while closed if an idle RAM cap is active and background OCR isn't
+        // explicitly opted in.
+        let idle_capped = prefs::memory_bytes(&self.world.set, "memory.idle").is_some();
+        if idle_capped && prefs::get(&self.world.set, "files.ocr_when") != "Always in background" {
+            return None;
+        }
         let now = Instant::now();
         let next = *self.tools.files.next.get_or_insert(now + FIRST);
         if now < next {
@@ -42,14 +49,15 @@ impl App {
                 self.index();
             } else {
                 // What takes long is not done more often than that.
-                self.follow(every(self).max(Duration::from_secs(3600)));
+                self.follow_background(every(self).max(Duration::from_secs(3600)));
             }
         }
         Some(every(self).as_millis() as u32)
     }
 }
 
-pub fn refresh(a: &mut App) {
+/// Lightweight refresh of recent files & places (no disk walk, no OCR).
+pub fn refresh_recent(a: &mut App) {
     a.kit.work.run(Lane::Slow, || {
         let (places, recent) = (files::places(), files::recent(40));
         let download = places.iter().find(|p| p.icon == "folder-download").and_then(|p| files::newest(&p.path));
@@ -62,6 +70,11 @@ pub fn refresh(a: &mut App) {
             }
         }) as Done)
     });
+}
+
+/// Start the isolated background indexer/OCR worker only when Files is
+/// actually entered or searched (never just from pressing Meta on Home).
+pub fn refresh_index(a: &mut App) {
     if a.world.has(Mode::Files) {
         if files::stale() {
             a.index();

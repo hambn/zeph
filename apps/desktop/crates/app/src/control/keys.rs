@@ -113,6 +113,7 @@ impl ControlApp {
                         "add.address" => self.act(Do::Fetch),
                         "add.name" => self.act(Do::Create),
                         "add.word" | "add.text" => self.act(Do::Shelve),
+                        "models.browse" => self.act(Do::BrowseSearch),
                         _ if self.drafts.contains_key(&id) => {
                             if let Some(k) = [folders::SETTINGS].iter().chain(folders::ALL).find(|k| **k == id) {
                                 self.act(Do::Place(k, false));

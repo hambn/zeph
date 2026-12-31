@@ -11,7 +11,8 @@ pub(super) mod update;
 use super::ControlApp;
 use super::parts::{Below, Control, Do, Group, Nav, Row};
 use crate::item::Mode;
-use crate::prefs::{self, Kind, Pref};
+use crate::models::{CHOSEN, CLIPBOARD_MODELS, ON};
+use crate::prefs::{self, Kind, Page, Pref};
 use crate::tools;
 
 impl ControlApp {
@@ -99,30 +100,150 @@ impl ControlApp {
         }).map(|m| m.name)
     }
 
+    /// Partition a page's settings into clean, logically separated sections.
+    fn prefs_groups(&self, page: &Page) -> Vec<Group> {
+        let mut v = Vec::new();
+        let row_by = |key: &str| page.prefs.iter().find(|p| p.key == key).map(|p| self.row_of(p));
+        let pick = |keys: &[&str]| -> Vec<Row> { keys.iter().filter_map(|k| row_by(k)).collect() };
+
+        if let Some(mode) = page.mode {
+            // 1. Every tool starts with a separate "Controls" section for shortcuts & keywords.
+            let mut controls = Vec::new();
+            if let Some(m) = mode.about() {
+                controls.push(Row::new("Shortcut", "While Zeph is open", Control::Keys(format!("Ctrl+{}", m.key.to_ascii_uppercase()))));
+                if self.keys.known && self.installed {
+                    controls.push(self.key_row(&m.id(), "Key of its own", "Opens it from anywhere".into(), None));
+                }
+            }
+            controls.extend(page.prefs.iter().filter(|p| p.key.ends_with(".words")).map(|p| self.row_of(p)));
+            if !controls.is_empty() {
+                v.push(Group { title: "Controls".into(), rows: controls });
+            }
+
+            // 2. Tool-specific sections below Controls.
+            match mode {
+                Mode::Files => {
+                    let ocr_keys = ["files.pictures", "files.ocr_when", "files.ocr_kinds", "files.video_ocr"];
+                    let search_order = ["files.home", "files.inside", "files.details", "files.refresh", "files.skip"];
+                    let mut search_rows = pick(&search_order);
+                    search_rows.extend(
+                        page.prefs
+                            .iter()
+                            .filter(|p| !p.key.ends_with(".words") && !ocr_keys.contains(&p.key) && !search_order.contains(&p.key))
+                            .map(|p| self.row_of(p)),
+                    );
+                    if !search_rows.is_empty() {
+                        v.push(Group { title: "Search and indexing".into(), rows: search_rows });
+                    }
+
+                    let ocr_rows = if !self.on(crate::models::OCR_ENABLED) {
+                        vec![Row::new("OCR is disabled", "Turn OCR back on in Models → OCR to use it here", Control::None).button("Open Models", Do::Go(Nav::Models))]
+                    } else {
+                        let mut rows = pick(&["files.pictures"]);
+                        if self.on(ON) {
+                            rows.extend(pick(&["files.ocr_when", "files.ocr_kinds", "files.video_ocr"]));
+                            rows.extend(self.tool_model_rows(CHOSEN));
+                        }
+                        rows
+                    };
+                    if !ocr_rows.is_empty() {
+                        v.push(Group { title: "OCR".into(), rows: ocr_rows });
+                    }
+                }
+                Mode::Clipboard => {
+                    let ocr_keys = ["clipboard.ocr"];
+                    let mut history_rows: Vec<Row> = page
+                        .prefs
+                        .iter()
+                        .filter(|p| !p.key.ends_with(".words") && !ocr_keys.contains(&p.key))
+                        .map(|p| self.row_of(p))
+                        .collect();
+                    if !history_rows.is_empty() {
+                        v.push(Group { title: "History".into(), rows: std::mem::take(&mut history_rows) });
+                    }
+
+                    let ocr_rows = if !self.on(crate::models::OCR_ENABLED) {
+                        vec![Row::new("OCR is disabled", "Turn OCR back on in Models → OCR to use it here", Control::None).button("Open Models", Do::Go(Nav::Models))]
+                    } else {
+                        let mut rows = pick(&["clipboard.ocr"]);
+                        if self.on("clipboard.ocr") {
+                            rows.extend(self.tool_model_rows(CLIPBOARD_MODELS));
+                        }
+                        rows
+                    };
+                    if !ocr_rows.is_empty() {
+                        v.push(Group { title: "OCR".into(), rows: ocr_rows });
+                    }
+                }
+                _ => {
+                    let rest: Vec<Row> = page.prefs.iter().filter(|p| !p.key.ends_with(".words")).map(|p| self.row_of(p)).collect();
+                    if !rest.is_empty() {
+                        let title = match mode {
+                            Mode::Apps | Mode::Web | Mode::Maths | Mode::System => "Search",
+                            Mode::Windows => "Display and search",
+                            Mode::Translate => "Translation",
+                            Mode::Dictionary => "Lookup",
+                            Mode::Convert => "Currency",
+                            Mode::Playing => "Media",
+                            _ => "Options",
+                        };
+                        v.push(Group { title: title.into(), rows: rest });
+                    }
+                }
+            }
+
+            if let Some(f) = tools::of(mode) {
+                v.extend(f.settings(self));
+            }
+        } else {
+            let sections: &[(&str, &[&str])] = match page.name {
+                "First page" => &[
+                    ("Layout", &["home.layout", "home.hint", "home.heads"]),
+                    ("The list", &["home.recent", "home.list", "home.kinds", "home.count", "home.times"]),
+                    ("Suggestions", &["home.suggest", "home.icons", "home.names", "home.order", "home.first", "home.never"]),
+                    ("Cards and buttons", &["home.ideas", "home.from", "home.power", "home.buttons"]),
+                    ("Behaviour", &["home.resume", "home.keywords", "home.commands"]),
+                ],
+                "Style and colours" => &[
+                    ("Appearance", &["look.style", "look.theme"]),
+                    ("Accent", &["look.accent", "look.own"]),
+                    ("Glass and blur", &["look.blur", "look.through"]),
+                ],
+                "Window" => &[
+                    ("Position and size", &["window.place", "window.gap", "window.size"]),
+                    ("Shape and feel", &["window.corners", "window.parts", "window.outline", "window.shadow", "window.mark", "window.motion"]),
+                ],
+                "Text" => &[("Typography", &["text.font", "text.size", "text.heavy", "text.signs"])],
+                _ => &[],
+            };
+            let mut placed = Vec::new();
+            for (title, keys) in sections {
+                let rows = pick(keys);
+                if !rows.is_empty() {
+                    placed.extend_from_slice(keys);
+                    v.push(Group { title: (*title).into(), rows });
+                }
+            }
+            let rest: Vec<Row> = page.prefs.iter().filter(|p| !placed.contains(&p.key)).map(|p| self.row_of(p)).collect();
+            if !rest.is_empty() {
+                v.push(Group { title: if v.is_empty() { String::new() } else { "Other".into() }, rows: rest });
+            }
+        }
+
+        let changed: Vec<String> = page.keys().into_iter().filter(|k| prefs::changed(&self.set, k)).collect();
+        if !changed.is_empty() {
+            let n = if changed.len() == 1 { "One thing is".to_string() } else { format!("{} things are", changed.len()) };
+            v.push(Group { title: String::new(), rows: vec![Row::new("Back to normal", format!("{n} changed on this page"), Control::None).button("Reset", Do::Reset(changed))] });
+        }
+        v
+    }
+
     /// What the chosen page holds.
     pub fn groups(&self) -> Vec<Group> {
         match self.at {
-            Nav::Prefs(i) => {
-                let page = &self.pages[i];
-                let mut rows: Vec<Row> = page.prefs.iter().map(|p| self.row_of(p)).collect();
-                let mut v = Vec::new();
-                if let Some(m) = page.mode.and_then(|m| m.about()) {
-                    if self.keys.known && self.installed {
-                        rows.insert(0, self.key_row(&m.id(), "Key of its own", "Opens it from anywhere".into(), None));
-                    }
-                    rows.insert(0, Row::new("Shortcut", "While Zeph is open", Control::Keys(format!("Ctrl+{}", m.key.to_ascii_uppercase()))));
-                }
-                v.push(Group { title: String::new(), rows });
-                if let Some(f) = page.mode.and_then(tools::of) {
-                    v.extend(f.settings(self));
-                }
-                let changed: Vec<String> = page.keys().into_iter().filter(|k| prefs::changed(&self.set, k)).collect();
-                if !changed.is_empty() {
-                    let n = if changed.len() == 1 { "One thing is".to_string() } else { format!("{} things are", changed.len()) };
-                    v.push(Group { title: String::new(), rows: vec![Row::new("Back to normal", format!("{n} changed on this page"), Control::None).button("Reset", Do::Reset(changed))] });
-                }
-                v
-            }
+            Nav::Prefs(i) => self.prefs_groups(&self.pages[i]),
+            Nav::Models => self.models_page(),
+            Nav::Browse => self.browse_page(),
             Nav::Extensions => self.extensions(),
             Nav::Setup => self.setup(),
             Nav::Shortcuts => self.shortcuts(),

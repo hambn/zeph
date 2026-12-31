@@ -134,8 +134,11 @@ impl ControlApp {
             }
             Do::GetBest => self.get_best(),
             Do::GetModel(id) => self.get_models(&[id]),
+            Do::GetRemote(id) => self.get_remote(&id),
+            Do::BrowseSearch => self.browse_search(),
+            Do::BrowseClear => self.browse_clear(),
             Do::Halt => self.halt(),
-            Do::UseModel(id, on) => self.use_model(&id, on),
+            Do::UseToolModel(key, id, on) => self.use_tool_model(key, &id, on),
             Do::DropModel(id) => self.drop_model(&id),
             Do::CheckModels => self.check_models(),
             Do::UpdateModels => self.update_models(),

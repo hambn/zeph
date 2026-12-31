@@ -1,6 +1,6 @@
 //! What was found, and the files that are at hand before anything is typed.
 
-use engine::files::{self, Found, Hit, Item, Place};
+use engine::files::{Found, Hit, Item, Place};
 use std::sync::Arc;
 use std::sync::atomic::AtomicU64;
 use std::time::Instant;
@@ -26,7 +26,8 @@ pub struct State {
 
 impl State {
     pub fn load() -> State {
-        State { places: files::places(), recent: files::recent(40), ..State::default() }
+        // Loaded lazily on open so an idle daemon starts with zero file state.
+        State::default()
     }
 
     /// Nothing is searched any more.
@@ -35,5 +36,12 @@ impl State {
         self.found_for.clear();
         self.inside_for.clear();
         engine::files::renew();
+    }
+
+    /// Release cached recent/places lists when the launcher closes.
+    pub fn forget_lists(&mut self) {
+        self.places = Vec::new();
+        self.recent = Vec::new();
+        self.download = None;
     }
 }

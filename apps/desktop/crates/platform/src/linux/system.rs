@@ -6,7 +6,7 @@ use host::system::Known;
 use host::system::Panel;
 use host::system::Site;
 use host::keys::Shortcuts;
-use host::system::{Figures, Outcome, Player, Processes, Stream, System};
+use host::system::{Capture, Figures, Outcome, Player, Processes, Stream, System};
 use std::path::Path;
 use std::time::SystemTime;
 
@@ -65,6 +65,10 @@ impl System for Linux {
         processes::own_scope(pid, name);
     }
 
+    fn limit_memory(&self, bytes: Option<u64>) {
+        processes::limit_memory(bytes);
+    }
+
     fn preview(&self, window: &str) -> Option<(usize, usize, Vec<u32>)> {
         desktops::kde::preview(window)
     }
@@ -75,6 +79,10 @@ impl System for Linux {
 
     fn pick_color(&self) -> Outcome<Option<u32>> {
         screen::pick_color()
+    }
+
+    fn capture_screen(&self) -> Outcome<Option<Capture>> {
+        screen::capture_screen()
     }
 
     fn emoji(&self) -> Vec<Known> {

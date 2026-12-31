@@ -1,9 +1,9 @@
 //! All the text in a picture.
 
-use crate::find::{Found, lines};
-use crate::line::{Gray, HIGH, Line};
-use crate::signs::{Signs, likeliest};
-use nets::{Net, Table};
+use super::find::{Found, lines};
+use super::line::{Gray, HIGH, Line};
+use super::signs::{Signs, likeliest};
+use crate::runtime::{Net, Table};
 
 /// So much is looked at at once, however large the picture is, and so much of
 /// it only to know what is around. Larger parts take more memory and find no more.
@@ -26,6 +26,18 @@ impl Reader {
     pub fn new(net: &[u8], about: &str) -> Result<Reader, String> {
         let signs = Signs::read(about).ok_or("The list of signs could not be read")?;
         Ok(Reader { net: Net::new(net)?, signs })
+    }
+
+    /// Run a tiny probe tensor through the network to confirm it executes
+    /// cleanly and its output class count matches the character dictionary.
+    pub fn verify(&self) -> Result<(), String> {
+        let probe = Table::picture(3, HIGH, 64, vec![0.0; 3 * HIGH * 64]);
+        let out = self.net.run(probe);
+        let classes = out.dims.last().copied().unwrap_or(0);
+        if classes != self.signs.count() {
+            return Err(format!("model outputs {classes} classes, but dictionary has {} entries", self.signs.count()));
+        }
+        Ok(())
     }
 
     fn read(&self, strip: &Gray) -> (String, f32) {

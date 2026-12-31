@@ -5,6 +5,7 @@ mod config;
 mod daemon;
 mod talk;
 mod window;
+pub mod worker;
 pub use talk::{launch, open, quit, tell, told, waits};
 
 use crate::here::{self, door, setup};
@@ -37,6 +38,7 @@ pub fn main(args: &[String]) {
         return;
     }
     match first {
+        "worker" => worker::main(args.get(1..).unwrap_or_default()),
         "toggle" | "hide" | "quit" | "daemon" => launcher(first),
         "show" => {
             // A line of its own ends what is said.

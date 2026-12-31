@@ -64,8 +64,12 @@ impl App {
     }
 
     pub(super) fn release(&mut self, host: &mut dyn Host) {
-        self.pointer.pressed = None;
+        let was = self.pointer.pressed.take();
         self.dirty = true;
+        if was == Some(Hit::OcrCanvas) {
+            crate::tools::ocr::canvas::released(self);
+            return;
+        }
         if let Some(twice) = self.let_viewer_go() {
             return self.click(Hit::Photo, twice, host);
         }
